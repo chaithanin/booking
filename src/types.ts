@@ -1,0 +1,101 @@
+
+export type RoomStatus = 'Available' | 'Pending' | 'Waiting Payment' | 'Booked';
+
+export enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+
+export interface Room {
+  Project?: string; // Project identifier (Loveit or Lumina)
+  Building: string;
+  Floor: string;
+  Room: string;
+  Status: RoomStatus;
+  Size: string;
+  View: string;
+  Price: number;
+  PriceTC?: number;
+  PriceFQ?: number;
+  PriceTQ?: number;
+  Type: string;
+  LastUpdate: string;
+  Note: string;
+  Customer?: string;
+  Mobile?: string;
+  Sale?: string;
+  Agency?: string;
+  Quota?: 'TC' | 'FQ' | 'TQ';
+  Payment?: 'CASH' | 'QR Code' | 'Credit Card' | 'Transfer';
+  BookingID?: string;
+  BookingTime?: string;
+  SizeValue?: number; // Numeric value for quota calculation
+  locked_by?: string;
+  lock_expires_at?: number; // Internal addition for 10-min countdown
+}
+
+export interface MapCoordinate {
+  x: number; // percentage 0-100
+  y: number; // percentage 0-100
+  lx?: number; // Label X percentage
+  ly?: number; // Label Y percentage
+  ux?: number; // Unit Plan X percentage
+  uy?: number; // Unit Plan Y percentage
+}
+
+export interface RoomMap {
+  [roomId: string]: MapCoordinate;
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  type: 'condo' | 'house';
+  buildings?: string[];
+  floors?: number;
+}
+
+export type QuotationStatus = 'pending' | 'approved' | 'rejected';
+
+export interface AuditLogEntry {
+  status: QuotationStatus | 'submitted' | 'pdf_generated';
+  timestamp: string;
+  user: string;
+  reason?: string;
+}
+
+export interface QuotationRequest {
+  id: string; // e.g., QT-20260722-001
+  quotationNo: string;
+  room: string;
+  project: string;
+  agency: string;
+  salesPerson: string;
+  customerName: string;
+  customerPhone: string;
+  customerEmail: string;
+  customerPassport: string;
+  customerIDCard: string;
+  nationality: 'Thai' | 'Foreigner';
+  price: number;
+  currentPrice: number;
+  status: QuotationStatus;
+  rejectReason?: string;
+  createdAt: string;
+  createdBy: string;
+  auditLog: AuditLogEntry[];
+  pdfData?: any; // To store data needed for PDF generation later
+}
+
+export interface SaleUser {
+  id: string;
+  name: string;
+  password?: string;
+  isAdmin?: boolean;
+  isAgency?: boolean;
+}

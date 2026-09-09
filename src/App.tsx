@@ -1,0 +1,3558 @@
+import { toCanvas } from 'html-to-image';
+import { syncMyAgencyPermissions } from './services/agencyPermission';
+import { getToken, setToken } from './lib/apiClient';
+import { useSearchParams } from 'react-router-dom';
+import React, { useState, useEffect, useCallback, useMemo } from "react";
+import { Room, Project, RoomStatus, SaleUser } from "./types";
+import { fetchRooms, updateRoomStatus } from "./services/api";
+import { FloorPlan } from "./components/FloorPlan";
+import { RoomDetailsModal } from "./components/RoomDetailsModal";
+import { ManagerView } from "./components/ManagerView";
+import { MatrixView } from "./components/MatrixView";
+import { MapEditor } from "./components/MapEditor";
+import { UserManager } from "./components/UserManager";
+import { MatrixReport } from "./components/MatrixReport";
+import { QuotationModal } from "./components/QuotationModal";
+import { QuotationApprovals } from "./components/QuotationApprovals";
+import { QuotationListModal } from "./components/QuotationListModal";
+import { PROJECTS, LOVEIT_MAP, LUMINA_MAP } from "./constants";
+import { getSalesUsers } from "./constants/sales";
+import { formatCurrency, formatDisplayPrice, cn, getRoomPrice, getBookingFee, formatRoomType, APP_CACHE_BUSTER } from "./lib/utils";
+import {
+  Search,
+  Filter,
+  Layers,
+  Layout,
+  LayoutDashboard,
+  LayoutGrid,
+  ChevronRight,
+  Bell,
+  User as UserIcon,
+  Users,
+  RefreshCcw,
+  Tv,
+  Maximize,
+  Minimize2,
+  Building2,
+  ShoppingCart,
+  Check,
+  CreditCard,
+  QrCode,
+  Banknote,
+  Landmark,
+  ArrowLeft,
+  X,
+  Target,
+  Clock,
+  ChevronDown,
+  Key,
+  Heart,
+  AlertCircle,
+  Lock,
+  FileText,
+  ClipboardList,
+  Printer,
+  Menu,
+} from "lucide-react";
+import { MangoDataView } from './components/MangoDataView';
+import { UserPermissionManager } from "./components/UserPermissionManager";
+import { UserPermissionConfig, filterRoomsByUserPermission, getUserPermissionsFromFirebase } from "./services/userPermission";
+import { ProjectDashboardModal } from "./components/ProjectDashboardModal";
+import {
+  getAssignedProjectsForAgency,
+  syncAgencyPermissionsFromFirebase,
+  hasAgencyProjectPermission,
+  filterUnitsByAgencyPermission,
+  AgencyProjectPermission
+} from "./services/agencyPermission";
+import { Compass, ShieldCheck } from "lucide-react";
+import { motion, AnimatePresence } from "motion/react";
+import { COUNTRIES } from "./constants/countries";
+
+// Room Type Mapping for Building A
+const ROOM_TYPE_MAP: Record<string, string> = {
+  A101: "A",
+  A102: "A5",
+  A110: "A2",
+  A111: "A2",
+  A112: "A2",
+  A113: "A",
+  A114: "A",
+  A115: "C",
+  A116: "A",
+  A117: "A",
+  A118: "A3",
+  A119: "A3",
+  A120: "A3",
+  A121: "A",
+  A122: "A4",
+  A123: "A",
+  A124: "A",
+  A201: "A",
+  A202: "A",
+  A203: "A",
+  A204: "A",
+  A205: "A1",
+  A210: "A2",
+  A211: "A2",
+  A212: "A2",
+  A213: "A",
+  A214: "A",
+  A215: "C",
+  A216: "A",
+  A217: "A",
+  A218: "A3",
+  A219: "A3",
+  A220: "A3",
+  A221: "A",
+  A222: "A4",
+  A223: "A",
+  A224: "A",
+  A301: "A",
+  A302: "A",
+  A303: "A1",
+  A304: "A",
+  A305: "A",
+  A306: "A",
+  A307: "B",
+  A308: "A",
+  A309: "A",
+  A310: "A2",
+  A311: "A2",
+  A312: "A2",
+  A313: "A",
+  A314: "A",
+  A315: "C",
+  A316: "A",
+  A317: "A",
+  A318: "A3",
+  A319: "A3",
+  A320: "A3",
+  A321: "A",
+  A322: "A4",
+  A323: "A",
+  A324: "A",
+  A401: "A",
+  A402: "A",
+  A403: "A1",
+  A404: "A",
+  A405: "A",
+  A406: "A",
+  A407: "B",
+  A408: "A",
+  A409: "A",
+  A410: "A2",
+  A411: "A2",
+  A412: "A2",
+  A413: "A",
+  A414: "A",
+  A415: "C",
+  A416: "A",
+  A417: "A",
+  A418: "A3",
+  A419: "A3",
+  A420: "A3",
+  A421: "A",
+  A422: "A4",
+  A423: "A",
+  A424: "A",
+  A501: "A",
+  A502: "A",
+  A503: "A1",
+  A504: "A",
+  A505: "A",
+  A506: "A",
+  A507: "B",
+  A508: "A",
+  A509: "A",
+  A510: "A2",
+  A511: "A2",
+  A512: "A2",
+  A513: "A",
+  A514: "A",
+  A515: "C",
+  A516: "A",
+  A517: "A",
+  A518: "A3",
+  A519: "A3",
+  A520: "A3",
+  A521: "A",
+  A522: "A4",
+  A523: "A",
+  A524: "A",
+  A601: "A",
+  A602: "A",
+  A603: "A1",
+  A604: "A",
+  A605: "A",
+  A606: "A",
+  A607: "B",
+  A608: "A",
+  A609: "A",
+  A610: "A2",
+  A611: "A2",
+  A612: "A2",
+  A613: "A",
+  A614: "A",
+  A615: "C",
+  A616: "A",
+  A617: "A",
+  A618: "A3",
+  A619: "A3",
+  A620: "A3",
+  A621: "A",
+  A622: "A4",
+  A623: "A",
+  A624: "A",
+  A701: "A",
+  A702: "A",
+  A703: "A1",
+  A704: "A",
+  A705: "A",
+  A706: "A",
+  A707: "B",
+  A708: "A",
+  A709: "A",
+  A710: "A2",
+  A711: "A2",
+  A712: "A2",
+  A713: "A",
+  A714: "A",
+  A715: "C",
+  A716: "A",
+  A717: "A",
+  A718: "A3",
+  A719: "A3",
+  A720: "A3",
+  A721: "A",
+  A722: "A4",
+  A723: "A",
+  A724: "A",
+  A801: "A",
+  A802: "A",
+  A803: "A1",
+  A804: "A",
+  A805: "A",
+  A806: "A",
+  A807: "B",
+  A808: "A",
+  A809: "A",
+  A810: "A2",
+  A811: "A2",
+  A812: "A2",
+  A813: "A",
+  A814: "A",
+  A815: "C",
+  A816: "A",
+  A817: "A",
+  A818: "A3",
+  A819: "A3",
+  A820: "A3",
+  A821: "A",
+  A822: "A4",
+  A823: "A",
+  A824: "A",
+};
+
+const SummaryView: React.FC<{
+  selectedRooms: Room[];
+  setSelectedRooms: React.Dispatch<React.SetStateAction<Room[]>>;
+  customerInfo: any;
+  setCustomerInfo: React.Dispatch<React.SetStateAction<any>>;
+  isFQQuotaFull: boolean;
+  isTcTqFull: boolean;
+  activeProject: Project;
+  onBack: () => void;
+  onNext: () => void;
+  onPreviewRoom: (room: Room) => void;
+  saleUser: SaleUser | null;
+}> = ({
+  selectedRooms,
+  setSelectedRooms,
+  customerInfo,
+  setCustomerInfo,
+  isFQQuotaFull,
+  isTcTqFull,
+  activeProject,
+  onBack,
+  onNext,
+  onPreviewRoom,
+  saleUser,
+}) => {
+  useEffect(() => {
+    if (saleUser && !customerInfo.sale) {
+      setCustomerInfo((prev) => ({ ...prev, sale: saleUser.name }));
+    }
+  }, [saleUser, customerInfo.sale]);
+
+  return (
+    <div className="flex flex-col flex-1 min-h-0 bg-slate-50">
+      <div className="px-8 py-6 border-b border-slate-200 flex items-center justify-between shrink-0">
+        <div className="flex items-center gap-4">
+          <button
+            onClick={onBack}
+            className="p-2 hover:bg-slate-200 rounded-full transition-colors text-slate-400"
+          >
+            <ArrowLeft size={20} />
+          </button>
+          <h2 className="text-xl font-display font-black text-slate-900 uppercase tracking-tight">
+            Booking Summary
+          </h2>
+        </div>
+        <div className="text-xs font-bold text-slate-400">Step 1 of 2</div>
+      </div>
+
+      <div className="flex-1 overflow-y-auto min-h-0 p-8 flex flex-col md:flex-row gap-8 scrollbar-thin">
+        <div className="flex-1 space-y-6">
+          <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto scrollbar-thin">
+            <table className="w-full text-left min-w-[600px] md:min-w-0">
+              <thead className="bg-slate-50 text-[10px] font-black uppercase text-slate-400 border-b border-slate-200">
+                <tr>
+                  <th className="px-4 py-3">Room</th>
+                  <th className="px-4 py-3">Type/Size</th>
+                  <th className="px-4 py-3">Quota</th>
+                  <th className="px-4 py-3 text-right">Price</th>
+                  <th className="px-4 py-3 w-10"></th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {selectedRooms.map((room, idx) => (
+                  <tr
+                    key={`booking-summary-row-${room.Building || "B"}-${room.Floor || "1"}-${room.Room}-${idx}`}
+                    className="text-xs group"
+                  >
+                    <td className="px-4 py-4 font-bold text-slate-900">
+                      <button
+                        onClick={() => onPreviewRoom(room)}
+                        className="hover:text-[#c9a84c] transition-colors flex items-center gap-2 group/room"
+                      >
+                        {room.Room}
+                        <Target
+                          size={12}
+                          className="opacity-0 group-hover/room:opacity-100 transition-opacity"
+                        />
+                      </button>
+                    </td>
+                    <td className="px-4 py-4">
+                      <div className="text-[10px] text-slate-400 font-medium">
+                        {formatRoomType(room.Type)}
+                      </div>
+                      <div className="text-[11px] font-bold text-slate-900">
+                        {room.Size} SQ.M
+                      </div>
+                    </td>
+                    <td className="px-4 py-4">
+                      <div className="flex gap-1">
+                        <button
+                          disabled={
+                            isTcTqFull &&
+                            room.Quota !== "TC" &&
+                            room.Quota !== "TQ"
+                          }
+                          onClick={() =>
+                            setSelectedRooms((prev) =>
+                              prev.map((r) =>
+                                r.Room === room.Room
+                                  ? { ...r, Quota: "TC" }
+                                  : r,
+                              ),
+                            )
+                          }
+                          className={cn(
+                            "px-2 py-1 rounded-md text-[9px] font-bold border transition-all",
+                            room.Quota === "TC"
+                              ? "bg-slate-900 border-slate-900 text-white"
+                              : isTcTqFull
+                                ? "opacity-30 cursor-not-allowed border-slate-200 text-slate-400"
+                                : "border-slate-200 text-slate-400 hover:border-slate-900",
+                          )}
+                          title={isTcTqFull ? "TC/TQ Quota Full (51%)" : ""}
+                        >
+                          TC
+                        </button>
+                        <button
+                          disabled={
+                            isTcTqFull &&
+                            room.Quota !== "TC" &&
+                            room.Quota !== "TQ"
+                          }
+                          onClick={() =>
+                            setSelectedRooms((prev) =>
+                              prev.map((r) =>
+                                r.Room === room.Room
+                                  ? { ...r, Quota: "TQ" }
+                                  : r,
+                              ),
+                            )
+                          }
+                          className={cn(
+                            "px-2 py-1 rounded-md text-[9px] font-bold border transition-all",
+                            room.Quota === "TQ"
+                              ? "bg-slate-900 border-slate-900 text-white"
+                              : isTcTqFull
+                                ? "opacity-30 cursor-not-allowed border-slate-200 text-slate-400"
+                                : "border-slate-200 text-slate-400 hover:border-slate-900",
+                          )}
+                          title={isTcTqFull ? "TC/TQ Quota Full (51%)" : ""}
+                        >
+                          TQ
+                        </button>
+                        <button
+                          disabled={isFQQuotaFull && room.Quota !== "FQ"}
+                          onClick={() =>
+                            setSelectedRooms((prev) =>
+                              prev.map((r) =>
+                                r.Room === room.Room
+                                  ? { ...r, Quota: "FQ" }
+                                  : r,
+                              ),
+                            )
+                          }
+                          className={cn(
+                            "px-2 py-1 rounded-md text-[9px] font-bold border transition-all",
+                            room.Quota === "FQ"
+                              ? "bg-slate-900 border-slate-900 text-white"
+                              : isFQQuotaFull
+                                ? "opacity-30 cursor-not-allowed border-slate-200 text-slate-400"
+                                : "border-slate-200 text-slate-400 hover:border-slate-900",
+                          )}
+                          title={isFQQuotaFull ? "FQ Quota Full (49%)" : ""}
+                        >
+                          FQ
+                        </button>
+                      </div>
+                    </td>
+                    <td className="px-4 py-4 text-right font-black text-slate-900">
+                      {formatDisplayPrice(getRoomPrice(room))}
+                    </td>
+                    <td className="px-4 py-4">
+                      <button
+                        onClick={() =>
+                          setSelectedRooms((prev) =>
+                            prev.filter((r) => r.Room !== room.Room),
+                          )
+                        }
+                        className="opacity-0 group-hover:opacity-100 p-1 hover:text-rose-500 transition-all"
+                      >
+                        <X size={14} />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div className="w-full md:w-80 space-y-4">
+          <div className="bg-slate-50 p-5 rounded-2xl border border-slate-200 space-y-4">
+            <h3 className="text-xs font-black uppercase text-[#c9a84c]">
+              Customer Information
+            </h3>
+            <div className="space-y-3">
+              <input
+                className="w-full bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-xs text-slate-900 outline-none focus:border-[#c9a84c]"
+                placeholder="Name *"
+                value={customerInfo.name}
+                onChange={(e) =>
+                  setCustomerInfo({ ...customerInfo, name: e.target.value })
+                }
+              />
+              <div className="flex gap-2">
+                <div className="relative group w-24 shrink-0">
+                  <select
+                    className="w-full appearance-none bg-white border border-slate-200 rounded-xl pl-3 pr-8 py-2.5 text-xs text-slate-900 outline-none focus:border-[#c9a84c] cursor-pointer"
+                    value={customerInfo.countryCode || "+66"}
+                    onChange={(e) =>
+                      setCustomerInfo({
+                        ...customerInfo,
+                        countryCode: e.target.value,
+                      })
+                    }
+                  >
+                    {COUNTRIES.map((country, idx) => (
+                      <option
+                        key={`country-${idx}-${country.code}`}
+                        value={country.dialCode}
+                      >
+                        {country.flag} {country.dialCode}
+                      </option>
+                    ))}
+                  </select>
+                  <div className="absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none text-slate-400">
+                    <ChevronDown size={14} />
+                  </div>
+                </div>
+                <input
+                  type="tel"
+                  className="flex-1 bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-xs text-slate-900 outline-none focus:border-[#c9a84c]"
+                  placeholder="Mobile * (e.g. 812345678)"
+                  value={customerInfo.mobile}
+                  onChange={(e) => {
+                    const val = e.target.value.replace(/[^0-9]/g, "");
+                    setCustomerInfo({ ...customerInfo, mobile: val });
+                  }}
+                />
+              </div>
+              <input
+                className={cn(
+                  "w-full bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-xs text-slate-900 outline-none focus:border-[#c9a84c]",
+                  saleUser && "bg-slate-50 cursor-not-allowed opacity-75",
+                )}
+                placeholder="Sale Name"
+                value={customerInfo.sale}
+                onChange={(e) =>
+                  !saleUser &&
+                  setCustomerInfo({ ...customerInfo, sale: e.target.value })
+                }
+                readOnly={!!saleUser}
+              />
+              <input
+                className="w-full bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-xs text-slate-900 outline-none focus:border-[#c9a84c]"
+                placeholder="Agency"
+                value={customerInfo.agency}
+                onChange={(e) =>
+                  setCustomerInfo({ ...customerInfo, agency: e.target.value })
+                }
+              />
+            </div>
+          </div>
+
+          <div className="bg-white border border-slate-200 p-5 rounded-2xl text-slate-900 shadow-sm">
+            <div className="space-y-3 mb-4">
+              <div className="flex justify-between items-baseline gap-4">
+                <span className="text-[10px] font-black uppercase text-slate-400 min-w-fit">
+                  Total Property Value
+                </span>
+                <span className="text-lg md:text-xl font-black text-right break-all">
+                  {formatCurrency(
+                    selectedRooms.reduce((acc, r) => acc + getRoomPrice(r), 0),
+                  )}
+                </span>
+              </div>
+              <div className="flex justify-between items-baseline border-t border-slate-100 pt-2 gap-4">
+                <span className="text-[10px] font-black uppercase text-slate-400 min-w-fit">
+                  Total Booking Fee
+                </span>
+                <span className="text-lg md:text-xl font-black text-right break-all">
+                  {formatCurrency(
+                    selectedRooms.reduce((acc, r) => acc + getBookingFee(r), 0),
+                  )}
+                </span>
+              </div>
+            </div>
+            <p className="text-[9px] font-bold text-slate-400 mb-4 uppercase">
+              {String(activeProject) === "lumina"
+                ? "Booking Fee: 100,000 per house"
+                : "Booking Fee: 100,000 per room"}
+            </p>
+            <button
+              disabled={
+                !customerInfo.name ||
+                customerInfo.mobile.length < 9 ||
+                selectedRooms.some((r) => !r.Quota)
+              }
+              onClick={onNext}
+              className="w-full bg-black text-white py-3 rounded-xl font-display font-black text-sm hover:scale-[1.02] active:scale-[0.98] transition-all disabled:opacity-50 disabled:scale-100"
+            >
+              Confirm Selection
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const PaymentView: React.FC<{
+  selectedRooms: Room[];
+  customerInfo: any;
+  paymentMethod: any;
+  setPaymentMethod: any;
+  setShowQRModal: (show: boolean) => void;
+  onBack: () => void;
+  onConfirm: () => void;
+  isConfirming: boolean;
+}> = ({
+  selectedRooms,
+  customerInfo,
+  paymentMethod,
+  setPaymentMethod,
+  setShowQRModal,
+  onBack,
+  onConfirm,
+  isConfirming,
+}) => {
+  const totalFee = selectedRooms.reduce((acc, r) => acc + getBookingFee(r), 0);
+
+  return (
+    <div className="flex flex-col flex-1 min-h-0 bg-slate-50">
+      <div className="px-8 py-6 border-b border-slate-200 flex items-center justify-between shrink-0">
+        <div className="flex items-center gap-4">
+          <button
+            onClick={onBack}
+            className="p-2 hover:bg-slate-200 rounded-full transition-colors text-slate-400"
+          >
+            <ArrowLeft size={20} />
+          </button>
+          <h2 className="text-xl font-display font-black text-[#c9a84c] uppercase tracking-tight">
+            Payment Method
+          </h2>
+        </div>
+        <div className="text-xs font-bold text-slate-400">Step 2 of 2</div>
+      </div>
+
+      <div className="flex-1 overflow-y-auto min-h-0 p-8 flex flex-col items-center text-slate-900 scrollbar-thin">
+        <div className="w-full max-w-xl space-y-8">
+          <div className="bg-white p-6 rounded-3xl border border-slate-200 flex flex-col items-center text-center">
+            <div className="text-[10px] font-black uppercase text-slate-400 mb-1">
+              Total Payment Due (Booking Fee)
+            </div>
+            <div className="text-2xl md:text-4xl font-black text-[#c9a84c] mb-2 break-all px-4">
+              {formatCurrency(totalFee)}
+            </div>
+            <div className="text-[10px] font-bold text-slate-400 mb-6 uppercase tracking-widest break-all px-4">
+              Property Value:{" "}
+              {formatCurrency(
+                selectedRooms.reduce((acc, r) => acc + getRoomPrice(r), 0),
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-4 w-full">
+              <PaymentOption
+                active={paymentMethod === "CASH"}
+                onClick={() => setPaymentMethod("CASH")}
+                icon={<Banknote size={24} />}
+                label="CASH"
+              />
+              <PaymentOption
+                active={paymentMethod === "QR Code"}
+                onClick={() => {
+                  setPaymentMethod("QR Code");
+                  setShowQRModal(true);
+                }}
+                icon={<QrCode size={24} />}
+                label="QR Code"
+              />
+              <PaymentOption
+                active={paymentMethod === "Credit Card"}
+                onClick={() => setPaymentMethod("Credit Card")}
+                icon={<CreditCard size={24} />}
+                label="Credit Card"
+              />
+              <PaymentOption
+                active={paymentMethod === "Transfer"}
+                onClick={() => setPaymentMethod("Transfer")}
+                icon={<Landmark size={24} />}
+                label="Transfer"
+              />
+            </div>
+          </div>
+
+          <div className="bg-slate-50 p-6 rounded-3xl border border-slate-200 space-y-4 text-slate-900">
+            <h3 className="text-xs font-black uppercase text-slate-400">
+              Booking Review
+            </h3>
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <div className="text-[9px] font-black uppercase text-slate-400">
+                  Customer
+                </div>
+                <div className="text-sm font-bold">{customerInfo.name}</div>
+              </div>
+              <div>
+                <div className="text-[9px] font-black uppercase text-slate-400">
+                  Mobile
+                </div>
+                <div className="text-sm font-bold">
+                  {customerInfo.countryCode || "+66"} {customerInfo.mobile}
+                </div>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {selectedRooms.map((r, idx) => (
+                <div
+                  key={`payment-view-${r.Building}-${r.Floor}-${r.Room}-${idx}`}
+                  className="bg-white px-3 py-1.5 rounded-lg border border-slate-200 text-[10px] font-bold"
+                >
+                  {r.Room}{" "}
+                  <span className="text-[#c9a84c] ml-1">{r.Quota}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <button
+            disabled={!paymentMethod || isConfirming}
+            onClick={onConfirm}
+            className="w-full bg-[#c9a84c] text-black py-4 rounded-2xl font-display font-black text-lg hover:scale-[1.02] active:scale-[0.98] transition-all disabled:opacity-50 disabled:scale-100 shadow-[0_20px_40px_rgba(201,168,76,0.2)]"
+          >
+            {isConfirming ? "Processing..." : "Complete Booking"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const PaymentOption: React.FC<{
+  active: boolean;
+  onClick: () => void;
+  icon: React.ReactNode;
+  label: string;
+}> = ({ active, onClick, icon, label }) => (
+  <button
+    onClick={onClick}
+    className={cn(
+      "flex flex-col items-center justify-center p-6 rounded-2xl border-2 transition-all gap-2",
+      active
+        ? "bg-[#c9a84c]/10 border-[#c9a84c] text-[#c9a84c]"
+        : "bg-[#0b0b0f] border-[#2a2a38] text-[#777] hover:border-[#444]",
+    )}
+  >
+    {icon}
+    <span className="text-xs font-black uppercase">{label}</span>
+  </button>
+);
+
+const SuccessView: React.FC<{
+  bookingDetails: { id: string; time: string };
+  customerInfo: any;
+  selectedRooms: Room[];
+  onClose: () => void;
+}> = ({ bookingDetails, customerInfo, selectedRooms, onClose }) => {
+  return (
+    <div className="flex flex-col items-center justify-center flex-1 min-h-0 overflow-y-auto p-8 text-center bg-slate-50">
+      <motion.div
+        initial={{ scale: 0 }}
+        animate={{ scale: 1 }}
+        transition={{ type: "spring", damping: 10, stiffness: 100 }}
+        className="w-20 h-20 bg-amber-500 rounded-full flex items-center justify-center text-black mb-6 shadow-lg"
+      >
+        <Clock size={40} strokeWidth={4} />
+      </motion.div>
+      <h2 className="text-3xl font-display font-black text-slate-900 mb-2">
+        Booking Success!
+      </h2>
+      <p className="text-slate-500 max-w-sm mb-8 font-medium">
+        Status set to{" "}
+        <span className="text-amber-500 font-bold">Waiting Payment</span>.
+        Please proceed with the payment to finalize.
+      </p>
+
+      <div className="w-full max-w-xl bg-white rounded-3xl border border-slate-200 overflow-hidden mb-8 shadow-sm">
+        <div className="p-8 space-y-6 text-slate-900">
+          <div className="flex flex-col md:flex-row justify-between items-start gap-4 md:gap-8">
+            <div className="text-left w-full">
+              <p className="text-[10px] font-black uppercase text-slate-400 tracking-[0.2em] mb-2">
+                Booking ID
+              </p>
+              <p className="text-2xl md:text-4xl font-mono font-black text-[#c9a84c] tracking-wider select-all break-all">
+                {bookingDetails.id}
+              </p>
+            </div>
+            <div className="text-left md:text-right w-full">
+              <p className="text-[10px] font-black uppercase text-slate-400 tracking-[0.2em] mb-2">
+                Status
+              </p>
+              <span className="inline-block px-3 py-1 bg-amber-500/10 text-amber-500 rounded-full text-[10px] font-black uppercase tracking-widest border border-amber-500/20">
+                Waiting Payment
+              </span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-8 py-6 border-y border-slate-100">
+            <div className="text-left">
+              <p className="text-[10px] font-black uppercase text-slate-400 tracking-[0.2em] mb-2">
+                Customer Info
+              </p>
+              <p className="text-sm font-bold text-slate-900">
+                {customerInfo.name}
+              </p>
+              <p className="text-xs text-slate-400">
+                {customerInfo.countryCode || "+66"} {customerInfo.mobile}
+              </p>
+            </div>
+            <div className="text-right">
+              <p className="text-[10px] font-black uppercase text-slate-400 tracking-[0.2em] mb-2">
+                Booking Time
+              </p>
+              <p className="text-sm font-bold text-slate-900">
+                {bookingDetails.time}
+              </p>
+            </div>
+          </div>
+
+          <div className="text-left">
+            <p className="text-[10px] font-black uppercase text-slate-400 tracking-[0.2em] mb-3">
+              Associated Units
+            </p>
+            <div className="flex flex-wrap gap-2" key="associated-units-list">
+              {selectedRooms.map((r, idx) => (
+                <div
+                  key={`booking-success-unit-${r.Building || "B"}-${r.Floor || "1"}-${r.Room}-${idx}`}
+                  className="bg-slate-50 px-4 py-2 rounded-xl border border-slate-200 flex items-center gap-3"
+                >
+                  <span className="text-xs font-black text-slate-900">
+                    {r.Room}
+                  </span>
+                  <span className="w-1 h-1 bg-slate-200 rounded-full" />
+                  <span className="text-[10px] font-bold text-[#c9a84c]">
+                    {r.Quota}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <button
+        onClick={onClose}
+        className="px-12 py-4 bg-[#c9a84c] text-black rounded-2xl font-display font-black text-sm hover:scale-105 active:scale-95 transition-all shadow-lg"
+      >
+        Back to Dashboard
+      </button>
+    </div>
+  );
+};
+
+export const getProjectType = (r: any): "lumina" | "loveit" | "olympus" | "harmonia" | "cgt" | "other" => {
+  const p = String(r.Project || "").toUpperCase().trim();
+  const b = String(r.Building || "").toUpperCase().trim();
+  const roomStr = String(r.Room || "").toUpperCase().trim();
+  
+  if (p.includes("LUMINA") || b.includes("LUMINA") || b === "HOUSE" || roomStr.startsWith("L")) {
+    return "lumina";
+  }
+  
+  if (p.includes("OLYMPUS") || p.includes("OPL") || b.includes("OLYMPUS") || b.includes("OPL") || ["APOLLO", "BARCELON", "BARCELONA", "CORSICA", "DELOS", "EDEN", "FLORENCE"].some(x => b.includes(x) || roomStr.includes(x))) {
+    return "olympus";
+  }
+
+  if (p.includes("HARMONIA") || p.includes("HAR") || b.includes("HARMONIA") || b.includes("APUS") || b.includes("BELLA") || b.includes("CASTRO") || b.includes("DIAMOND")) {
+    return "harmonia";
+  }
+
+  if (p.includes("TOWER") || p.includes("CGT") || b.includes("TOWER")) {
+    return "cgt";
+  }
+  
+  if (p.includes("LOVEIT") || p.includes("LOVE IT") || b.includes("LOVEIT")) {
+    return "loveit";
+  }
+  
+  if (p && p !== "UNDEFINED" && p !== "NULL" && p !== "FALSE") {
+    return "other";
+  }
+  
+  if (["A", "B", "C", "D"].includes(b) || b.startsWith("BUILDING A") || b.startsWith("BUILDING B") || b.startsWith("BUILDING C") || b.startsWith("BUILDING D")) {
+    return "loveit";
+  }
+  
+  // If no explicit project and not matching LoveIt buildings, it's likely an anomaly or another project
+  // Since LoveIt only has A, B, C, D. Let's make anything else 'other'.
+  if (b !== "" && !["A", "B", "C", "D"].includes(b) && !b.startsWith("BUILDING")) {
+    return "other";
+  }
+  
+  return "loveit";
+};
+
+export default function App() {
+
+  const [rooms, setRooms] = useState<Room[]>([]);
+  const [activeProject, setActiveProject] = useState<string>('ALL');
+  const [selectedBuilding, setSelectedBuilding] = useState("A");
+  const [selectedFloor, setSelectedFloor] = useState("1");
+  const [selectedRooms, setSelectedRooms] = useState<Room[]>([]);
+  const [bookingStep, setBookingStep] = useState<
+    "selecting" | "summary" | "payment" | "success"
+  >("selecting");
+  const [customerInfo, setCustomerInfo] = useState({
+    name: "",
+    mobile: "",
+    countryCode: "+66",
+    sale: "",
+    agency: "",
+  });
+  const [paymentMethod, setPaymentMethod] = useState<
+    "CASH" | "QR Code" | "Credit Card" | "Transfer" | null
+  >(null);
+  const [showQRModal, setShowQRModal] = useState(false);
+  const [bookingDetails, setBookingDetails] = useState<{
+    id: string;
+    time: string;
+  } | null>(null);
+
+  const [showComingSoon, setShowComingSoon] = useState(false);
+
+  const [selectedRoom, setSelectedRoom] = useState<Room | null>(null); // For individual details if needed, but we'll prefer multi
+  const [isTVMode, setIsTVMode] = useState(false);
+  const [lastSync, setLastSync] = useState(new Date());
+  const [isHeaderMenuOpen, setIsHeaderMenuOpen] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const viewMode = (searchParams.get('view') || "seller") as string;
+  const setViewMode = (mode: string) => {
+    setSearchParams({ view: mode });
+  };
+  const [globalSearchTerm, setGlobalSearchTerm] = useState("");
+  const [filterPriceRange, setFilterPriceRange] = useState("All");
+  const [filterType, setFilterType] = useState("All");
+  const [filterQuota, setFilterQuota] = useState("All");
+  const [filterStatus, setFilterStatus] = useState("All");
+  const [isLoading, setIsLoading] = useState(true);
+  const [previewInfo, setPreviewInfo] = useState<{
+    image: string;
+    title: string;
+    building?: string;
+  } | null>(null);
+  const [isPreviewZoomed, setIsPreviewZoomed] = useState(false);
+  const [saleUser, setSaleUser] = useState<SaleUser | null>(() => {
+    try {
+      const stored = localStorage.getItem("current_sale_user");
+      return stored ? JSON.parse(stored) : null;
+    } catch(e) { return null; }
+  });
+
+  React.useEffect(() => {
+    if (saleUser) localStorage.setItem("current_sale_user", JSON.stringify(saleUser));
+    else localStorage.removeItem("current_sale_user");
+  }, [saleUser]);
+
+  // ถ้าไม่มีโทเค็น (หมดอายุ/ถูกล้าง) ให้ออกจากระบบฝั่ง client ด้วย
+  React.useEffect(() => {
+    if (saleUser && !getToken()) {
+      setSaleUser(null);
+      return;
+    }
+    if (saleUser?.isAgency) {
+      syncMyAgencyPermissions();
+    }
+  }, [saleUser]);
+  const [showGlobalQuotation, setShowGlobalQuotation] = useState(false);
+  const [showQuotationList, setShowQuotationList] = useState(false);
+  const [showLoginModal, setShowLoginModal] = useState(false);
+  const [showProjectDashboardModal, setShowProjectDashboardModal] = useState(false);
+  const [agencyAssignedProjects, setAgencyAssignedProjects] = useState<AgencyProjectPermission[]>([]);
+  const [userPermissions, setUserPermissions] = useState<UserPermissionConfig | null>(null);
+
+  const [lastLocalUpdate, setLastLocalUpdate] = useState<
+    Record<string, number>
+  >({});
+
+
+  const [agencyPermissionsLoaded, setAgencyPermissionsLoaded] = useState(false);
+  
+  useEffect(() => {
+    syncAgencyPermissionsFromFirebase()
+      .then(() => setAgencyPermissionsLoaded(true))
+      .catch((e) => {
+        console.warn('Firebase sync warning (ignored)');
+        setAgencyPermissionsLoaded(true);
+      });
+  }, [saleUser]);
+
+  // Fetch user permissions when logged in
+  useEffect(() => {
+    if (saleUser?.id) {
+      getUserPermissionsFromFirebase(saleUser.id).then(data => { if(data) { setUserPermissions(data); } }).catch(e => console.warn('Firebase user permissions sync warning (ignored)'));
+    }
+  }, [saleUser]);
+
+  const visibleRooms = useMemo(() => {
+    let filtered = rooms;
+    if (saleUser && userPermissions) {
+      filtered = filterRoomsByUserPermission(rooms, userPermissions, activeProject);
+    } else if (!saleUser) {
+      filtered = rooms.filter(r => {
+        const projType = getProjectType(r);
+        if (activeProject !== 'ALL' && projType !== activeProject) return false;
+        if (projType === "loveit") {
+          const b = String(r.Building || "").toUpperCase().trim();
+          if (b === "C" || b === "D" || b === "BUILDING C" || b === "BUILDING D") {
+            return false;
+          }
+        }
+        return true;
+      });
+    } else if (saleUser.isAgency) {
+      filtered = filterUnitsByAgencyPermission(rooms, saleUser.id, activeProject);
+    }
+    return filtered;
+  }, [rooms, saleUser, activeProject, userPermissions, agencyPermissionsLoaded]);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [showStatusLegend, setShowStatusLegend] = useState(false);
+  const [bookingError, setBookingError] = useState<string | null>(null);
+  const [confirmCountdown, setConfirmCountdown] = useState<number | null>(null);
+  const [lockedBuildingAlert, setLockedBuildingAlert] = useState<string | null>(
+    null,
+  );
+
+  // Timer effect for countdown
+  useEffect(() => {
+    if (confirmCountdown === null) return;
+    if (confirmCountdown <= 0) {
+      setConfirmCountdown(null);
+      setBookingStep("success");
+      setSelectedRooms([]);
+      loadData();
+      return;
+    }
+    const timer = setTimeout(() => {
+      setConfirmCountdown((c) => (c !== null ? c - 1 : null));
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [confirmCountdown]);
+
+  const toggleFullscreen = () => {
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen().catch((err) => {
+        console.error(
+          `Error attempting to enable full-screen mode: ${err.message} (${err.name})`,
+        );
+      });
+      setIsFullscreen(true);
+    } else {
+      document.exitFullscreen();
+      setIsFullscreen(false);
+    }
+  };
+
+  useEffect(() => {
+    const handleFullscreenChange = () => {
+      setIsFullscreen(!!document.fullscreenElement);
+    };
+    document.addEventListener("fullscreenchange", handleFullscreenChange);
+    return () =>
+      document.removeEventListener("fullscreenchange", handleFullscreenChange);
+  }, []);
+
+  const loadData = useCallback(async () => {
+    try {
+      const data = await fetchRooms();
+
+      if (!Array.isArray(data)) {
+        setIsLoading(false);
+        return;
+      }
+
+      // Filter out B216 as requested
+      const filteredData = data.filter(r => String(r.Room).trim().toUpperCase() !== "B216");
+
+      const now = new Date().getTime();
+      setRooms((prevRooms) => {
+        return filteredData.map((room) => {
+          // 1. Revert stale Pending/Waiting Payment status (10 min client-side logic)
+          if (room.Status === "Pending" || room.Status === "Waiting Payment") {
+            const updateTime = new Date(
+              room.LastUpdate || room.BookingTime || "",
+            ).getTime();
+            const diffMins = (now - updateTime) / (1000 * 60);
+            if (!isNaN(updateTime) && diffMins > 10) {
+              return { ...room, Status: "Available" as const };
+            }
+          }
+
+          // 2. Prevent stale sync overwriting recent local updates (30 second grace period)
+          const localUpdateTime = lastLocalUpdate[room.Room];
+          if (localUpdateTime && now - localUpdateTime < 30000) {
+            // Find the current local room to keep its status
+            const localRoom = prevRooms.find((r) => r.Room === room.Room);
+            if (localRoom) {
+              return {
+                ...room,
+                Status: localRoom.Status,
+                Customer: localRoom.Customer,
+                Mobile: localRoom.Mobile,
+              };
+            }
+          }
+
+          return room;
+        });
+      });
+
+      setLastSync(new Date());
+      setIsLoading(false);
+    } catch (error) {
+      console.error("Failed to load data:", error);
+      setIsLoading(false);
+    }
+  }, [lastLocalUpdate]);
+
+  // Initial building selection and safety check for C/D
+  useEffect(() => {
+    if (visibleRooms.length > 0) {
+      const buildings = [
+        ...new Set(visibleRooms.map((r) => String(r.Building || "").trim())),
+      ]
+        .filter((b) => {
+          const val = String(b || "")
+            .trim()
+            .toUpperCase();
+          return val !== "" && val !== "LUMINA";
+        })
+        .sort();
+
+      const currentB = String(selectedBuilding || "")
+        .toUpperCase()
+        .trim();
+      // If none selected, or selected is LUMINA, pick the first available one
+      if (!selectedBuilding || currentB === "LUMINA") {
+        const firstValid = buildings[0];
+        if (firstValid) setSelectedBuilding(firstValid);
+      }
+    }
+  }, [visibleRooms.length, selectedBuilding, activeProject]);
+
+  useEffect(() => {
+    loadData();
+    const interval = setInterval(loadData, 15000); // Increased to 15s to be safer
+    return () => clearInterval(interval);
+  }, [loadData]);
+
+  useEffect(() => {
+    // No longer persisting selected rooms to localStorage on purpose
+  }, [selectedRooms]);
+
+  useEffect(() => {
+    // No longer persisting customer info to localStorage on purpose
+  }, [customerInfo]);
+
+  useEffect(() => {
+    // No longer persisting booking step to localStorage on purpose
+  }, [bookingStep]);
+
+  const toggleRoomSelection = (room: Room) => {
+    // All booking functions are closed.
+    // Instead of selecting the room for booking, simply open its details.
+    setSelectedRoom(room);
+  };
+
+  const handleUpdateStatus = async (roomId: string, data: any) => {
+    // Mark as locally updated to prevent sync overwrite
+    setLastLocalUpdate((prev) => ({ ...prev, [roomId]: new Date().getTime() }));
+
+    const success = await updateRoomStatus(roomId, data);
+    if (success) {
+      setRooms((prev) =>
+        prev.map((r) =>
+          r.Room === roomId
+            ? { ...r, ...data, LastUpdate: new Date().toISOString() }
+            : r,
+        ),
+      );
+      setSelectedRoom(null);
+    }
+  };
+
+  const currentProject = PROJECTS.find((p) => p.id === activeProject)!;
+
+  // Dynamic filter options based on actual data
+  const dynamicBuildings = useMemo(() => {
+    // We want the building tabs to show ALL buildings for the active project, EVEN IF filteredRooms is empty for some of them.
+    // Otherwise, when user selects price filter, the tabs for other buildings disappear!
+    // So we use visibleRooms instead of filteredRooms to generate the TABS.
+    let buildings = [
+      ...new Set(
+        visibleRooms
+          .filter(r => activeProject === "ALL" ? getProjectType(r) !== "lumina" : getProjectType(r) === activeProject)
+          .map((r) => String(r.Building || "").toUpperCase().trim())
+      )
+    ].filter((b) => b !== "" && b !== "LUMINA" && b !== "HOUSE").sort() as string[];
+
+    if (activeProject === "olympus" && buildings.length === 0) {
+      return ['APOLLO', 'BARCELON', 'CORSICA', 'DELOS', 'EDEN', 'FLORENCE'];
+    }
+    if (activeProject === "harmonia" && buildings.length === 0) {
+      return ['APUS', 'BELLA', 'CASTRO', 'DIAMOND'];
+    }
+
+    return buildings;
+  }, [visibleRooms, activeProject, saleUser]);
+
+  const dynamicFloors = useMemo(() => {
+    if (activeProject === "other") {
+      const projects = [
+        ...new Set(
+          visibleRooms.filter(r => {
+            const projType = getProjectType(r);
+            return projType === "other";
+          }).map(r => {
+            const p = String((r as any).Project || "").toUpperCase().trim();
+            const b = String(r.Building || "").toUpperCase().trim();
+            return p || b;
+          })
+        )
+      ].filter(Boolean).sort() as string[];
+      return projects;
+    }
+
+    const floors = [
+      ...new Set(
+        visibleRooms
+          .filter(
+            (r) =>
+              (activeProject === "ALL" ? getProjectType(r) !== "lumina" : getProjectType(r) === activeProject) &&
+              (!selectedBuilding ||
+              selectedBuilding === "ALL" ||
+              String(r.Building).trim().toUpperCase() ===
+                String(selectedBuilding).trim().toUpperCase()),
+          )
+          .map((r) => String(r.Floor || "").trim()),
+      ),
+    ]
+      .filter(Boolean)
+      .sort((a: any, b: any) => {
+        const na = parseInt(String(a));
+        const nb = parseInt(String(b));
+        if (!isNaN(na) && !isNaN(nb)) return na - nb;
+        return String(a).localeCompare(String(b));
+      }) as string[];
+    return floors;
+  }, [visibleRooms, selectedBuilding, activeProject]);
+
+  const filteredRooms = useMemo(() => {
+    let result = visibleRooms;
+
+    if (globalSearchTerm.trim()) {
+      const terms = globalSearchTerm.trim().toLowerCase().split(/[\s,]+/).filter(Boolean);
+      result = result.filter(r => 
+        terms.some(term => {
+          const roomStr = String(r.Room || "").toLowerCase();
+          const typeStr = String(r.Type || "").toLowerCase().replace(/\s+/g, '');
+          const cleanTerm = term.replace(/\s+/g, '');
+          
+          // Map '1bd' or '2bd' to '1bed' or '2bed' for matching
+          const normalizedTerm = cleanTerm.replace(/bd$/, 'bed').replace(/bedroom$/, 'bed');
+          const normalizedType = typeStr.replace(/bd$/, 'bed').replace(/bedroom$/, 'bed');
+
+          return roomStr.includes(cleanTerm) || 
+                 typeStr.includes(cleanTerm) || 
+                 normalizedType.includes(normalizedTerm);
+        })
+      );
+      // Optionally apply other filters or just return
+      // If we just return here, it bypasses Building, Floor, and Project filtering
+      return result;
+    }
+
+    if (activeProject === "ALL") {
+      result = result.filter(r => getProjectType(r) !== "lumina");
+      if (selectedBuilding !== "ALL") {
+         result = result.filter(r => {
+            const b = String(r.Building || "").toUpperCase().trim();
+            const s = String(selectedBuilding).toUpperCase().trim();
+            return b === s || b === `BUILDING ${s}` || b.endsWith(` ${s}`) || (s.startsWith("BARCELON") && b.startsWith("BARCELON"));
+         });
+      }
+    } else if (activeProject === "loveit" || activeProject === "olympus" || activeProject === "other" || activeProject === "harmonia" || activeProject === "cgt") {
+      result = result.filter((r) => {
+        const b = String(r.Building || "")
+          .toUpperCase()
+          .trim();
+
+        const projType = getProjectType(r);
+        
+        if (activeProject !== projType) return false;
+        if (activeProject === "other") return true;
+
+        if (selectedBuilding === "ALL") return true;
+        const s = String(selectedBuilding).toUpperCase().trim();
+        return b === s || b === `BUILDING ${s}` || b.endsWith(` ${s}`) ||
+               (s.startsWith("BARCELON") && b.startsWith("BARCELON"));
+      });
+      if (selectedFloor !== "ALL") {
+        if (activeProject === "other") {
+          result = result.filter(r => {
+             const p = String((r as any).Project || "").toUpperCase().trim();
+             const b = String(r.Building || "").toUpperCase().trim();
+             return (p || b) === selectedFloor; // selectedFloor is already uppercase from the dynamicFloors tabs
+          });
+        } else {
+          result = result.filter((r) => {
+            const rf = String(r.Floor || "")
+              .toUpperCase()
+              .trim();
+            const sf = String(selectedFloor).toUpperCase().trim();
+            return rf === sf || rf === `FLOOR ${sf}` || rf === `F${sf}`;
+          });
+        }
+      }
+    } else {
+      // For LUMINA, use Project field, Building keyword
+      result = result.filter((r) => {
+        const p = String((r as any).Project || "").toUpperCase();
+        const b = String(r.Building || "")
+          .toUpperCase()
+          .trim();
+        const room = String(r.Room || "").toUpperCase();
+
+        const isLumina =
+          p.includes("LUMINA") ||
+          b.includes("LUMINA") ||
+          b === "HOUSE" ||
+          room.startsWith("L");
+
+        return isLumina;
+      });
+    }
+
+    if (filterType !== "All") {
+      result = result.filter((r) => {
+        const typeMatch = String(r.Type || "").toLowerCase().replace(/\s+/g, "");
+        switch (filterType) {
+          case "Studio": return typeMatch.includes("studio");
+          case "1 Bed": return typeMatch.includes("1bed");
+          case "2 Beds": return typeMatch.includes("2bed");
+          default: return true;
+        }
+      });
+    }
+
+    if (filterQuota !== "All") {
+      result = result.filter((r) => {
+        const quotaMatch = String(r.Quota || "").toLowerCase();
+        switch (filterQuota) {
+          case "Foreign": return quotaMatch.includes("foreign") || quotaMatch.includes("fq");
+          case "Thai": return quotaMatch.includes("thai") || quotaMatch.includes("tc") || quotaMatch.includes("tq");
+          default: return true;
+        }
+      });
+    }
+
+    if (filterStatus !== "All") {
+      result = result.filter((r) => {
+        if (filterStatus === "Available") return r.Status === "Available";
+        if (filterStatus === "Reserved") return (r.Status as string) === "Reserved";
+        if (filterStatus === "Pending") return r.Status === "Pending" || r.Status === "Waiting Payment";
+        if (filterStatus === "Sold") return (r.Status as string) === "Sold" || (r.Status as string) === "Sale";
+        return true;
+      });
+    }
+
+    if (filterPriceRange !== "All") {
+      result = result.filter((r) => {
+        const price = getRoomPrice(r);
+        if (filterPriceRange === "< 2.5M") return price < 2500000;
+        if (filterPriceRange === "2.5M - 3M") return price >= 2500000 && price < 3000000;
+        if (filterPriceRange === "3M - 4M") return price >= 3000000 && price < 4000000;
+        if (filterPriceRange === "4M - 5M") return price >= 4000000 && price < 5000000;
+        if (filterPriceRange === "> 5M") return price >= 5000000;
+        return true;
+      });
+    }
+
+    return result;
+  }, [visibleRooms, activeProject, selectedBuilding, selectedFloor, filterType, filterQuota, filterStatus, filterPriceRange, globalSearchTerm]);
+
+  const stats = useMemo(() => {
+    // Filter rooms to include all condo units (non-LUMINA) for quota calculations
+    const condoRooms = visibleRooms.filter((r) => {
+      const b = String(r.Building || "")
+        .toUpperCase()
+        .trim();
+      
+      const isLoveit =
+        ["A", "B", "C", "D"].includes(b) ||
+        b.startsWith("BUILDING A") ||
+        b.startsWith("BUILDING B") ||
+        b.startsWith("BUILDING C") ||
+        b.startsWith("BUILDING D");
+
+      return isLoveit;
+    });
+
+    return condoRooms.reduce(
+      (acc, room) => {
+        const status = room.Status;
+        acc[status]++;
+        acc.total++;
+
+        // Count all non-available rooms towards the quota
+        if (status !== "Available") {
+          const q = String(room.Quota || "")
+            .toUpperCase()
+            .trim();
+          const area =
+            Number(room.SizeValue) ||
+            parseFloat(String(room.Size || "").replace(/[^0-9.]/g, "")) ||
+            0;
+
+          if (q === "FQ" || q.includes("FOREIGN")) {
+            acc.fqArea += area;
+          } else if (q === "TC" || q === "TQ" || q.includes("THAI")) {
+            acc.tcTqArea += area;
+          }
+        }
+
+        const roomArea =
+          Number(room.SizeValue) ||
+          parseFloat(String(room.Size || "").replace(/[^0-9.]/g, "")) ||
+          0;
+        acc.totalArea += roomArea;
+
+        return acc;
+      },
+      {
+        Available: 0,
+        Pending: 0,
+        "Waiting Payment": 0,
+        Booked: 0,
+        total: 0,
+        fqArea: 0,
+        tcTqArea: 0,
+        totalArea: 0,
+      } as any,
+    );
+  }, [visibleRooms]);
+
+  const selectedFQArea = useMemo(() => {
+    return selectedRooms.reduce((acc, room) => {
+      const b = String(room.Building || "").toUpperCase().trim();
+      const isLoveit =
+        ["A", "B", "C", "D"].includes(b) ||
+        b.startsWith("BUILDING A") ||
+        b.startsWith("BUILDING B") ||
+        b.startsWith("BUILDING C") ||
+        b.startsWith("BUILDING D");
+      
+      if (!isLoveit) return acc;
+
+      const q = String(room.Quota || "")
+        .toUpperCase()
+        .trim();
+      if (q === "FQ" || q.includes("FOREIGN")) {
+        const area =
+          Number(room.SizeValue) ||
+          parseFloat(String(room.Size || "").replace(/[^0-9.]/g, "")) ||
+          0;
+        return acc + area;
+      }
+      return acc;
+    }, 0);
+  }, [selectedRooms]);
+
+  const fqPercentage =
+    stats.totalArea > 0
+      ? ((stats.fqArea + selectedFQArea) / stats.totalArea) * 100
+      : 0;
+  const fqLimit = 49;
+  const isFQQuotaFull = fqPercentage >= fqLimit;
+
+  const selectedTcTqArea = useMemo(() => {
+    return selectedRooms.reduce((acc, room) => {
+      const b = String(room.Building || "").toUpperCase().trim();
+      const isLoveit =
+        ["A", "B", "C", "D"].includes(b) ||
+        b.startsWith("BUILDING A") ||
+        b.startsWith("BUILDING B") ||
+        b.startsWith("BUILDING C") ||
+        b.startsWith("BUILDING D");
+      
+      if (!isLoveit) return acc;
+
+      const q = String(room.Quota || "")
+        .toUpperCase()
+        .trim();
+      if (q === "TC" || q === "TQ" || q.includes("THAI")) {
+        const area =
+          Number(room.SizeValue) ||
+          parseFloat(String(room.Size || "").replace(/[^0-9.]/g, "")) ||
+          0;
+        return acc + area;
+      }
+      return acc;
+    }, 0);
+  }, [selectedRooms]);
+
+  const tcTqPercentage =
+    stats.totalArea > 0
+      ? ((stats.tcTqArea + selectedTcTqArea) / stats.totalArea) * 100
+      : 0;
+  const tcTqLimit = 51;
+  const isTcTqFull = tcTqPercentage >= tcTqLimit;
+
+  const buildingMap = useMemo(() => {
+    if (activeProject === "loveit") {
+      return LOVEIT_MAP[selectedBuilding]?.[selectedFloor] || {};
+    }
+    if (activeProject === "lumina") {
+      return LUMINA_MAP;
+    }
+    return {};
+  }, [activeProject, selectedBuilding, selectedFloor]);
+
+  if (isLoading) {
+    return (
+      <div className="h-screen w-full flex flex-col items-center justify-center bg-white text-slate-900">
+        <motion.div
+          animate={{ rotate: 360 }}
+          transition={{ duration: 1, repeat: Infinity, ease: "linear" }}
+          className="w-12 h-12 border-4 border-emerald-500 border-t-transparent rounded-full mb-4"
+        />
+        <p className="text-emerald-600 font-display font-bold uppercase tracking-widest text-sm">
+          Initializing System
+        </p>
+      </div>
+    );
+  }
+
+  const hasPermission = (fnId: string) => {
+    if (saleUser?.isAdmin) return true; // Admins can do everything
+    if (!userPermissions) return true; // Fallback if not loaded
+    return !!userPermissions.functions[fnId];
+  };
+
+  return (
+    <div className="flex flex-col h-screen overflow-hidden font-sans relative print:h-auto print:overflow-visible print:bg-white">
+      {/* Locked Building Alert */}
+      <AnimatePresence>
+        {lockedBuildingAlert && (
+          <motion.div
+            key="locked-building-alert-overlay"
+            initial={{ opacity: 0, scale: 0.9, y: 20 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.9, y: 20 }}
+            className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+            onClick={() => setLockedBuildingAlert(null)}
+          >
+            <motion.div
+              key="locked-building-alert-content"
+              className="bg-white rounded-3xl p-8 max-w-sm w-full shadow-2xl relative overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="absolute top-0 left-0 w-full h-2 bg-rose-500" />
+              <div className="flex flex-col items-center text-center">
+                <div className="w-20 h-20 bg-rose-50 rounded-full flex items-center justify-center text-rose-500 mb-6 animate-pulse">
+                  <Heart size={40} fill="currentColor" />
+                </div>
+                <h3 className="text-2xl font-display font-black text-rose-600 mb-2 uppercase tracking-tight">
+                  Coming Joy
+                </h3>
+                <p className="text-slate-500 font-medium mb-8">
+                  Building {lockedBuildingAlert} is preparing for a grand
+                  reveal. Stay tuned for something special!
+                </p>
+                <button
+                  onClick={() => setLockedBuildingAlert(null)}
+                  className="w-full bg-slate-900 text-white py-4 rounded-2xl font-display font-black text-sm uppercase tracking-widest hover:bg-slate-800 transition-colors"
+                >
+                  Acknowledged
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {viewMode !== "map-editor" && viewMode !== "manager" && (
+        <>
+          {/* TOPBAR */}
+          <header className="flex items-center justify-between px-5 h-[68px] bg-white border-b border-slate-200 shrink-0 gap-3 print:hidden">
+            <div
+              className="flex items-center gap-4 cursor-pointer hover:opacity-80 transition-opacity"
+              onClick={() => setViewMode("seller")}
+            >
+              <img
+                src="/favicon.jpg"
+                alt="Logo"
+                className="h-[63px] w-auto"
+                referrerPolicy="no-referrer"
+              />
+              <div className="hidden lg:block">
+                <h1 className="text-lg font-black text-slate-900 tracking-tight leading-none font-display">
+                  Chaithanin Co.,LTD
+                </h1>
+                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-1">
+                  Property Management
+                </p>
+              </div>
+            </div>
+
+            {/* FILTERS */}
+            <div className="hidden sm:flex ml-4 lg:ml-8 flex-1 items-center gap-2 overflow-x-auto scrollbar-none pb-1">
+              <div className="relative flex items-center bg-slate-50 border border-slate-200 rounded-xl h-9 px-2 overflow-hidden w-28 lg:w-32 shrink-0 focus-within:border-[#c9a84c] focus-within:ring-1 focus-within:ring-[#c9a84c]">
+                <Search size={14} className="text-slate-400 mr-2 shrink-0" />
+                <input 
+                  type="text" 
+                  placeholder="Unit ID..." 
+                  value={globalSearchTerm}
+                  onChange={(e) => setGlobalSearchTerm(e.target.value)}
+                  className="w-full bg-transparent text-xs font-bold text-slate-700 outline-none placeholder:text-slate-400"
+                />
+              </div>
+              <select
+                value={filterPriceRange}
+                onChange={(e) => setFilterPriceRange(e.target.value)}
+                className="pl-3 pr-8 py-1.5 bg-slate-50 border border-slate-200 rounded-xl h-9 text-xs font-bold text-slate-700 outline-none cursor-pointer focus:border-[#c9a84c] focus:bg-white focus:ring-1 focus:ring-[#c9a84c] transition-colors"
+              >
+                <option value="All">All Prices</option>
+                <option value="< 2.5M">&lt; 2,500,000</option>
+                <option value="2.5M - 3M">2,500,000 - 2,999,999</option>
+                <option value="3M - 4M">3,000,000 - 3,999,999</option>
+                <option value="4M - 5M">4,000,000 - 4,999,999</option>
+                <option value="> 5M">&gt; 5,000,000</option>
+              </select>
+              <select
+                value={filterType}
+                onChange={(e) => setFilterType(e.target.value)}
+                className="pl-3 pr-8 py-1.5 bg-slate-50 border border-slate-200 rounded-xl h-9 text-xs font-bold text-slate-700 outline-none cursor-pointer focus:border-[#c9a84c] focus:bg-white focus:ring-1 focus:ring-[#c9a84c] transition-colors"
+              >
+                <option value="All">All Types</option>
+                <option value="Studio">Studio</option>
+                <option value="1 Bed">1 Bedroom</option>
+                <option value="2 Beds">2 Bedroom</option>
+              </select>
+              <select
+                value={filterQuota}
+                onChange={(e) => setFilterQuota(e.target.value)}
+                className="pl-3 pr-8 py-1.5 bg-slate-50 border border-slate-200 rounded-xl h-9 text-xs font-bold text-slate-700 outline-none cursor-pointer focus:border-[#c9a84c] focus:bg-white focus:ring-1 focus:ring-[#c9a84c] transition-colors"
+              >
+                <option value="All">All Quotas</option>
+                <option value="Thai">Thai</option>
+                <option value="Foreign">Foreign</option>
+              </select>
+              <select
+                value={filterStatus}
+                onChange={(e) => setFilterStatus(e.target.value)}
+                className="pl-3 pr-8 py-1.5 bg-slate-50 border border-slate-200 rounded-xl h-9 text-xs font-bold text-slate-700 outline-none cursor-pointer focus:border-[#c9a84c] focus:bg-white focus:ring-1 focus:ring-[#c9a84c] transition-colors"
+              >
+                <option value="All">All Status</option>
+                <option value="Available">Available Only</option>
+                <option value="Reserved">Reserved</option>
+                <option value="Pending">Pending</option>
+                <option value="Sold">Sold</option>
+              </select>
+              
+              <select
+                value={activeProject}
+                onChange={(e) => {
+                  setActiveProject(e.target.value);
+                  setSelectedBuilding("ALL");
+                }}
+                className="pl-3 pr-8 py-1.5 bg-slate-50 border border-slate-200 rounded-xl h-9 text-xs font-bold text-slate-700 outline-none cursor-pointer focus:border-[#c9a84c] focus:bg-white focus:ring-1 focus:ring-[#c9a84c] transition-colors"
+              >
+                <option value="ALL">All Project</option>
+                {PROJECTS.map(p => (
+                   <option key={p.id} value={p.id}>{p.name}</option>
+                ))}
+              </select>
+
+              <select
+                value={selectedBuilding}
+                onChange={(e) => setSelectedBuilding(e.target.value)}
+                className="pl-3 pr-8 py-1.5 bg-slate-50 border border-slate-200 rounded-xl h-9 text-xs font-bold text-slate-700 outline-none cursor-pointer focus:border-[#c9a84c] focus:bg-white focus:ring-1 focus:ring-[#c9a84c] transition-colors max-w-[120px] truncate"
+              >
+                <option value="ALL">All Building</option>
+                {dynamicBuildings.map(b => (
+                   <option key={`flt-bldg-${b}`} value={b}>
+                     {activeProject === 'olympus' || activeProject === 'harmonia' || activeProject === 'cgt' 
+                       ? (b.startsWith('BUILDING ') ? b.replace('BUILDING ', 'Building ') : b) 
+                       : `Building ${b}`}
+                   </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex items-center gap-2 ml-auto">
+              {/* Sync Status Indicator */}
+              <div className="hidden lg:flex items-center gap-2 mr-2 border-r border-slate-200 pr-4">
+                <span className="text-[10px] text-slate-400 font-medium">
+                  Last sync: {lastSync.toLocaleTimeString([])}
+                </span>
+                <button
+                  onClick={loadData}
+                  disabled={isLoading}
+                  className="p-1 px-2 text-slate-400 hover:text-emerald-500 hover:bg-emerald-50 rounded transition-colors flex items-center gap-1"
+                  title="Refresh Now"
+                >
+                  <RefreshCcw size={12} className={isLoading ? "animate-spin" : ""} />
+                  <span className="text-[10px] font-bold">Refresh</span>
+                </button>
+              </div>
+
+              {saleUser?.isAgency && (
+                <button
+                  onClick={() => {
+                    const assigned = getAssignedProjectsForAgency(saleUser.id);
+                    setAgencyAssignedProjects(assigned);
+                    setShowProjectDashboardModal(true);
+                  }}
+                  className="flex items-center gap-1.5 px-3 py-1.5 bg-[#c9a84c]/10 text-[#c9a84c] border border-[#c9a84c]/30 rounded-xl font-bold text-xs hover:bg-[#c9a84c] hover:text-slate-950 transition-all shadow-xs"
+                  title="Switch Active Project"
+                >
+                  <Compass size={14} />
+                  <span>Switch Project</span>
+                </button>
+              )}
+
+              {/* Status Legend Dropdown */}
+              <div className="relative z-50">
+                <button
+                  onClick={() => setShowStatusLegend(!showStatusLegend)}
+                  className="px-4 py-1.5 rounded-lg font-display font-black text-xs bg-[#c9a84c] text-slate-900 hover:bg-[#b0923e] transition-colors flex items-center gap-2 shadow-sm"
+                >
+                  <span className="w-2 h-2 rounded-full bg-slate-900 animate-pulse" />
+                  STATUS
+                  <ChevronDown size={14} className={cn("transition-transform", showStatusLegend && "rotate-180")} />
+                </button>
+                
+                <AnimatePresence>
+                  {showStatusLegend && (
+                    <motion.div
+                      key="status-legend-panel-top"
+                      initial={{ opacity: 0, y: -10, scale: 0.95, originY: "top" }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: -10, scale: 0.95 }}
+                      className="absolute right-0 top-full mt-2 flex flex-col gap-1.5 min-w-[140px]"
+                    >
+                      {[
+                        { color: "bg-[#00e676]", label: "Available" },
+                        { color: "bg-[#ffab40]", label: "Reserved" },
+                        { color: "bg-[#ffd740]", label: "Waiting Payment" },
+                        { color: "bg-[#ff5252]", label: "Booked" },
+                      ].map((item) => (
+                        <div
+                          key={`legend-item-${item.label}`}
+                          className={cn(
+                            "flex items-center gap-2 px-3 py-2 border shadow-lg backdrop-blur-md transition-all duration-300",
+                            activeProject === "lumina" ? "rounded-lg" : "rounded-full",
+                            "bg-white border-slate-200 text-slate-900",
+                          )}
+                        >
+                          <div
+                            className={cn(
+                              "w-3 h-3 shadow-sm",
+                              item.color,
+                              activeProject === "lumina" ? "rounded-none" : "rounded-full",
+                            )}
+                          />
+                          <span className="text-[9px] font-black uppercase tracking-widest">
+                            {item.label}
+                          </span>
+                        </div>
+                      ))}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+
+              <div className="relative z-50">
+                <button
+                  onClick={() => setIsHeaderMenuOpen(!isHeaderMenuOpen)}
+                  className="px-3 py-1.5 rounded-lg font-display font-bold text-xs bg-slate-900 text-white hover:bg-slate-800 transition-colors flex items-center gap-2"
+                >
+                  <Menu size={14} />
+                  Menu
+                  <ChevronDown size={14} className={cn("transition-transform", isHeaderMenuOpen && "rotate-180")} />
+                </button>
+
+                <AnimatePresence>
+                  {isHeaderMenuOpen && (
+                    <motion.div
+                      initial={{ opacity: 0, y: -10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -10 }}
+                      className="absolute right-0 top-full mt-2 w-56 bg-white rounded-xl shadow-xl border border-slate-200 overflow-hidden py-2 flex flex-col"
+                    >
+                      <button
+                        onClick={
+                          saleUser
+                            ? async () => {
+                                setToken(null);
+                                setSaleUser(null);
+                                setSelectedRooms([]);
+                                if (viewMode === "manager" || viewMode === "map-editor")
+                                  setViewMode("seller");
+                                setIsHeaderMenuOpen(false);
+                              }
+                            : () => {
+                                setShowLoginModal(true);
+                                setIsHeaderMenuOpen(false);
+                              }
+                        }
+                        className="px-4 py-2 text-left text-xs font-bold font-display hover:bg-slate-50 flex items-center gap-2 text-slate-700 w-full"
+                      >
+                        <UserIcon
+                          size={14}
+                          className={cn(saleUser ? "text-emerald-500" : "text-slate-400")}
+                        />
+                        {saleUser ? saleUser.name + " (Logout)" : "Login"}
+                      </button>
+
+                      <div className="h-px bg-slate-100 my-1 w-full" />
+
+                      {!saleUser?.isAgency && (
+                        <>
+                          <button
+                            onClick={() => { setViewMode("seller"); setIsHeaderMenuOpen(false); }}
+                            className={cn(
+                              "px-4 py-2 text-left text-xs font-bold font-display hover:bg-slate-50 flex items-center gap-2 w-full",
+                              viewMode === "seller" ? "bg-slate-50 text-slate-900" : "text-slate-700"
+                            )}
+                          >
+                            🏠 Dashboard
+                          </button>
+
+                          {hasPermission("inventory.view") && (
+                            <button
+                              onClick={() => { setViewMode("matrix"); setIsHeaderMenuOpen(false); }}
+                              className={cn(
+                                "px-4 py-2 text-left text-xs font-bold font-display hover:bg-slate-50 flex items-center gap-2 w-full",
+                                viewMode === "matrix" ? "bg-slate-50 text-slate-900" : "text-slate-700"
+                              )}
+                            >
+                              <LayoutGrid size={14} className={viewMode === "matrix" ? "text-[#c9a84c]" : "text-slate-400"} />
+                              Matrix Love IT
+                            </button>
+                          )}
+
+                          {hasPermission("price.view") && (
+                            <button
+                              onClick={() => { setViewMode("report-matrix"); setIsHeaderMenuOpen(false); }}
+                              className={cn(
+                                "px-4 py-2 text-left text-xs font-bold font-display hover:bg-slate-50 flex items-center gap-2 w-full",
+                                viewMode === "report-matrix" ? "bg-slate-50 text-slate-900" : "text-slate-700"
+                              )}
+                            >
+                              <LayoutGrid size={14} className={viewMode === "report-matrix" ? "text-[#c9a84c]" : "text-slate-400"} />
+                              Price List Matrix
+                            </button>
+                          )}
+                        </>
+                      )}
+
+                      {saleUser && (
+                        <>
+                          {!saleUser.isAgency && (
+                            <>
+                              <div className="h-px bg-slate-100 my-1 w-full" />
+                              
+                              {hasPermission("report.view") && (
+                                <button
+                                  onClick={() => { setViewMode("manager"); setIsHeaderMenuOpen(false); }}
+                                  className={cn(
+                                    "px-4 py-2 text-left text-xs font-bold font-display hover:bg-slate-50 flex items-center gap-2 w-full",
+                                    viewMode === "manager" ? "bg-slate-50 text-slate-900" : "text-slate-700"
+                                  )}
+                                >
+                                  📊 Executive
+                                </button>
+                              )}
+
+                              {saleUser?.isAdmin && (
+                                <button
+                                  onClick={() => { setViewMode("user-manager"); setIsHeaderMenuOpen(false); }}
+                                  className={cn(
+                                    "px-4 py-2 text-left text-xs font-bold font-display hover:bg-slate-50 flex items-center gap-2 w-full",
+                                    viewMode === "user-manager" ? "bg-slate-50 text-slate-900" : "text-slate-700"
+                                  )}
+                                >
+                                  <Users size={14} className={viewMode === "user-manager" ? "text-emerald-500" : "text-slate-400"} />
+                                  Users
+                                </button>
+                              )}
+
+                              {saleUser?.isAdmin && (
+                                <button
+                                  onClick={() => { setViewMode("agency-permissions"); setIsHeaderMenuOpen(false); }}
+                                  className={cn(
+                                    "px-4 py-2 text-left text-xs font-bold font-display hover:bg-slate-50 flex items-center gap-2 w-full",
+                                    viewMode === "agency-permissions" ? "bg-slate-50 text-slate-900" : "text-slate-700"
+                                  )}
+                                >
+                                  <ShieldCheck size={14} className={viewMode === "agency-permissions" ? "text-[#c9a84c]" : "text-slate-400"} />
+                                  Permission Settings
+                                </button>
+                              )}
+
+                              <button
+                                onClick={() => { setViewMode("quotation-approvals"); setIsHeaderMenuOpen(false); }}
+                                className={cn(
+                                  "px-4 py-2 text-left text-xs font-bold font-display hover:bg-slate-50 flex items-center gap-2 w-full",
+                                  viewMode === "quotation-approvals" ? "bg-slate-50 text-slate-900" : "text-slate-700"
+                                )}
+                              >
+                                📝 Quotation Approvals
+                              </button>
+
+                              <button
+                                onClick={() => { setViewMode("mango-data"); setIsHeaderMenuOpen(false); }}
+                                className={cn(
+                                  "px-4 py-2 text-left text-xs font-bold font-display hover:bg-slate-50 flex items-center gap-2 w-full",
+                                  viewMode === "mango-data" ? "bg-slate-50 text-slate-900" : "text-slate-700"
+                                )}
+                              >
+                                🥭 Mango Data
+                              </button>
+
+                              <button
+                                onClick={() => { setViewMode("map-editor"); setIsHeaderMenuOpen(false); }}
+                                className={cn(
+                                  "px-4 py-2 text-left text-xs font-bold font-display hover:bg-slate-50 flex items-center gap-2 w-full",
+                                  viewMode === "map-editor" ? "bg-slate-50 text-[#c9a84c]" : "text-slate-700"
+                                )}
+                              >
+                                <Target size={14} className={viewMode === "map-editor" ? "text-[#c9a84c]" : "text-slate-400"} />
+                                Room Mapper
+                              </button>
+                            </>
+                          )}
+                          
+                          <div className="h-px bg-slate-100 my-1 w-full" />
+
+                          {hasPermission("quotation.view") && (
+                            <button
+                              onClick={() => { setShowQuotationList(true); setIsHeaderMenuOpen(false); }}
+                              className="px-4 py-2 text-left text-xs font-bold font-display hover:bg-slate-50 flex items-center gap-2 w-full text-slate-700"
+                            >
+                              <ClipboardList size={14} className="text-[#c9a84c]" />
+                              Quotation List
+                            </button>
+                          )}
+
+                          {hasPermission("quotation.create") && (
+                            <button
+                              onClick={() => { setShowGlobalQuotation(true); setIsHeaderMenuOpen(false); }}
+                              className="px-4 py-2 text-left text-xs font-bold font-display hover:bg-slate-50 flex items-center gap-2 w-full text-slate-700"
+                            >
+                              <FileText size={14} className="text-[#c9a84c]" />
+                              Quotation
+                            </button>
+                          )}
+                        </>
+                      )}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+            </div>
+          </header>
+
+          {/* TABS */}
+          <nav className="flex items-center px-3 sm:px-4 py-2 shrink-0 overflow-x-auto gap-3 transition-colors duration-500 bg-white border-b-2 border-slate-200 print:hidden">
+            <div className="flex items-center gap-2.5 overflow-x-auto scrollbar-none py-1">
+              {/* Home Icon */}
+              <div
+                className="flex flex-col items-center justify-center shrink-0 group cursor-pointer"
+                onClick={() => {
+                  setActiveProject("ALL");
+                  setSelectedBuilding("ALL");
+                  setSelectedFloor("ALL");
+                  setViewMode("seller");
+                }}
+                title="Home"
+              >
+                <div
+                  className={cn(
+                    "transition-all duration-300 flex items-center justify-center w-[54px] h-[52px] rounded-xl border-2 shrink-0 shadow-sm",
+                    activeProject === "ALL"
+                      ? "bg-[#c9a84c] border-[#c9a84c] text-white shadow-md scale-105"
+                      : "bg-slate-50 border-slate-200 text-slate-400 group-hover:text-slate-700 group-hover:border-slate-300 opacity-70 group-hover:opacity-100"
+                  )}
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
+                    <polyline points="9 22 9 12 15 12 15 22"/>
+                  </svg>
+                </div>
+                <span className={cn(
+                  "text-[10px] font-bold tracking-tight leading-tight mt-1 text-center whitespace-nowrap transition-colors",
+                  activeProject === "loveit" && selectedBuilding === "A" && selectedFloor === "ALL"
+                    ? "text-[#c9a84c] font-black"
+                    : "text-slate-400 group-hover:text-slate-700"
+                )}>
+                  Home
+                </span>
+              </div>
+
+              {/* Project LOVEIT */}
+              <div
+                className="flex flex-col items-center justify-center shrink-0 group cursor-pointer"
+                onClick={() => {
+                  setActiveProject("loveit");
+                  setSelectedBuilding("ALL");
+                  setSelectedFloor("ALL");
+                  setViewMode("seller");
+                }}
+                title="LOVE IT WONG AMAT BEACH"
+              >
+                <div
+                  className={cn(
+                    "flex items-center justify-center rounded-xl border-2 w-[68px] h-[52px] shrink-0 bg-white p-1 shadow-sm transition-all duration-300",
+                    activeProject === "loveit" && !(selectedBuilding === "A" && selectedFloor === "ALL")
+                      ? "opacity-100 scale-105 border-slate-900 shadow-md bg-slate-900/5 ring-1 ring-slate-900/15"
+                      : "opacity-75 group-hover:opacity-100 border-slate-200 group-hover:border-slate-400"
+                  )}
+                >
+                  <img
+                    src="/LOVE.jpg"
+                    alt="Love it"
+                    className="max-w-full max-h-full object-contain"
+                    referrerPolicy="no-referrer"
+                  />
+                </div>
+                <span className={cn(
+                  "text-[10px] font-bold tracking-tight leading-tight mt-1 text-center whitespace-nowrap transition-colors",
+                  activeProject === "loveit" && !(selectedBuilding === "A" && selectedFloor === "ALL")
+                    ? "text-slate-950 font-black"
+                    : "text-slate-500 group-hover:text-slate-800"
+                )}>
+                  Love it
+                </span>
+              </div>
+
+              {/* Project LUMINA */}
+              <div
+                className="flex flex-col items-center justify-center shrink-0 group cursor-pointer"
+                onClick={() => {
+                  setActiveProject("lumina");
+                  setSelectedBuilding("LUMINA");
+                  setSelectedFloor("ALL");
+                  setViewMode("seller");
+                }}
+                title="Project LUMINA"
+              >
+                <div
+                  className={cn(
+                    "flex items-center justify-center rounded-xl border-2 w-[68px] h-[52px] shrink-0 bg-white p-1 shadow-sm transition-all duration-300",
+                    activeProject === "lumina"
+                      ? "opacity-100 scale-105 border-slate-900 shadow-md bg-slate-900/5 ring-1 ring-slate-900/15"
+                      : "opacity-75 group-hover:opacity-100 border-slate-200 group-hover:border-slate-400"
+                  )}
+                >
+                  <img
+                    src="/LUMI.png"
+                    alt="Lumina"
+                    className="max-w-full max-h-full object-contain"
+                    referrerPolicy="no-referrer"
+                  />
+                </div>
+                <span className={cn(
+                  "text-[10px] font-bold tracking-tight leading-tight mt-1 text-center whitespace-nowrap transition-colors",
+                  activeProject === "lumina"
+                    ? "text-slate-950 font-black"
+                    : "text-slate-500 group-hover:text-slate-800"
+                )}>
+                  Lumina
+                </span>
+              </div>
+
+              {/* Project OLYMPUS */}
+              <div
+                className="flex flex-col items-center justify-center shrink-0 group cursor-pointer"
+                onClick={() => {
+                  setActiveProject("olympus");
+                  setSelectedBuilding("ALL");
+                  setSelectedFloor("ALL");
+                  setViewMode("seller");
+                }}
+                title="OLYMPUS CITY GARDEN"
+              >
+                <div
+                  className={cn(
+                    "flex items-center justify-center rounded-xl border-2 w-[68px] h-[52px] shrink-0 bg-white p-0.5 shadow-sm transition-all duration-300",
+                    activeProject === "olympus"
+                      ? "opacity-100 scale-105 border-slate-900 shadow-md bg-slate-900/5 ring-1 ring-slate-900/15"
+                      : "opacity-75 group-hover:opacity-100 border-slate-200 group-hover:border-slate-400"
+                  )}
+                >
+                  <img
+                    src="/OPL.jpg"
+                    alt="Olympus"
+                    className="max-w-full max-h-full object-cover rounded-lg"
+                    referrerPolicy="no-referrer"
+                  />
+                </div>
+                <span className={cn(
+                  "text-[10px] font-bold tracking-tight leading-tight mt-1 text-center whitespace-nowrap transition-colors",
+                  activeProject === "olympus"
+                    ? "text-slate-950 font-black"
+                    : "text-slate-500 group-hover:text-slate-800"
+                )}>
+                  Olympus
+                </span>
+              </div>
+
+              {/* Project HARMONIA */}
+              <div
+                className="flex flex-col items-center justify-center shrink-0 group cursor-pointer"
+                onClick={() => {
+                  setActiveProject("harmonia");
+                  setSelectedBuilding("ALL");
+                  setSelectedFloor("ALL");
+                  setViewMode("seller");
+                }}
+                title="HARMONIA CITY GARDEN"
+              >
+                <div
+                  className={cn(
+                    "flex items-center justify-center rounded-xl border-2 w-[68px] h-[52px] shrink-0 bg-white p-0.5 shadow-sm transition-all duration-300",
+                    activeProject === "harmonia"
+                      ? "opacity-100 scale-105 border-slate-900 shadow-md bg-slate-900/5 ring-1 ring-slate-900/15"
+                      : "opacity-75 group-hover:opacity-100 border-slate-200 group-hover:border-slate-400"
+                  )}
+                >
+                  <img
+                    src="/HAR.jpg"
+                    alt="Harmonia"
+                    className="max-w-full max-h-full object-contain rounded-lg"
+                    referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      (e.target as HTMLImageElement).src = 'https://placehold.co/68x52/FFF/2b5c3f?text=HAR';
+                    }}
+                  />
+                </div>
+                <span className={cn(
+                  "text-[10px] font-bold tracking-tight leading-tight mt-1 text-center whitespace-nowrap transition-colors",
+                  activeProject === "harmonia"
+                    ? "text-slate-950 font-black"
+                    : "text-slate-500 group-hover:text-slate-800"
+                )}>
+                  Harmonia
+                </span>
+              </div>
+
+              {/* Project TOWER (City Garden Tower) */}
+              <div
+                className="flex flex-col items-center justify-center shrink-0 group cursor-pointer"
+                onClick={() => {
+                  setActiveProject("cgt");
+                  setSelectedBuilding("ALL");
+                  setSelectedFloor("ALL");
+                  setViewMode("seller");
+                }}
+                title="CITY GARDEN TOWER"
+              >
+                <div
+                  className={cn(
+                    "flex items-center justify-center rounded-xl border-2 w-[68px] h-[52px] shrink-0 bg-white p-0.5 shadow-sm transition-all duration-300",
+                    activeProject === "cgt"
+                      ? "opacity-100 scale-105 border-slate-900 shadow-md bg-slate-900/5 ring-1 ring-slate-900/15"
+                      : "opacity-75 group-hover:opacity-100 border-slate-200 group-hover:border-slate-400"
+                  )}
+                >
+                  <img
+                    src="/Tower.svg"
+                    alt="Tower"
+                    className="max-w-full max-h-full object-contain rounded-lg"
+                    referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      (e.target as HTMLImageElement).src = '/CGT.jpg';
+                    }}
+                  />
+                </div>
+                <span className={cn(
+                  "text-[10px] font-bold tracking-tight leading-tight mt-1 text-center whitespace-nowrap transition-colors",
+                  activeProject === "cgt"
+                    ? "text-slate-950 font-black"
+                    : "text-slate-500 group-hover:text-slate-800"
+                )}>
+                  Tower
+                </span>
+              </div>
+
+              {/* Other Projects: PATTAYA, PRATUMNAK, PARADISE, THE CLOUD, TROPICANA */}
+              {[
+                { label: "Pattaya", name: "CITY GARDEN PATTAYA", img: "/CGT.jpg" },
+                { label: "Pratumnak", name: "CITY GARDEN PRATUMNAK", img: "/CGP.jpg" },
+                { label: "Paradise", name: "PARADISE OCEAN VIEW", img: "/Paradise.svg" },
+                { label: "The Cloud", name: "THE CLOUD PATTAYA", img: "/TC.jpg" },
+                { label: "Tropicana", name: "CITY GARDEN TROPICANA", img: "/Tropicana.svg" },
+              ].map((proj) => (
+                <div
+                  key={proj.name}
+                  className="flex flex-col items-center justify-center shrink-0 group cursor-pointer"
+                  onClick={() => {
+                    setActiveProject("other");
+                    setSelectedBuilding("ALL");
+                    setSelectedFloor(proj.name);
+                    setViewMode("seller");
+                  }}
+                  title={proj.name}
+                >
+                  <div
+                    className={cn(
+                      "flex items-center justify-center rounded-xl border-2 w-[68px] h-[52px] shrink-0 bg-white p-1 shadow-sm transition-all duration-300",
+                      activeProject === "other" && selectedFloor === proj.name
+                        ? "opacity-100 scale-105 border-slate-900 shadow-md bg-slate-900/5 ring-1 ring-slate-900/15"
+                        : "opacity-75 group-hover:opacity-100 border-slate-200 group-hover:border-slate-400"
+                    )}
+                  >
+                    <img
+                      src={proj.img}
+                      alt={proj.label}
+                      className="max-w-full max-h-full object-contain rounded-lg"
+                      referrerPolicy="no-referrer"
+                      onError={(e) => {
+                        (e.target as HTMLImageElement).src = `https://placehold.co/68x52/FFF/000?text=${encodeURIComponent(proj.label)}`;
+                      }}
+                    />
+                  </div>
+                  <span className={cn(
+                    "text-[10px] font-bold tracking-tight leading-tight mt-1 text-center whitespace-nowrap transition-colors",
+                    activeProject === "other" && selectedFloor === proj.name
+                      ? "text-slate-950 font-black"
+                      : "text-slate-500 group-hover:text-slate-800"
+                  )}>
+                    {proj.label}
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            {/* Room Status Summary - Re-positioned to top-right in nav */}
+            <div className="ml-auto pr-2 pb-1 self-center shrink-0">
+              <motion.div
+                layout
+                className={cn(
+                  "bg-white border text-center shadow-sm backdrop-blur-md p-2.5 px-4 sm:px-5 transition-all duration-500",
+                  activeProject === "lumina"
+                    ? "rounded-none border-slate-300"
+                    : "rounded-2xl border-slate-200",
+                )}
+              >
+                <div className="flex flex-col gap-0.5 mb-1.5 min-w-[110px] sm:min-w-[120px]">
+                  <span className="text-[7px] font-black uppercase tracking-[0.2em] text-[#c9a84c]">
+                    {activeProject === "lumina"
+                      ? "LUMINA PROJECT"
+                      : `BUILDING ${selectedBuilding} • ${selectedFloor === "ALL" ? "ALL FLOORS" : `FLOOR ${selectedFloor}`}`}
+                  </span>
+                  <div className="h-px w-full bg-slate-100" />
+                </div>
+                <div className="flex items-center justify-center gap-4 sm:gap-5">
+                  <div className="flex flex-col items-center">
+                    <span className="text-lg sm:text-xl font-black text-emerald-600 leading-none tracking-tighter">
+                      {
+                        filteredRooms.filter((r) => r.Status === "Available")
+                          .length
+                      }
+                    </span>
+                    <span className="text-[6px] font-black text-slate-400 uppercase tracking-widest mt-0.5">
+                      Available
+                    </span>
+                  </div>
+                  <div className="w-[1px] h-6 bg-slate-200 rounded-full" />
+                  <div className="flex flex-col items-center">
+                    <span className="text-lg sm:text-xl font-black text-slate-900 leading-none tracking-tighter">
+                      {activeProject === "lumina" ? 253 : filteredRooms.length}
+                    </span>
+                    <span className="text-[6px] font-black text-slate-400 uppercase tracking-widest mt-0.5">
+                      Total Units
+                    </span>
+                  </div>
+                </div>
+              </motion.div>
+            </div>
+          </nav>
+
+          {/* FLOATING LEGEND (Removed floor info as it is now in nav) */}
+          <div className="absolute top-20 right-5 z-[50] flex flex-col gap-3"></div>
+        </>
+      )}
+
+      <AnimatePresence mode="wait">
+        {viewMode === "map-editor" ? (
+          <motion.div
+            key="map-editor"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.3, ease: "easeInOut" }}
+            className="flex-1 flex overflow-hidden"
+          >
+            <MapEditor
+              rooms={visibleRooms}
+              selectedBuilding={selectedBuilding}
+              selectedFloor={selectedFloor}
+              activeProject={activeProject as any}
+              onBack={() => setViewMode("manager")}
+              onFloorChange={setSelectedFloor}
+            />
+          </motion.div>
+        ) : (
+          <motion.div
+            key="main-views"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.3, ease: "easeInOut" }}
+            className="flex-1 flex overflow-hidden"
+          >
+            <AnimatePresence mode="wait">
+            {viewMode === "manager" ? (
+              <motion.div
+                key="manager"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.3, ease: "easeInOut" }}
+                className="h-full overflow-y-auto w-full p-0"
+              >
+                <ManagerView rooms={visibleRooms} onBack={() => setViewMode("seller")} onRoomClick={setSelectedRoom} />
+              </motion.div>
+            ) : viewMode === "user-manager" ? (
+              <motion.div
+                key="user-manager"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.3, ease: "easeInOut" }}
+                className="h-full w-full bg-slate-50 overflow-hidden"
+              >
+                <UserManager />
+              </motion.div>
+            ) : viewMode === "agency-permissions" ? (
+              <motion.div
+                key="user-permissions"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.3, ease: "easeInOut" }}
+                className="h-full w-full bg-slate-50 overflow-hidden"
+              >
+                <UserPermissionManager />
+              </motion.div>
+            ) : viewMode === "quotation-approvals" ? (
+              <motion.div
+                key="quotation-approvals"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.3, ease: "easeInOut" }}
+                className="h-full w-full bg-slate-50 overflow-hidden"
+              >
+                <QuotationApprovals saleUser={saleUser!} rooms={visibleRooms} />
+              </motion.div>
+            ) : viewMode === "mango-data" ? (
+              <motion.div
+                key="mango-data"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.3, ease: "easeInOut" }}
+                className="h-full w-full bg-slate-50 overflow-hidden"
+              >
+                <MangoDataView />
+              </motion.div>
+            ) : viewMode === "report-matrix" ? (
+              <motion.div
+                key="report-matrix"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.3, ease: "easeInOut" }}
+                className="h-full w-full bg-slate-50 overflow-hidden print:h-auto print:overflow-visible print:bg-white"
+              >
+                <MatrixReport 
+                  rooms={visibleRooms}
+                  isAdmin={!!saleUser?.isAdmin}
+                  onRoomSelect={setSelectedRoom}
+                />
+              </motion.div>
+
+            ) : viewMode === "matrix" ? (
+              <motion.div
+                key="matrix"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.3, ease: "easeInOut" }}
+                className="h-full w-full overflow-y-auto p-4 scrollbar-thin"
+              >
+                <MatrixView
+                  rooms={filteredRooms}
+                  isOtherProject={activeProject === "other"}
+                  isLoveitProject={activeProject === "loveit"}
+                  showProjectName={activeProject === "ALL"}
+                  selectedRooms={selectedRooms}
+                  onBuildingLocked={(b) => setLockedBuildingAlert(b)}
+                  onRoomClick={(room) => {
+                    const b = String(room.Building).toUpperCase().trim();
+                    const isLocked = false;
+                    if (
+                      (room.Status === "Available" ||
+                        room.Status === "Waiting Payment") &&
+                      saleUser
+                    ) {
+                      if (isLocked) {
+                        setLockedBuildingAlert(b.replace("BUILDING ", ""));
+                      } else {
+                        toggleRoomSelection(room);
+                      }
+                    } else {
+                      setSelectedRoom(room);
+                    }
+                  }}
+                />
+              </motion.div>
+            ) : (
+              <motion.div
+                key="seller"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.3, ease: "easeInOut" }}
+                className="flex h-full w-full"
+              >
+                {activeProject !== "lumina" && activeProject !== "olympus" && activeProject !== "harmonia" && activeProject !== "cgt" && (
+                  <div
+                    className={cn(
+                      activeProject === "other" ? "w-[124px]" : "w-[62px]",
+                      "border-r flex flex-col items-center py-2 gap-1 overflow-y-auto shrink-0 transition-colors duration-500 bg-white border-slate-200",
+                    )}
+                  >
+                    <button
+                      onClick={() => setSelectedFloor("ALL")}
+                      className={cn(
+                        activeProject === "other" ? "w-[110px]" : "w-11",
+                        "py-1.5 rounded-lg border font-display font-bold text-[10px] transition-all mb-1 shrink-0",
+                        selectedFloor === "ALL"
+                          ? "bg-[#c9a84c]/15 border-[#c9a84c] text-[#c9a84c]"
+                          : "bg-slate-50 border-slate-200 text-slate-400 hover:text-slate-900",
+                      )}
+                    >
+                      ALL
+                    </button>
+                    <div className="w-8 border-t border-slate-200 my-1 shrink-0" />
+                    {dynamicFloors.map((f, idx) => (
+                      <button
+                        key={`floor-tab-${idx}-${f}`}
+                        onClick={() => setSelectedFloor(f)}
+                        className={cn(
+                          activeProject === "other" ? "w-[110px] px-2 py-2 h-auto" : "w-11 h-11",
+                          "rounded-lg border font-display transition-all flex flex-col items-center justify-center shrink-0",
+                          selectedFloor === f
+                            ? "bg-[#c9a84c]/15 border-[#c9a84c] text-[#c9a84c]"
+                            : "bg-slate-50 border-slate-200 text-slate-400 hover:text-slate-900",
+                        )}
+                        title={activeProject === "other" ? f : `Floor ${f}`}
+                      >
+                        <span className={cn(
+                          "font-bold leading-none text-center break-words w-full",
+                          activeProject === "other" ? "text-[11px]" : "text-sm",
+                        )}>
+                          {f}
+                        </span>
+                        <span className="text-[9px] font-medium opacity-60 mt-0.5">
+                          {
+                            visibleRooms.filter(
+                              (r) => {
+                                if (getProjectType(r) !== activeProject) return false;
+                                if (activeProject === "other") {
+                                  const p = String((r as any).Project || "").toUpperCase().trim();
+                                  const b = String(r.Building || "").toUpperCase().trim();
+                                  return (p || b) === f;
+                                }
+                                return String(r.Building).toUpperCase() ===
+                                  String(selectedBuilding).toUpperCase() &&
+                                String(r.Floor) === f;
+                              }
+                            ).length
+                          }
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <div
+                  className={cn(
+                    "flex-1 overflow-hidden relative transition-colors duration-500 bg-slate-50 text-slate-900",
+                  )}
+                >
+                  {/* Absolute positioning container for seller view content */}
+                  <div className="absolute top-8 right-8 z-50 flex flex-col items-end gap-4 scale-100 origin-top-right">
+                    <div className="flex flex-col items-end gap-2"></div>
+                  </div>
+
+                  {activeProject === "loveit" && selectedFloor !== "ALL" ? (
+                    <div className="h-full w-full overflow-y-auto p-2 sm:p-4">
+                      <div className="flex flex-col min-h-full">
+                        {/* Floor Plan Building Selector Bar */}
+                        <div className="bg-white border border-slate-200/90 rounded-2xl shadow-sm p-3 sm:p-4 mb-4 flex flex-wrap items-center justify-between gap-3">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-[11px] font-black uppercase tracking-wider text-slate-400 mr-1 flex items-center gap-1">
+                              <Building2 size={13} className="text-[#c9a84c]" />
+                              Building:
+                            </span>
+                            {dynamicBuildings.map((b) => {
+                              const isActive = selectedBuilding.toUpperCase() === b.toUpperCase();
+                              return (
+                                <button
+                                  key={`fp-building-${b}`}
+                                  onClick={() => setSelectedBuilding(b)}
+                                  className={cn(
+                                    "px-3 py-1 rounded-xl font-display text-xs font-bold transition-all border cursor-pointer",
+                                    isActive
+                                      ? "bg-slate-900 text-white border-slate-900 shadow-sm"
+                                      : "bg-slate-50 text-slate-600 hover:text-slate-900 hover:bg-slate-100 border-slate-200"
+                                  )}
+                                >
+                                  Building {b}
+                                </button>
+                              );
+                            })}
+                          </div>
+                          <div className="text-xs font-bold text-slate-500">
+                            Floor <span className="text-slate-900 font-black">{selectedFloor}</span> Plan View
+                          </div>
+                        </div>
+
+                        <div className="relative flex-1 min-h-[80vh] flex items-center justify-center">
+                          <FloorPlan
+                            rooms={filteredRooms}
+                            buildingMap={buildingMap}
+                            onRoomClick={(room) => {
+                              const isLockedBuilding = false;
+                              if (
+                                (room.Status === "Available" ||
+                                  room.Status === "Waiting Payment") &&
+                                saleUser
+                              ) {
+                                if (isLockedBuilding) {
+                                  setShowComingSoon(true);
+                                } else {
+                                  toggleRoomSelection(room);
+                                }
+                              } else {
+                                setSelectedRoom(room);
+                              }
+                            }}
+                            selectedRooms={selectedRooms}
+                            projectName={`Building ${selectedBuilding} - Floor ${selectedFloor}`}
+                            backgroundUrl={(() => {
+                              // Normalize building ID
+                              const b = (
+                                selectedBuilding.match(/[A-D]/i)?.[0] ||
+                                selectedBuilding
+                              ).toUpperCase();
+                              const floorNum = parseInt(selectedFloor);
+
+                              if (b === "B") {
+                                if (floorNum === 1) return `/BP1.jpg?v=${APP_CACHE_BUSTER}`;
+                                if (floorNum === 2) return `/BP2.jpg?v=${APP_CACHE_BUSTER}`;
+                                if (floorNum >= 3 && floorNum <= 8)
+                                  return `/BP38.jpg?v=${APP_CACHE_BUSTER}`;
+                              }
+                              if (b === "C") {
+                                return `/CP1.jpg?v=${APP_CACHE_BUSTER}`;
+                              }
+                              if (b === "D") {
+                                return `/DP1.jpg?v=${APP_CACHE_BUSTER}`;
+                              }
+                              if (b === "A") {
+                                if (floorNum === 1) return `/PA1.jpg?v=${APP_CACHE_BUSTER}`;
+                                if (floorNum === 2) return `/PA2.jpg?v=${APP_CACHE_BUSTER}`;
+                                if (floorNum >= 3 && floorNum <= 8)
+                                  return `/PA38.jpg?v=${APP_CACHE_BUSTER}`;
+                              }
+
+                              if (selectedFloor === "ALL") {
+                                return "/Love it building.png";
+                              }
+
+                              // For individual floors fallback
+                              const prefix =
+                                b === "A"
+                                  ? "AF"
+                                  : b === "B"
+                                    ? "BF"
+                                    : b === "C"
+                                      ? "CF"
+                                      : "DF";
+                              return `/BUL-${b}/${prefix}${selectedFloor}.jpg`;
+                            })()}
+                            underlayUrl={(() => {
+                              const b = (
+                                selectedBuilding.match(/[A-D]/i)?.[0] ||
+                                selectedBuilding
+                              ).toUpperCase();
+                              const f = parseInt(selectedFloor);
+
+                              if (b === "B") {
+                                if (f === 1) return undefined;
+                                return `/BP3.jpg?v=${APP_CACHE_BUSTER}`;
+                              }
+                              if (b === "C") {
+                                return `/CP3.jpg?v=${APP_CACHE_BUSTER}`;
+                              }
+                              if (b === "D") {
+                                return `/DP3.jpg?v=${APP_CACHE_BUSTER}`;
+                              }
+                              if (b === "A") {
+                                if (f === 1) return `/PA1.jpg?v=${APP_CACHE_BUSTER}`;
+                                return `/BUL-A/AF1-1.jpg?v=${APP_CACHE_BUSTER}`;
+                              }
+                              return undefined;
+                            })()}
+                            fallbackUrl="/favicon.jpg"
+                          />
+                        </div>
+
+                        <div className="p-12 border-t border-slate-200 bg-white flex flex-col items-center gap-6">
+                          <h3 className="text-xl font-black uppercase tracking-widest text-slate-400">
+                            Layout Reference
+                          </h3>
+                          <div className="max-w-5xl w-full rounded-3xl overflow-hidden shadow-[0_30px_60px_-12px_rgba(0,0,0,0.15)] border border-slate-100">
+                            <img
+                              src={(() => {
+                                const b = (
+                                  selectedBuilding.match(/[A-D]/i)?.[0] ||
+                                  selectedBuilding
+                                ).toUpperCase();
+                                const f = parseInt(selectedFloor);
+                                if (b === "A")
+                                  return `/BUL-A/AF${f === 1 ? "1-1" : f}-1.jpg?v=${APP_CACHE_BUSTER}`;
+                                if (b === "B") return `/BP3.jpg?v=${APP_CACHE_BUSTER}`;
+                                if (b === "C")
+                                  return f === 1 ? `/CP1-1.jpg?v=${APP_CACHE_BUSTER}` : `/CP3.jpg?v=${APP_CACHE_BUSTER}`;
+                                if (b === "D") return `/DP3.jpg?v=${APP_CACHE_BUSTER}`;
+                                return "/favicon.jpg";
+                              })()}
+                              alt="Building Secondary Layout"
+                              className="w-full h-auto block"
+                              onError={(e) => {
+                                const b = (
+                                  selectedBuilding.match(/[A-D]/i)?.[0] ||
+                                  selectedBuilding
+                                ).toUpperCase();
+                                if (b === "A")
+                                  e.currentTarget.src = "/BUL-A/AF1-1.jpg";
+                                else
+                                  e.currentTarget.src = "/favicon.jpg";
+                              }}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  ) : activeProject === "ALL" || (activeProject === "loveit" && selectedFloor === "ALL") || activeProject === "other" || activeProject === "olympus" || activeProject === "harmonia" || activeProject === "cgt" ? (
+                    <div className="h-full overflow-y-auto p-2 md:p-4">
+                      <div className="w-full mx-auto">
+                        {/* BUILDING & MATRIX CONTROLS TOOLBAR */}
+                        <div className="bg-white border border-slate-200/90 rounded-2xl shadow-sm p-4 sm:p-5 mb-5 transition-all">
+                          {/* TOP ROW: Title, Quota & Print Actions */}
+                          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-100">
+                            {/* Left: Project title & Building status */}
+                            <div className="flex items-center gap-3">
+                              <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-[#c9a84c] shrink-0 shadow-sm">
+                                <Building2 size={22} />
+                              </div>
+                              <div>
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <h2 className="text-lg sm:text-xl font-display font-black uppercase tracking-tight text-slate-900">
+                                    {activeProject === "other" && selectedFloor !== "ALL"
+                                      ? selectedFloor
+                                      : selectedBuilding === "ALL"
+                                      ? `${activeProject === "ALL" ? "ALL PROJECTS" : activeProject === "olympus" ? "OLYMPUS CITY GARDEN" : activeProject === "harmonia" ? "HARMONIA CITY GARDEN" : activeProject === "loveit" ? "LOVE IT WONG AMAT" : activeProject === "cgt" ? "CITY GARDEN TOWER" : activeProject.toUpperCase()} • ALL BUILDINGS MATRIX`
+                                      : `${activeProject === "ALL" ? "ALL PROJECTS" : activeProject === "olympus" ? "OLYMPUS CITY GARDEN" : activeProject === "harmonia" ? "HARMONIA CITY GARDEN" : activeProject === "loveit" ? "LOVE IT WONG AMAT" : activeProject === "cgt" ? "CITY GARDEN TOWER" : activeProject.toUpperCase()} • BUILDING ${selectedBuilding}`}
+                                  </h2>
+                                  {(selectedBuilding === "C" || selectedBuilding === "D") && activeProject === "loveit" && (
+                                    <span className="bg-amber-500/15 text-amber-700 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-widest border border-amber-500/30">
+                                      View Only
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="text-xs font-medium text-slate-500 mt-0.5">
+                                  {selectedBuilding === "ALL"
+                                    ? "Showing all buildings unit inventory matrix"
+                                    : `Filtering room units in Building ${selectedBuilding}`}
+                                </p>
+                              </div>
+                            </div>
+
+                            {/* Right: Quota & Action bar */}
+                            <div className="flex items-center gap-3 sm:gap-4 flex-wrap ml-auto lg:ml-0">
+                              {/* QUOTA INFO */}
+                              {(activeProject === "ALL" || activeProject === "loveit" || activeProject === "olympus" || activeProject === "harmonia" || activeProject === "cgt") && (
+                                <div className="flex items-center gap-3 sm:gap-4 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200/80">
+                                  <div className="flex flex-col gap-0.5 min-w-[85px] sm:min-w-[100px]">
+                                    <div className="flex justify-between items-center gap-2">
+                                      <span className="text-[9px] font-black text-slate-400 uppercase tracking-tight">
+                                        TC+TQ (51%)
+                                      </span>
+                                      <span
+                                        className={cn(
+                                          "text-[10px] font-bold",
+                                          isTcTqFull ? "text-rose-600" : "text-blue-600",
+                                        )}
+                                      >
+                                        {tcTqPercentage.toFixed(1)}%
+                                      </span>
+                                    </div>
+                                    <div className="h-1.5 w-full rounded-full overflow-hidden bg-slate-200">
+                                      <div
+                                        className={cn(
+                                          "h-full transition-all duration-700",
+                                          isTcTqFull ? "bg-rose-500" : "bg-blue-500",
+                                        )}
+                                        style={{
+                                          width: `${Math.min(100, (tcTqPercentage / tcTqLimit) * 100)}%`,
+                                        }}
+                                      />
+                                    </div>
+                                  </div>
+
+                                  <div className="w-px h-6 bg-slate-200" />
+
+                                  <div className="flex flex-col gap-0.5 min-w-[85px] sm:min-w-[100px]">
+                                    <div className="flex justify-between items-center gap-2">
+                                      <span className="text-[9px] font-black text-slate-400 uppercase tracking-tight">
+                                        FQ (49%)
+                                      </span>
+                                      <span
+                                        className={cn(
+                                          "text-[10px] font-bold",
+                                          isFQQuotaFull ? "text-rose-600" : "text-emerald-600",
+                                        )}
+                                      >
+                                        {fqPercentage.toFixed(1)}%
+                                      </span>
+                                    </div>
+                                    <div className="h-1.5 w-full rounded-full overflow-hidden bg-slate-200">
+                                      <div
+                                        className={cn(
+                                          "h-full transition-all duration-700",
+                                          isFQQuotaFull ? "bg-rose-500" : "bg-emerald-500",
+                                        )}
+                                        style={{
+                                          width: `${Math.min(100, (fqPercentage / fqLimit) * 100)}%`,
+                                        }}
+                                      />
+                                    </div>
+                                  </div>
+                                </div>
+                              )}
+
+                              {/* PRINT MATRIX & COUNTERS */}
+                              <div className="flex items-center gap-2.5 bg-slate-900 text-white px-3.5 py-1.5 rounded-xl border border-slate-800 shadow-sm">
+                                <button
+                                  onClick={async () => {
+                                    const el = document.getElementById('matrix-view-grid-container');
+                                    const header = document.getElementById('matrix-print-header');
+                                    if (!el) return;
+                                    try {
+                                      if (header) header.style.display = 'flex';
+                                      const { default: jsPDF } = await import('jspdf');
+                                      await new Promise(r => setTimeout(r, 50));
+                                      const canvas = await toCanvas(el, {
+                                        pixelRatio: 2,
+                                        backgroundColor: '#ffffff'
+                                      });
+                                      if (header) header.style.display = 'none';
+                                      const imgData = canvas.toDataURL('image/png');
+                                      const pdf = new jsPDF('landscape', 'mm', 'a4');
+                                      const pdfWidth = pdf.internal.pageSize.getWidth();
+                                      const pdfHeight = pdf.internal.pageSize.getHeight();
+                                      const imgWidth = canvas.width;
+                                      const imgHeight = canvas.height;
+                                      const margin = 10;
+                                      const ratio = Math.min((pdfWidth - margin*2) / imgWidth, (pdfHeight - margin*2) / imgHeight);
+                                      const imgX = (pdfWidth - imgWidth * ratio) / 2;
+                                      const imgY = margin;
+                                      pdf.addImage(imgData, 'PNG', imgX, imgY, imgWidth * ratio, imgHeight * ratio);
+                                      pdf.save(`Building_Matrix_${selectedBuilding}.pdf`);
+                                    } catch (err) {
+                                      console.error(err);
+                                      alert('Failed to generate PDF');
+                                    } finally {
+                                      if (header) header.style.display = 'none';
+                                    }
+                                  }}
+                                  className="flex items-center gap-1.5 text-[#c9a84c] hover:text-white px-2 py-1 rounded-lg font-black text-[11px] uppercase transition-colors"
+                                  title="Print Matrix to PDF"
+                                >
+                                  <Printer size={13} />
+                                  <span>Print Matrix</span>
+                                </button>
+                                <div className="w-px h-4 bg-slate-700" />
+                                <div className="flex items-baseline gap-1.5 px-1">
+                                  <span className="text-[10px] font-bold text-slate-400 uppercase">Total:</span>
+                                  <span className="text-xs sm:text-sm font-black text-white">
+                                    {filteredRooms.length}
+                                  </span>
+                                </div>
+                                <div className="w-px h-4 bg-slate-700" />
+                                <div className="flex items-baseline gap-1.5 px-1">
+                                  <span className="text-[10px] font-bold text-emerald-400 uppercase">Available:</span>
+                                  <span className="text-xs sm:text-sm font-black text-emerald-400">
+                                    {filteredRooms.filter((r) => r.Status === "Available").length}
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* BOTTOM ROW: Dynamic Building Selectors */}
+                          {(activeProject === "ALL" || activeProject === "loveit" || activeProject === "olympus" || activeProject === "harmonia" || activeProject === "cgt") && (
+                            <div className="pt-3.5 flex items-center gap-2 flex-wrap">
+                              <span className="text-[11px] font-black uppercase tracking-wider text-slate-400 mr-1 flex items-center gap-1">
+                                <Building2 size={13} className="text-[#c9a84c]" />
+                                Building:
+                              </span>
+
+                              {/* ALL BUILDINGS BUTTON */}
+                              <button
+                                onClick={() => {
+                                  setSelectedBuilding("ALL");
+                                  setSelectedFloor("ALL");
+                                }}
+                                className={cn(
+                                  "px-3.5 py-1.5 rounded-xl font-display text-xs font-bold transition-all flex items-center gap-2 border cursor-pointer",
+                                  selectedBuilding === "ALL"
+                                    ? "bg-[#c9a84c] text-slate-900 border-[#c9a84c] shadow-sm font-black"
+                                    : "bg-slate-50 text-slate-600 hover:text-slate-900 hover:bg-slate-100 border-slate-200"
+                                )}
+                              >
+                                <span>All Buildings</span>
+                                <span
+                                  className={cn(
+                                    "text-[10px] font-black px-1.5 py-0.5 rounded-full",
+                                    selectedBuilding === "ALL"
+                                      ? "bg-slate-900/20 text-slate-900"
+                                      : "bg-slate-200/80 text-slate-600"
+                                  )}
+                                >
+                                  {visibleRooms.filter(r => getProjectType(r) === activeProject).length}
+                                </span>
+                              </button>
+
+                              {/* INDIVIDUAL BUILDING BUTTONS */}
+                              {dynamicBuildings.length > 0 ? (
+                                dynamicBuildings.map((b) => {
+                                  const isActive = selectedBuilding.toUpperCase() === b.toUpperCase();
+                                  const count = visibleRooms.filter(
+                                    (r) =>
+                                      (activeProject === "ALL" ? getProjectType(r) !== "lumina" : getProjectType(r) === activeProject) &&
+                                      String(r.Building).toUpperCase() === b.toUpperCase()
+                                  ).length;
+                                  const displayName =
+                                    activeProject === "olympus" || activeProject === "harmonia" || activeProject === "cgt"
+                                      ? (b.startsWith('BUILDING ') ? b.replace('BUILDING ', 'Building ') : b)
+                                      : `Building ${b}`;
+
+                                  return (
+                                    <button
+                                      key={`toolbar-b-${b}`}
+                                      onClick={() => {
+                                        setSelectedBuilding(b);
+                                        setSelectedFloor("ALL");
+                                      }}
+                                      className={cn(
+                                        "px-3.5 py-1.5 rounded-xl font-display text-xs font-bold transition-all flex items-center gap-2 border cursor-pointer",
+                                        isActive
+                                          ? "bg-slate-900 text-white border-slate-900 shadow-md font-black"
+                                          : "bg-slate-50 text-slate-600 hover:text-slate-900 hover:bg-slate-100 border-slate-200"
+                                      )}
+                                    >
+                                      <span>{displayName}</span>
+                                      <span
+                                        className={cn(
+                                          "text-[10px] font-black px-1.5 py-0.5 rounded-full",
+                                          isActive
+                                            ? "bg-amber-400 text-slate-950 font-black"
+                                            : "bg-slate-200/80 text-slate-600"
+                                        )}
+                                      >
+                                        {count}
+                                      </span>
+                                    </button>
+                                  );
+                                })
+                              ) : (
+                                <span className="text-xs text-slate-400 italic">No building options available</span>
+                              )}
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="pb-24 overflow-visible">
+                          {filteredRooms.length === 0 ? (
+                            <div className="flex flex-col items-center justify-center py-20 text-[#777]">
+                              <Layout size={32} className="mb-4 opacity-20" />
+                              <p className="text-sm font-medium">
+                                No room data found {selectedBuilding !== "ALL" ? `for Building ${selectedBuilding}` : ''}
+                              </p>
+                            </div>
+                          ) : (
+                            <div className="origin-top bg-white p-4 rounded-xl" id="matrix-view-grid-container">
+                              <div id="matrix-print-header" style={{ display: 'none' }} className="flex-col items-center justify-center mb-8 w-full text-center">
+                                {activeProject === "olympus" ? (
+                                  <>
+                                    <img src="/OPL.jpg" alt="Logo" className="h-20 mb-4 object-contain mx-auto" />
+                                    <h2 className="text-3xl font-black font-display text-black uppercase tracking-tight">OLYMPUS CITY GARDEN</h2>
+                                    <h3 className="text-xl font-bold font-display text-gray-800 uppercase tracking-tight mt-2">BUILDING {selectedBuilding === "ALL" ? "ALL" : selectedBuilding}</h3>
+                                  </>
+                                ) : activeProject === "harmonia" ? (
+                                  <>
+                                    <img src="/HAR.jpg" alt="Logo" className="h-20 mb-4 object-contain mx-auto" onError={(e) => {
+                                      (e.target as HTMLImageElement).src = 'https://placehold.co/100x50/FFF/2b5c3f?text=HAR';
+                                    }} />
+                                    <h2 className="text-3xl font-black font-display text-black uppercase tracking-tight">HARMONIA CITY GARDEN PATTAYA</h2>
+                                    <h3 className="text-xl font-bold font-display text-gray-800 uppercase tracking-tight mt-2">BUILDING {selectedBuilding === "ALL" ? "ALL" : selectedBuilding}</h3>
+                                  </>
+                                ) : activeProject === "cgt" ? (
+                                  <>
+                                    <img src="/Tower.svg" alt="Logo" className="h-20 mb-4 object-contain mx-auto" onError={(e) => {
+                                      (e.target as HTMLImageElement).src = '/CGT.jpg';
+                                    }} />
+                                    <h2 className="text-3xl font-black font-display text-black uppercase tracking-tight">CITY GARDEN TOWER</h2>
+                                    <h3 className="text-xl font-bold font-display text-gray-800 uppercase tracking-tight mt-2">BUILDING {selectedBuilding === "ALL" ? "ALL" : selectedBuilding}</h3>
+                                  </>
+                                ) : activeProject === "other" ? (
+                                  <h2 className="text-3xl font-black font-display text-black uppercase tracking-tight">Project Status</h2>
+                                ) : activeProject === "ALL" ? (
+                                  <h2 className="text-3xl font-black font-display text-black uppercase tracking-tight">ALL PROJECTS INVENTORY</h2>
+                                ) : (
+                                  <>
+                                    <img src="/LOVE.jpg" alt="Logo" className="h-20 mb-4 object-contain mx-auto" />
+                                    <h2 className="text-3xl font-black font-display text-black uppercase tracking-tight">PRE - SALE LAUNCHING PRICE</h2>
+                                    <h3 className="text-xl font-bold font-display text-gray-800 uppercase tracking-tight mt-2">LOVE IT WONG AMAT BEACH - BUILDING {selectedBuilding === "ALL" ? "ALL" : selectedBuilding}</h3>
+                                  </>
+                                )}
+                              </div>
+                              <MatrixView
+                                rooms={filteredRooms}
+                                isOtherProject={activeProject === "other"}
+                                isLoveitProject={activeProject === "loveit"}
+                                showProjectName={activeProject === "ALL"}
+                                hideHeader={true}
+                                selectedRooms={selectedRooms}
+                                onBuildingLocked={(b) =>
+                                  setLockedBuildingAlert(b)
+                                }
+                                onRoomClick={(room) => {
+                                  const isLockedBuilding = false;
+                                  if (
+                                    (room.Status === "Available" ||
+                                      room.Status === "Waiting Payment") &&
+                                    saleUser
+                                  ) {
+                                    if (isLockedBuilding) {
+                                      setLockedBuildingAlert(selectedBuilding);
+                                    } else {
+                                      toggleRoomSelection(room);
+                                    }
+                                  } else {
+                                    setSelectedRoom(room);
+                                  }
+                                }}
+                              />
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <FloorPlan
+                      rooms={filteredRooms}
+                      buildingMap={buildingMap}
+                      onRoomClick={(room) => {
+                        if (
+                          (room.Status === "Available" ||
+                            room.Status === "Waiting Payment") &&
+                          saleUser
+                        ) {
+                          toggleRoomSelection(room);
+                        } else {
+                          setSelectedRoom(room);
+                        }
+                      }}
+                      selectedRooms={selectedRooms}
+                      projectName="LUMINA PROJECT"
+                      backgroundUrl="/LUMINA/Lumina.jpg"
+                      fallbackUrl="/favicon.jpg"
+                    />
+                  )}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+
+
+      <AnimatePresence>
+        {previewInfo && (
+          <motion.div
+            key="preview-modal-overlay"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[1000] flex items-center justify-center p-4 bg-black/95 backdrop-blur-md"
+            onClick={() => {
+              if (isPreviewZoomed) setIsPreviewZoomed(false);
+              else setPreviewInfo(null);
+            }}
+          >
+            <motion.div
+              key="preview-modal-content"
+              layout
+              initial={{ scale: 0.9, opacity: 0, y: 20 }}
+              animate={{ scale: 1, opacity: 1, y: 0 }}
+              exit={{ scale: 0.9, opacity: 0, y: 20 }}
+              className={cn(
+                "relative transition-all duration-500 bg-[#13131a] overflow-hidden border border-[#2a2a38] shadow-[0_50px_100px_rgba(0,0,0,1)] flex flex-col",
+                isPreviewZoomed
+                  ? "w-full h-full rounded-none border-none p-0"
+                  : "max-w-5xl w-full rounded-[32px]",
+              )}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="absolute top-6 right-6 z-20 flex gap-2">
+                <button
+                  onClick={() => setIsPreviewZoomed(!isPreviewZoomed)}
+                  className="p-3 bg-black/50 hover:bg-white/10 text-white rounded-full transition-all backdrop-blur-md border border-white/10"
+                  title={isPreviewZoomed ? "Minimize" : "Maximize"}
+                >
+                  {isPreviewZoomed ? (
+                    <Minimize2 size={24} />
+                  ) : (
+                    <Maximize size={24} />
+                  )}
+                </button>
+                <button
+                  onClick={() => {
+                    setPreviewInfo(null);
+                    setIsPreviewZoomed(false);
+                  }}
+                  className="p-3 bg-black/50 hover:bg-[#c9a84c] hover:text-black text-white rounded-full transition-all backdrop-blur-md border border-white/10"
+                >
+                  <X size={24} />
+                </button>
+              </div>
+
+              <div
+                className={cn(
+                  "relative bg-transparent flex items-center justify-center group overflow-hidden cursor-zoom-in",
+                  isPreviewZoomed ? "flex-1 w-full" : "aspect-video w-full",
+                )}
+                onClick={() => setIsPreviewZoomed(!isPreviewZoomed)}
+              >
+                <img
+                  src={previewInfo.image}
+                  alt={previewInfo.title}
+                  className={cn(
+                    "transition-all duration-500",
+                    isPreviewZoomed
+                      ? "w-full h-full object-contain"
+                      : "w-full h-full object-contain",
+                  )}
+                  referrerPolicy="no-referrer"
+                  onError={(e) => {
+                    e.currentTarget.src = "/favicon.jpg";
+                  }}
+                />
+
+                {!isPreviewZoomed && (
+                  <div className="absolute inset-0 bg-black/0 group-hover:bg-black/20 transition-colors flex items-center justify-center opacity-0 group-hover:opacity-100">
+                    <div className="bg-white/10 backdrop-blur-md px-6 py-3 rounded-2xl border border-white/20 flex items-center gap-3">
+                      <Maximize size={20} className="text-[#c9a84c]" />
+                      <span className="text-white font-black uppercase text-xs tracking-widest">
+                        Click to enlarge
+                      </span>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {!isPreviewZoomed && (
+                <div className="p-8 bg-[#13131a] relative shrink-0">
+                  <div className="flex items-end justify-between gap-6">
+                    <div>
+                      <div className="flex items-center gap-3 mb-2">
+                        <span className="px-3 py-1 bg-[#c9a84c] text-black text-[10px] font-black uppercase tracking-widest rounded-full">
+                          Building {previewInfo.building || "A"}
+                        </span>
+                        <span className="text-[10px] font-black text-[#777] uppercase tracking-[0.3em]">
+                          Plan Overview
+                        </span>
+                      </div>
+                      <h3 className="text-4xl font-display font-black text-[#f0f0f0] tracking-tight">
+                        {previewInfo.title}
+                      </h3>
+                      <p className="text-[#777] font-medium mt-2 max-w-md">
+                        Detailed architectural visualization for selected unit
+                        type. This showcase represents the premium finishing and
+                        spatial layout. Click on image to expand.
+                      </p>
+                    </div>
+                    <button
+                      onClick={() => setPreviewInfo(null)}
+                      className="h-16 px-10 bg-[#c9a84c] text-black rounded-2xl font-display font-black text-lg hover:scale-[1.05] active:scale-95 transition-all shadow-[0_20px_40px_rgba(201,168,76,0.3)]"
+                    >
+                      Close Preview
+                    </button>
+                  </div>
+                </div>
+              )}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {showQRModal && (
+          <motion.div
+            key="qr-modal-overlay"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md"
+            onClick={() => setShowQRModal(false)}
+          >
+            <motion.div
+              key="qr-modal-content"
+              initial={{ scale: 0.9, opacity: 0, y: 30 }}
+              animate={{ scale: 1, opacity: 1, y: 0 }}
+              exit={{ scale: 0.9, opacity: 0, y: 30 }}
+              className="relative max-w-sm w-full bg-white rounded-[2.5rem] overflow-hidden shadow-2xl p-10 text-center"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex flex-col items-center gap-8">
+                <div className="p-4 bg-emerald-50 rounded-2xl text-emerald-600 shadow-sm border border-emerald-100">
+                  <QrCode size={40} />
+                </div>
+                <div>
+                  <h3 className="text-2xl font-display font-black text-slate-900 uppercase tracking-tight">
+                    Payment QR Code
+                  </h3>
+                  <p className="text-slate-500 text-sm font-medium mt-2 leading-relaxed">
+                    Please scan the QR code below to complete your payment.
+                  </p>
+                </div>
+
+                <div className="w-full aspect-square bg-slate-50 rounded-3xl border border-slate-100 flex items-center justify-center p-6 shadow-inner">
+                  <img
+                    src="/QR.jpg"
+                    alt="Payment QR"
+                    className="w-full h-full object-contain drop-shadow-sm"
+                    onError={(e) => {
+                      e.currentTarget.src = "/favicon.jpg";
+                    }}
+                  />
+                </div>
+
+                <button
+                  onClick={() => setShowQRModal(false)}
+                  className="w-full py-5 bg-slate-900 text-white rounded-[1.25rem] font-display font-black text-base hover:bg-slate-800 transition-all shadow-xl hover:shadow-2xl active:scale-95"
+                >
+                  Close Window
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {showComingSoon && (
+          <motion.div
+            key="coming-soon-overlay"
+            className="fixed inset-0 z-[1000] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+          >
+            <motion.div
+              key="coming-soon-content"
+              initial={{ scale: 0.9, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.9, opacity: 0 }}
+              className="bg-white rounded-[2.5rem] p-10 max-w-sm w-full text-center shadow-2xl relative"
+            >
+              <button
+                onClick={() => setShowComingSoon(false)}
+                className="absolute top-6 right-6 p-2 hover:bg-slate-100 rounded-full transition-colors text-slate-400"
+              >
+                <X size={20} />
+              </button>
+
+              <div className="w-20 h-20 bg-rose-50 rounded-full flex items-center justify-center mx-auto mb-6 text-rose-500 shadow-inner">
+                <motion.div
+                  animate={{ scale: [1, 1.2, 1] }}
+                  transition={{ repeat: Infinity, duration: 1.5 }}
+                >
+                  <Heart size={40} fill="currentColor" />
+                </motion.div>
+              </div>
+
+              <h3 className="text-2xl font-display font-black text-slate-900 leading-tight mb-2 uppercase">
+                "LOVE IT" is on its way.
+              </h3>
+              <p className="text-slate-500 font-bold uppercase tracking-widest text-xs mb-8">
+                See you soon! ❤️
+              </p>
+
+              <button
+                onClick={() => setShowComingSoon(false)}
+                className="w-full bg-slate-900 text-white font-display font-black py-4 rounded-2xl hover:bg-slate-800 transition-all uppercase tracking-widest text-xs"
+              >
+                Accept
+              </button>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <RoomDetailsModal
+        room={selectedRoom}
+        onClose={() => setSelectedRoom(null)}
+        onUpdateStatus={handleUpdateStatus}
+        isLoggedIn={!!saleUser}
+        isAdmin={!!saleUser?.isAdmin}
+        buildingMap={buildingMap}
+        isOtherProject={activeProject === "other"}
+      />
+      <AnimatePresence>
+        {showLoginModal && (
+          <LoginModal
+            key="login-modal"
+            onClose={() => setShowLoginModal(false)}
+            onLogin={(user) => {
+              setSaleUser(user);
+              setShowLoginModal(false);
+
+              if (user.isAdmin) {
+                setViewMode("user-manager");
+              }
+              if (user.isAgency) {
+                const assigned = getAssignedProjectsForAgency(user.id);
+                setAgencyAssignedProjects(assigned);
+
+                if (assigned.length === 1) {
+                  const soleProject = assigned[0].project_id;
+                  setActiveProject(soleProject);
+                  Promise.resolve(localStorage.getItem('app_token') || '').then(token => {
+                    fetch('/api/project/select', {
+                      method: 'POST',
+                      headers: { 
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${token}`
+                      },
+                      body: JSON.stringify({ agency_id: user.id, project_id: soleProject })
+                    }).catch((err) => console.warn(err));
+                  });
+                } else {
+                  setShowProjectDashboardModal(true);
+                }
+              }
+            }}
+          />
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {showProjectDashboardModal && saleUser && (
+          <ProjectDashboardModal
+            agencyUser={saleUser}
+            userPermissions={userPermissions}
+            allRooms={rooms}
+            currentProjectId={activeProject}
+            onSelectProject={(projectId) => {
+              setActiveProject(projectId);
+              setShowProjectDashboardModal(false);
+              setViewMode("seller");
+              Promise.resolve(localStorage.getItem('app_token') || '').then(token => {
+                fetch('/api/project/select', {
+                  method: 'POST',
+                  headers: { 
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${token}`
+                  },
+                  body: JSON.stringify({ agency_id: saleUser?.id, project_id: projectId })
+                }).catch((err) => console.warn(err));
+              });
+            }}
+            onClose={() => setShowProjectDashboardModal(false)}
+            isChangeProjectMode={true}
+          />
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {showGlobalQuotation && (
+          <QuotationModal
+            key="global-quotation-modal"
+            allRooms={rooms}
+            defaultSalesPerson={saleUser?.name}
+            saleUser={saleUser}
+            onClose={() => setShowGlobalQuotation(false)}
+          />
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {showQuotationList && (
+          <QuotationListModal
+            key="quotation-list-modal"
+            saleUser={saleUser}
+            allRooms={rooms}
+            onClose={() => setShowQuotationList(false)}
+          />
+        )}
+      </AnimatePresence>
+
+      {/* Floating Fullscreen Controls */}
+      <div className="fixed bottom-6 right-6 z-[100] flex gap-2">
+        <button
+          onClick={toggleFullscreen}
+          className="p-4 bg-white border border-slate-200 rounded-3xl shadow-2xl hover:bg-slate-50 transition-all group active:scale-95"
+          title={isFullscreen ? "Exit Fullscreen" : "Fullscreen"}
+        >
+          {isFullscreen ? (
+            <Minimize2
+              size={24}
+              className="text-slate-900 group-hover:scale-110 transition-transform"
+            />
+          ) : (
+            <Maximize
+              size={24}
+              className="text-slate-900 group-hover:scale-110 transition-transform"
+            />
+          )}
+        </button>
+      </div>
+
+      {/* Booking Error Toast */}
+      <AnimatePresence>
+        {bookingError && (
+          <motion.div
+            key="booking-error-toast"
+            initial={{ opacity: 0, y: 100, x: "-50%" }}
+            animate={{ opacity: 1, y: 0, x: "-50%" }}
+            exit={{ opacity: 0, y: 100, x: "-50%" }}
+            className="fixed bottom-24 left-1/2 z-[200] bg-red-600 text-white px-6 py-4 rounded-3xl shadow-2xl flex items-center gap-4 min-w-[320px]"
+          >
+            <div className="w-10 h-10 bg-white/20 rounded-full flex items-center justify-center">
+              <AlertCircle size={24} />
+            </div>
+            <div className="flex flex-col">
+              <span className="text-[10px] font-black uppercase tracking-[0.2em] opacity-80">
+                Booking Denied
+              </span>
+              <span className="text-xs font-bold leading-tight">
+                {bookingError}
+              </span>
+            </div>
+            <button
+              onClick={() => setBookingError(null)}
+              className="ml-auto p-2 hover:bg-white/10 rounded-full transition-colors"
+            >
+              <X size={16} />
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Confirm Countdown Popup */}
+      <AnimatePresence>
+        {confirmCountdown !== null && (
+          <motion.div
+            key="confirm-countdown-overlay"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[300] bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-8"
+          >
+            <motion.div
+              key="confirm-countdown-content"
+              initial={{ scale: 0.95, y: 20 }}
+              animate={{ scale: 1, y: 0 }}
+              className="bg-white rounded-[2rem] p-10 max-w-sm w-full shadow-2xl flex flex-col items-center text-center"
+            >
+              <div className="w-20 h-20 bg-[#c9a84c]/20 rounded-full flex items-center justify-center mb-6 relative">
+                <svg className="w-full h-full absolute top-0 left-0 -rotate-90">
+                  <circle
+                    cx="40"
+                    cy="40"
+                    r="36"
+                    stroke="#c9a84c"
+                    strokeWidth="4"
+                    fill="none"
+                    strokeDasharray={2 * Math.PI * 36}
+                    strokeDashoffset={
+                      2 * Math.PI * 36 * (1 - confirmCountdown / 3)
+                    }
+                    className="transition-all duration-1000 ease-linear"
+                  />
+                </svg>
+                <div className="text-3xl font-black text-[#c9a84c] animate-pulse">
+                  {confirmCountdown}
+                </div>
+              </div>
+
+              <h2 className="text-2xl font-black text-slate-900 mb-2">
+                Processing Booking
+              </h2>
+              <p className="text-sm font-bold text-slate-500">
+                Please wait while we confirm your reservation...
+              </p>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+const LoginModal: React.FC<{
+  onClose: () => void;
+  onLogin: (user: SaleUser) => void;
+}> = ({ onClose, onLogin }) => {
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+
+  const [isLoggingIn, setIsLoggingIn] = useState(false);
+  const handleSubmit = async (e: React.FormEvent) => {
+    setIsLoggingIn(true);
+    e.preventDefault();
+    const cleanUsername = username.trim().toLowerCase();
+    const cleanPassword = password.trim();
+    
+    try {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: cleanUsername, password: cleanPassword })
+      });
+      
+      const data = await res.json();
+      if (res.ok && data.token && data.user) {
+        setToken(data.token);
+        onLogin(data.user);
+      } else {
+        setError(data.error || "Invalid username or password");
+      }
+    } catch (err) {
+      console.error("error logging in", err);
+      setError("Network error. Please try again.");
+    }
+    setIsLoggingIn(false);
+  };
+
+  return (
+    <div className="fixed inset-0 z-[1000] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+      <motion.div
+        initial={{ scale: 0.9, opacity: 0 }}
+        animate={{ scale: 1, opacity: 1 }}
+        className="w-full max-w-sm bg-white rounded-3xl overflow-hidden shadow-2xl relative"
+      >
+        <button
+          onClick={onClose}
+          className="absolute top-4 right-4 p-2 hover:bg-slate-100 rounded-full transition-colors text-slate-400"
+        >
+          <X size={20} />
+        </button>
+
+        <div className="p-8">
+          <div className="flex flex-col items-center mb-8">
+            <div className="w-16 h-16 bg-slate-50 rounded-2xl flex items-center justify-center border border-slate-100 mb-4 shadow-sm">
+              <Key size={32} className="text-[#c9a84c]" />
+            </div>
+            <h2 className="text-xl font-display font-black text-slate-900 uppercase">
+              Sales Login
+            </h2>
+            <p className="text-[10px] font-bold text-slate-400 mt-1 uppercase tracking-widest">
+              Access Private Dashboard
+            </p>
+          </div>
+
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div>
+              <label className="block text-[10px] font-black text-slate-400 uppercase mb-1.5 ml-1">
+                User name
+              </label>
+              <input
+                type="text"
+                autoFocus
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-sm text-slate-900 outline-none focus:border-[#c9a84c] transition-colors"
+                placeholder="username"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-black text-slate-400 uppercase mb-1.5 ml-1">
+                Password
+              </label>
+              <input
+                type="password"
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-sm text-slate-900 outline-none focus:border-[#c9a84c] transition-colors"
+                placeholder="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            </div>
+
+            {error && (
+              <p className="text-[10px] font-bold text-rose-500 text-center animate-bounce">
+                {error}
+              </p>
+            )}
+
+            <button
+              type="submit"
+              className="w-full bg-slate-900 text-white font-display font-black py-4 rounded-xl shadow-lg hover:shadow-xl hover:translate-y-[-2px] active:translate-y-0 transition-all uppercase tracking-widest text-xs mt-2"
+            >
+              Authenticate
+            </button>
+          </form>
+        </div>
+      </motion.div>
+    </div>
+  );
+};
+
+const StatPill: React.FC<{
+  label: string;
+  count: number;
+  colorClass: string;
+}> = ({ label, count, colorClass }) => (
+  <div
+    className={cn(
+      "flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-display font-bold border shrink-0",
+      colorClass,
+    )}
+  >
+    <span className="opacity-70">●</span> {label}{" "}
+    <strong className="ml-0.5 text-sm">{count}</strong>
+  </div>
+);
+
+const TabButton: React.FC<{
+  label: string;
+  isActive: boolean;
+  onClick: () => void;
+  badge: number;
+  isDisabled?: boolean;
+  isLocked?: boolean;
+}> = ({ label, isActive, onClick, isDisabled, isLocked }) => (
+  <button
+    onClick={onClick}
+    className={cn(
+      "px-4 py-2 font-display text-sm font-bold whitespace-nowrap border-b-[3px] transition-all relative mb-[-2px]",
+      isActive
+        ? "text-[#c9a84c] border-[#c9a84c]"
+        : "text-[#777] border-transparent hover:text-[#f0f0f0]",
+      isDisabled && "grayscale opacity-40 cursor-not-allowed",
+      isLocked && "grayscale opacity-70",
+    )}
+  >
+    <div className="flex items-center gap-2">
+      {label}
+      {isLocked && <Lock size={10} className="text-slate-400" />}
+    </div>
+  </button>
+);
+
+const LuminaStat: React.FC<{ label: string; count: number; color: string }> = ({
+  label,
+  count,
+  color,
+}) => (
+  <div className="bg-[#13131a] border border-[#2a2a38] rounded-lg px-4 py-2 font-display text-xs">
+    {label} <strong className={cn("text-xl ml-1.5", color)}>{count}</strong>
+  </div>
+);

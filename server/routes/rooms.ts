@@ -1,0 +1,260 @@
+import { Router } from "express";
+import { Prisma } from "@prisma/client";
+import { prisma } from "../db";
+import { requireAdmin, requireAuth, type AuthedRequest } from "../auth";
+import { FQ_LIMIT_PERCENT, isQuotaControlled, normalizeImportRow, normalizeStatus, toClientRoom } from "../lib/rooms";
+
+export const roomsRouter = Router();
+
+const HOLD_MINUTES = Number(process.env.BOOKING_HOLD_MINUTES || 10);
+const LOCK_MINUTES = 2;
+const BOOKING_STATUSES = ["Pending", "Waiting Payment", "Booked"];
+
+/** คืนสถานะห้องที่ค้าง Pending / Waiting Payment เกินกำหนดให้กลับเป็น Available (เหมือน logic 10 นาทีของระบบเดิม) */
+async function expireStaleHolds() {
+  if (HOLD_MINUTES <= 0) return;
+  const cutoff = new Date(Date.now() - HOLD_MINUTES * 60 * 1000);
+  const stale = await prisma.room.findMany({
+    where: { status: { in: ["Pending", "Waiting Payment"] }, lastUpdate: { lt: cutoff } },
+  });
+  if (stale.length === 0) return;
+  await prisma.$transaction(async (tx) => {
+    for (const r of stale) {
+      await tx.room.update({
+        where: { id: r.id },
+        data: {
+          status: "Available",
+          customer: "",
+          mobile: "",
+          bookingId: "",
+          bookingTime: null,
+          sale: "",
+          agency: "",
+          quota: "",
+          payment: "",
+          lockedBy: null,
+          lockExpires: null,
+          lastUpdate: new Date(),
+        },
+      });
+      await tx.bookingLog.create({
+        data: {
+          roomId: r.id,
+          roomCode: r.room,
+          project: r.project,
+          fromStatus: r.status,
+          toStatus: "Available",
+          byUser: "system-expiry",
+          payload: { reason: `hold expired after ${HOLD_MINUTES} minutes` },
+        },
+      });
+    }
+  });
+}
+
+roomsRouter.get("/api/rooms", async (_req, res) => {
+  try {
+    await expireStaleHolds();
+  } catch (e) {
+    console.warn("expireStaleHolds failed", e);
+  }
+  const rooms = await prisma.room.findMany({ orderBy: [{ project: "asc" }, { building: "asc" }, { sortOrder: "asc" }, { room: "asc" }] });
+  res.json({ status: "success", data: rooms.map(toClientRoom) });
+});
+
+roomsRouter.get("/api/rooms/logs", requireAuth, async (req, res) => {
+  const limit = Math.min(Number(req.query.limit || 200), 1000);
+  const logs = await prisma.bookingLog.findMany({ orderBy: { createdAt: "desc" }, take: limit });
+  res.json({ status: "success", data: logs });
+});
+
+/**
+ * POST /api/rooms/update
+ * body: { roomId (room code), project?, building?, data: { Status, Customer, Mobile, Sale, Agency, Quota, Payment, BookingID, Note } }
+ * - ล็อกห้องกันจองซ้ำ (2 นาที) ผ่าน SELECT ... FOR UPDATE
+ * - ตรวจโควตาต่างชาติ 49% (พื้นที่) สำหรับโครงการ LOVEIT
+ */
+roomsRouter.post("/api/rooms/update", requireAuth, async (req: AuthedRequest, res) => {
+  const user = req.user!;
+  const roomCode = String(req.body?.roomId ?? req.body?.Room ?? "").trim().toUpperCase();
+  const project = String(req.body?.project ?? req.body?.data?.Project ?? "").trim();
+  const building = String(req.body?.building ?? req.body?.data?.Building ?? "").trim().toUpperCase();
+  const data = (req.body?.data ?? {}) as Record<string, unknown>;
+  if (!roomCode) return res.status(400).json({ error: "roomId required" });
+
+  const nextStatus = data.Status !== undefined ? normalizeStatus(data.Status) : undefined;
+  const isBookingAction = !!nextStatus && BOOKING_STATUSES.includes(nextStatus);
+
+  try {
+    const result = await prisma.$transaction(async (tx) => {
+      // หา candidate ห้อง (รหัสห้องอาจซ้ำข้ามโครงการ จึงใช้ project/building ช่วยเลือก)
+      const candidates = await tx.room.findMany({ where: { room: roomCode } });
+      let room = candidates.find((r) => project && r.project.toUpperCase() === project.toUpperCase());
+      if (!room && building) room = candidates.find((r) => r.building.toUpperCase() === building);
+      if (!room && candidates.length === 1) room = candidates[0];
+      if (!room) throw Object.assign(new Error(`Room ${roomCode} not found`), { status: 404 });
+
+      // ล็อกแถวเพื่อกัน race condition
+      await tx.$queryRaw`SELECT id FROM "Room" WHERE id = ${room.id} FOR UPDATE`;
+      const fresh = await tx.room.findUniqueOrThrow({ where: { id: room.id } });
+
+      const now = new Date();
+      const lockActive = !!fresh.lockedBy && !!fresh.lockExpires && fresh.lockExpires > now;
+      if (isBookingAction && lockActive && fresh.lockedBy !== user.uid) {
+        throw Object.assign(new Error("Room is currently being booked by someone else."), { status: 409 });
+      }
+      if (isBookingAction && fresh.status !== "Available" && !user.isAdmin && fresh.lockedBy !== user.uid) {
+        throw Object.assign(new Error(`Room ${roomCode} is not available (${fresh.status}).`), { status: 409 });
+      }
+
+      const quota = data.Quota !== undefined ? String(data.Quota).toUpperCase() : fresh.quota;
+
+      // โควตาต่างชาติ 49% ตามพื้นที่ (เฉพาะโครงการที่คุมโควตา)
+      if (isBookingAction && quota === "FQ" && isQuotaControlled(fresh.project, fresh.building)) {
+        const projectRooms = await tx.room.findMany({
+          where: { project: fresh.project, id: { not: fresh.id } },
+          select: { sizeValue: true, status: true, quota: true },
+        });
+        const totalArea = projectRooms.reduce((s, r) => s + r.sizeValue, 0) + fresh.sizeValue;
+        const fqArea = projectRooms.filter((r) => r.status !== "Available" && r.quota === "FQ").reduce((s, r) => s + r.sizeValue, 0) + fresh.sizeValue;
+        const pct = totalArea > 0 ? (fqArea / totalArea) * 100 : 0;
+        if (pct > FQ_LIMIT_PERCENT) {
+          throw Object.assign(new Error(`Foreign Quota Exceeded (${pct.toFixed(1)}% > ${FQ_LIMIT_PERCENT}%)`), { status: 400 });
+        }
+      }
+
+      const clear = nextStatus === "Available";
+      const str = (k: string, current: string) => (data[k] !== undefined ? String(data[k] ?? "") : current);
+
+      const updated = await tx.room.update({
+        where: { id: fresh.id },
+        data: {
+          status: nextStatus ?? fresh.status,
+          customer: clear ? "" : str("Customer", fresh.customer),
+          mobile: clear ? "" : str("Mobile", fresh.mobile),
+          sale: clear ? "" : str("Sale", fresh.sale),
+          agency: clear ? "" : str("Agency", fresh.agency),
+          quota: clear ? "" : quota,
+          payment: clear ? "" : str("Payment", fresh.payment),
+          note: str("Note", fresh.note),
+          bookingId: clear ? "" : str("BookingID", fresh.bookingId),
+          bookingTime: clear ? null : isBookingAction && !fresh.bookingTime ? now : fresh.bookingTime,
+          lockedBy: isBookingAction ? user.uid : null,
+          lockExpires: isBookingAction ? new Date(now.getTime() + LOCK_MINUTES * 60 * 1000) : null,
+          lastUpdate: now,
+        },
+      });
+
+      await tx.bookingLog.create({
+        data: {
+          roomId: fresh.id,
+          roomCode: fresh.room,
+          project: fresh.project,
+          fromStatus: fresh.status,
+          toStatus: updated.status,
+          byUser: user.uid,
+          payload: data as Prisma.InputJsonValue,
+        },
+      });
+
+      return updated;
+    });
+
+    res.json({ status: "success", data: toClientRoom(result) });
+  } catch (e) {
+    const err = e as Error & { status?: number };
+    res.status(err.status ?? 500).json({ error: err.message || "Failed to update room" });
+  }
+});
+
+// ---------- Admin: inventory management ----------
+
+/**
+ * POST /api/admin/rooms/import
+ * body: { rooms: [...raw rows (Google Sheet / CSV columns)], mode: "upsert" | "replace" }
+ * replace = ลบห้องที่ไม่อยู่ในไฟล์ออก (เฉพาะโครงการที่ปรากฏในไฟล์)
+ */
+roomsRouter.post("/api/admin/rooms/import", requireAdmin, async (req, res) => {
+  const rows = Array.isArray(req.body?.rooms) ? (req.body.rooms as Record<string, unknown>[]) : null;
+  const mode = req.body?.mode === "replace" ? "replace" : "upsert";
+  if (!rows) return res.status(400).json({ error: "rooms must be an array" });
+
+  const normalized = rows.map(normalizeImportRow).filter((r) => r.room);
+  let created = 0;
+  let updated = 0;
+  let deleted = 0;
+
+  await prisma.$transaction(
+    async (tx) => {
+      const seen = new Set<string>();
+      let order = 0;
+      for (const r of normalized) {
+        const key = `${r.project}::${r.room}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const existing = await tx.room.findUnique({ where: { project_room: { project: r.project, room: r.room } } });
+        const base = { ...r, sortOrder: order++ };
+        if (existing) {
+          // ไม่ทับสถานะ/ข้อมูลลูกค้าที่ระบบนี้บันทึกไว้ ถ้าไฟล์ไม่ได้ระบุ
+          await tx.room.update({ where: { id: existing.id }, data: base });
+          updated++;
+        } else {
+          await tx.room.create({ data: base });
+          created++;
+        }
+      }
+      if (mode === "replace") {
+        const projects = [...new Set(normalized.map((r) => r.project))];
+        const keep = normalized.map((r) => r.room);
+        const removed = await tx.room.deleteMany({ where: { project: { in: projects }, room: { notIn: keep } } });
+        deleted = removed.count;
+      }
+    },
+    { timeout: 120000 },
+  );
+
+  res.json({ status: "success", created, updated, deleted, total: normalized.length });
+});
+
+roomsRouter.put("/api/admin/rooms/:id", requireAdmin, async (req, res) => {
+  const id = String(req.params.id);
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const n = normalizeImportRow(body);
+  try {
+    const room = await prisma.room.update({
+      where: { id },
+      data: {
+        project: n.project,
+        building: n.building,
+        floor: n.floor,
+        room: n.room,
+        size: n.size,
+        sizeValue: n.sizeValue,
+        view: n.view,
+        price: n.price,
+        priceTC: n.priceTC,
+        priceFQ: n.priceFQ,
+        priceTQ: n.priceTQ,
+        type: n.type,
+        note: n.note,
+      },
+    });
+    res.json({ status: "success", data: toClientRoom(room) });
+  } catch {
+    res.status(404).json({ error: "Room not found" });
+  }
+});
+
+roomsRouter.delete("/api/admin/rooms/:id", requireAdmin, async (req, res) => {
+  try {
+    await prisma.room.delete({ where: { id: String(req.params.id) } });
+    res.json({ status: "success" });
+  } catch {
+    res.status(404).json({ error: "Room not found" });
+  }
+});
+
+roomsRouter.get("/api/admin/rooms", requireAdmin, async (_req, res) => {
+  const rooms = await prisma.room.findMany({ orderBy: [{ project: "asc" }, { building: "asc" }, { sortOrder: "asc" }, { room: "asc" }] });
+  res.json({ status: "success", data: rooms.map((r) => ({ id: r.id, ...toClientRoom(r) })) });
+});

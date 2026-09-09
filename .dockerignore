@@ -1,0 +1,12 @@
+node_modules
+dist
+.git
+.env*
+!.env.example
+*.log
+coverage
+README.md
+docs
+deploy
+legacy-nextjs
+scripts

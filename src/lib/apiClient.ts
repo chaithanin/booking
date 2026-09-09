@@ -1,0 +1,56 @@
+/** ตัวช่วยเรียก API ของระบบ (แทน Firebase / Google Sheets เดิม) */
+
+export const TOKEN_KEY = "app_token";
+
+export const getToken = (): string => {
+  try {
+    return localStorage.getItem(TOKEN_KEY) || "";
+  } catch {
+    return "";
+  }
+};
+
+export const setToken = (token: string | null) => {
+  try {
+    if (token) localStorage.setItem(TOKEN_KEY, token);
+    else localStorage.removeItem(TOKEN_KEY);
+  } catch {
+    /* ignore */
+  }
+};
+
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export async function apiFetch<T = any>(path: string, options: RequestInit = {}): Promise<T> {
+  const headers: Record<string, string> = {
+    Accept: "application/json",
+    ...(options.body ? { "Content-Type": "application/json" } : {}),
+    ...((options.headers as Record<string, string>) || {}),
+  };
+  const token = getToken();
+  if (token && !headers.Authorization) headers.Authorization = `Bearer ${token}`;
+
+  const res = await fetch(path, { ...options, headers, cache: "no-store" });
+  const text = await res.text();
+  let json: any = null;
+  try {
+    json = text ? JSON.parse(text) : null;
+  } catch {
+    json = { raw: text };
+  }
+  if (!res.ok) {
+    if (res.status === 401 && token) {
+      // โทเค็นหมดอายุ / ไม่ถูกต้อง — ล้าง session ฝั่ง client
+      setToken(null);
+      try { localStorage.removeItem("current_sale_user"); } catch { /* ignore */ }
+    }
+    throw new ApiError(res.status, json?.error || json?.message || `Request failed (${res.status})`);
+  }
+  return json as T;
+}

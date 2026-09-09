@@ -1,0 +1,68 @@
+# Cloud Build: build image -> push Artifact Registry -> migrate DB (Cloud Run Job) -> deploy Cloud Run
+# ใช้กับ trigger (push ไป main, ตั้ง _TAG=$SHORT_SHA) หรือรันเอง: gcloud builds submit --config cloudbuild.yaml --substitutions=_TAG=$(git rev-parse --short HEAD)
+substitutions:
+  _TAG: '${SHORT_SHA:-manual}'   # tag ของ image: trigger ใช้ commit sha อัตโนมัติ, build ด้วยมือส่ง _TAG เอง
+  _REGION: asia-southeast1
+  _SERVICE: booking
+  _REPO: booking
+  _SQL_INSTANCE: booking-db
+  _SERVICE_ACCOUNT: booking-run
+options:
+  logging: CLOUD_LOGGING_ONLY
+  dynamicSubstitutions: true
+
+steps:
+  - id: build
+    name: gcr.io/cloud-builders/docker
+    args:
+      - build
+      - -t
+      - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/${_SERVICE}:${_TAG}
+      - -t
+      - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/${_SERVICE}:latest
+      - .
+
+  - id: push
+    name: gcr.io/cloud-builders/docker
+    args: [push, --all-tags, "${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/${_SERVICE}"]
+
+  # Job สำหรับ migration: สร้างครั้งแรกโดย deploy/setup-gcp.sh แล้วอัปเดต image ทุก build
+  - id: migrate
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        set -euo pipefail
+        gcloud run jobs update ${_SERVICE}-migrate \
+          --region=${_REGION} \
+          --image=${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/${_SERVICE}:${_TAG} \
+          --args=migrate \
+          --set-cloudsql-instances=${PROJECT_ID}:${_REGION}:${_SQL_INSTANCE} \
+          --set-secrets=DATABASE_URL=booking-database-url:latest \
+          --service-account=${_SERVICE_ACCOUNT}@${PROJECT_ID}.iam.gserviceaccount.com
+        gcloud run jobs execute ${_SERVICE}-migrate --region=${_REGION} --wait
+
+  - id: deploy
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: gcloud
+    args:
+      - run
+      - deploy
+      - ${_SERVICE}
+      - --region=${_REGION}
+      - --image=${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/${_SERVICE}:${_TAG}
+      - --platform=managed
+      - --allow-unauthenticated
+      - --port=8080
+      - --set-cloudsql-instances=${PROJECT_ID}:${_REGION}:${_SQL_INSTANCE}
+      - --set-secrets=DATABASE_URL=booking-database-url:latest,SESSION_SECRET=booking-session-secret:latest
+      - --service-account=${_SERVICE_ACCOUNT}@${PROJECT_ID}.iam.gserviceaccount.com
+      - --min-instances=0
+      - --max-instances=3
+      - --memory=512Mi
+      - --cpu=1
+
+images:
+  - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/${_SERVICE}:${_TAG}
+  - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/${_SERVICE}:latest

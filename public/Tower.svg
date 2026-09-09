@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
+
+  <defs>
+    <linearGradient id="goldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#e0bf67" />
+      <stop offset="30%" stop-color="#c8a54c" />
+      <stop offset="70%" stop-color="#a8802d" />
+      <stop offset="100%" stop-color="#c9a84c" />
+    </linearGradient>
+    <filter id="subtleGlow" x="-10%" y="-10%" width="120%" height="120%">
+      <feDropShadow dx="0" dy="1" stdDeviation="1" flood-color="#7a5e18" flood-opacity="0.15" />
+    </filter>
+  </defs>
+
+  <g fill="url(#goldGrad)" stroke="url(#goldGrad)">
+    <!-- Towers Architecture on Top-Right -->
+    <g transform="translate(300, 100)" stroke-width="2">
+      <!-- Tallest Center Tower -->
+      <polygon points="110,60 170,10 170,250 110,250" fill="url(#goldGrad)" />
+      <line x1="130" y1="75" x2="130" y2="250" stroke="#fff" stroke-width="4" />
+      <line x1="150" y1="60" x2="150" y2="250" stroke="#fff" stroke-width="4" />
+
+      <!-- Left Tower -->
+      <polygon points="50,90 105,45 105,250 50,250" fill="url(#goldGrad)" />
+      <line x1="70" y1="105" x2="70" y2="250" stroke="#fff" stroke-width="4" />
+      <line x1="90" y1="90" x2="90" y2="250" stroke="#fff" stroke-width="4" />
+
+      <!-- Right Tower -->
+      <polygon points="175,100 230,135 230,250 175,250" fill="url(#goldGrad)" />
+      <line x1="195" y1="120" x2="195" y2="250" stroke="#fff" stroke-width="4" />
+      <line x1="215" y1="135" x2="215" y2="250" stroke="#fff" stroke-width="4" />
+    </g>
+
+    <!-- Butterfly Motif in front of Towers -->
+    <g transform="translate(330, 200) rotate(-15)" stroke-width="1.5">
+      <!-- Body & Head -->
+      <ellipse cx="0" cy="0" rx="5" ry="22" fill="url(#goldGrad)" />
+      <circle cx="0" cy="-24" r="6" fill="url(#goldGrad)" />
+      <!-- Antennae -->
+      <path d="M -2,-28 Q -10,-45 -22,-48" stroke="url(#goldGrad)" stroke-width="2.5" fill="none" stroke-linecap="round" />
+      <circle cx="-22" cy="-48" r="2.5" fill="url(#goldGrad)" />
+      <path d="M 2,-28 Q 10,-45 22,-48" stroke="url(#goldGrad)" stroke-width="2.5" fill="none" stroke-linecap="round" />
+      <circle cx="22" cy="-48" r="2.5" fill="url(#goldGrad)" />
+      <!-- Left Upper Wing -->
+      <path d="M -4,-8 C -25,-40 -70,-65 -75,-25 C -80,-5 -60,15 -8,12 Z" fill="url(#goldGrad)" stroke="#fff" stroke-width="2.5" />
+      <!-- Left Lower Wing -->
+      <path d="M -4,6 C -30,20 -55,50 -35,65 C -20,70 -5,40 -2,15 Z" fill="url(#goldGrad)" stroke="#fff" stroke-width="2.5" />
+      <!-- Right Upper Wing -->
+      <path d="M 4,-8 C 25,-40 70,-65 75,-25 C 80,-5 60,15 8,12 Z" fill="url(#goldGrad)" stroke="#fff" stroke-width="2.5" />
+      <!-- Right Lower Wing -->
+      <path d="M 4,6 C 30,20 55,50 35,65 C 20,70 5,40 2,15 Z" fill="url(#goldGrad)" stroke="#fff" stroke-width="2.5" />
+    </g>
+
+    <!-- CITY -->
+    <text x="50" y="335" font-family="'Cinzel', 'Playfair Display', 'Times New Roman', 'Georgia', serif" font-size="105" font-weight="bold" fill="url(#goldGrad)" letter-spacing="4">CITY</text>
+
+    <!-- Dividing line under towers -->
+    <line x1="300" y1="355" x2="550" y2="355" stroke="url(#goldGrad)" stroke-width="6" />
+
+    <!-- GARDEN TOWER -->
+    <text x="80" y="425" font-family="'Cinzel', 'Playfair Display', 'Times New Roman', 'Georgia', serif" font-size="58" font-weight="bold" fill="url(#goldGrad)" letter-spacing="6">GARDEN</text>
+    <text x="325" y="425" font-family="'Cinzel', 'Playfair Display', 'Times New Roman', 'Georgia', serif" font-size="58" font-weight="bold" fill="url(#goldGrad)" letter-spacing="6">TOWER</text>
+
+    <!-- Bottom Line -->
+    <line x1="50" y1="445" x2="550" y2="445" stroke="url(#goldGrad)" stroke-width="5" />
+
+    <!-- BY GLOBAL TOP GROUP -->
+    <text x="300" y="480" text-anchor="middle" font-family="'Montserrat', 'Eurostile', 'Microgramma', 'Arial', sans-serif" font-size="24" font-weight="700" fill="url(#goldGrad)" letter-spacing="8">BY GLOBAL TOP GROUP</text>
+  </g>
+</svg>

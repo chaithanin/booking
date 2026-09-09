@@ -1,0 +1,113 @@
+import { Router } from "express";
+import { Prisma } from "@prisma/client";
+import { prisma } from "../db";
+import { requireAuth, type AuthedRequest } from "../auth";
+
+export const quotationsRouter = Router();
+
+const toClient = (q: {
+  project: string; quotationNo: string; date: string; agency: string; customerId: string; contactName: string; email: string;
+  quota: string; phone: string; status: string; expireDate: string; salesPerson: string; unit: string; remark: string;
+  agencyId: string; createdBy: string; createdAt: Date;
+}) => ({
+  Project: q.project,
+  QuotationNo: q.quotationNo,
+  Date: q.date,
+  Agency: q.agency,
+  CustomerID: q.customerId,
+  ContactName: q.contactName,
+  Email: q.email,
+  Quota: q.quota,
+  Phone: q.phone,
+  Status: q.status,
+  ExpireDate: q.expireDate,
+  SalesPerson: q.salesPerson,
+  Unit: q.unit,
+  Remark: q.remark,
+  agency_id: q.agencyId,
+  created_by: q.createdBy,
+  created_at: q.createdAt.toISOString(),
+});
+
+/** รายการใบเสนอราคาที่ออกแล้ว — เอเจนซี่เห็นเฉพาะของตัวเอง */
+quotationsRouter.get("/api/quotations", requireAuth, async (req: AuthedRequest, res) => {
+  const user = req.user!;
+  const where = user.isAgency && !user.isAdmin
+    ? { OR: [{ agencyId: user.uid }, { createdBy: user.name }, { createdBy: user.uid }, { agency: { equals: user.name, mode: "insensitive" as const } }] }
+    : {};
+  const rows = await prisma.quotation.findMany({ where, orderBy: { createdAt: "asc" } });
+  res.json({ status: "success", data: rows.map(toClient) });
+});
+
+quotationsRouter.get("/api/quotations/exists", requireAuth, async (req, res) => {
+  const no = String(req.query.no ?? "").trim();
+  if (!no) return res.json({ exists: false });
+  const found = await prisma.quotation.findUnique({ where: { quotationNo: no } });
+  res.json({ exists: !!found });
+});
+
+quotationsRouter.post("/api/quotations", requireAuth, async (req: AuthedRequest, res) => {
+  const b = req.body ?? {};
+  const quotationNo = String(b.QuotationNo ?? "").trim();
+  if (!quotationNo) return res.status(400).json({ error: "QuotationNo required" });
+  if (await prisma.quotation.findUnique({ where: { quotationNo } })) return res.status(409).json({ error: "Quotation number already exists" });
+  const s = (k: string) => String(b[k] ?? "");
+  const q = await prisma.quotation.create({
+    data: {
+      project: s("Project"),
+      quotationNo,
+      date: s("Date"),
+      agency: s("Agency"),
+      customerId: s("CustomerID"),
+      contactName: s("ContactName"),
+      email: s("Email"),
+      quota: s("Quota"),
+      phone: s("Phone"),
+      status: s("Status") || "Issued",
+      expireDate: s("ExpireDate"),
+      salesPerson: s("SalesPerson"),
+      unit: s("Unit"),
+      remark: s("Remark"),
+      agencyId: s("agency_id") || (req.user!.isAgency ? req.user!.uid : ""),
+      createdBy: s("created_by") || req.user!.name,
+    },
+  });
+  res.status(201).json({ status: "success", data: toClient(q) });
+});
+
+// ---------- คำขออนุมัติใบเสนอราคาจากเอเจนซี่ ----------
+
+quotationsRouter.get("/api/quotation-requests", requireAuth, async (req: AuthedRequest, res) => {
+  const status = req.query.status ? String(req.query.status) : undefined;
+  const rows = await prisma.quotationRequest.findMany({ where: status ? { status } : {}, orderBy: { createdAt: "desc" } });
+  const user = req.user!;
+  const data = rows
+    .map((r) => ({ ...(r.data as Record<string, unknown>), id: r.id, status: r.status, createdAt: r.createdAt.toISOString() }) as Record<string, unknown>)
+    .filter((r) => (user.isAgency && !user.isAdmin ? r.createdBy === user.name || r.createdBy === user.uid || r.agency === user.name : true));
+  res.json({ status: "success", data });
+});
+
+quotationsRouter.post("/api/quotation-requests", requireAuth, async (req: AuthedRequest, res) => {
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const id = String(body.id ?? `QT-${new Date().toISOString().slice(0, 10).replace(/-/g, "")}-${Date.now().toString().slice(-4)}`);
+  const data = { ...body, id, status: "pending", createdBy: body.createdBy ?? req.user!.name };
+  const row = await prisma.quotationRequest.create({ data: { id, status: "pending", data: data as Prisma.InputJsonValue } });
+  res.status(201).json({ status: "success", data: { ...(row.data as object), id: row.id } });
+});
+
+quotationsRouter.put("/api/quotation-requests/:id/status", requireAuth, async (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (user.isAgency && !user.isAdmin) return res.status(403).json({ error: "Forbidden" });
+  const id = String(req.params.id);
+  const status = String(req.body?.status ?? "");
+  if (!["approved", "rejected", "pending"].includes(status)) return res.status(400).json({ error: "Invalid status" });
+  const row = await prisma.quotationRequest.findUnique({ where: { id } });
+  if (!row) return res.status(404).json({ error: "Not found" });
+  const current = row.data as Record<string, unknown>;
+  const auditLog = Array.isArray(current.auditLog) ? (current.auditLog as unknown[]) : [];
+  const reason = req.body?.reason ? String(req.body.reason) : undefined;
+  const entry = { status, timestamp: new Date().toISOString(), user: String(req.body?.user ?? user.name), ...(reason ? { reason } : {}) };
+  const data = { ...current, status, ...(reason ? { rejectReason: reason } : {}), auditLog: [...auditLog, entry] };
+  const updated = await prisma.quotationRequest.update({ where: { id }, data: { status, data: data as Prisma.InputJsonValue } });
+  res.json({ status: "success", data: { ...(updated.data as object), id: updated.id } });
+});

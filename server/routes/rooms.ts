@@ -180,8 +180,24 @@ async function normalizeProjectNames() {
   let renamed = 0;
   let merged = 0;
   const byKey = new Map(rooms.map((r) => [`${r.project}::${r.room}`, r]));
+
+  // ชื่อที่ต่างกันแค่ตัวพิมพ์เล็ก-ใหญ่ถือเป็นโครงการเดียวกัน — ใช้การสะกดที่พบมากที่สุด
+  const spellingCount = new Map<string, Map<string, number>>();
   for (const r of rooms) {
-    const { name, inactive } = canonicalProjectName(r.project);
+    const { name } = canonicalProjectName(r.project);
+    const key = name.toUpperCase();
+    const m = spellingCount.get(key) ?? new Map<string, number>();
+    m.set(name, (m.get(name) ?? 0) + 1);
+    spellingCount.set(key, m);
+  }
+  const preferredSpelling = new Map<string, string>();
+  for (const [key, m] of spellingCount) {
+    preferredSpelling.set(key, [...m.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0]);
+  }
+
+  for (const r of rooms) {
+    const { name: rawName, inactive } = canonicalProjectName(r.project);
+    const name = preferredSpelling.get(rawName.toUpperCase()) ?? rawName;
     if (name === r.project) continue;
     const note = inactive && !r.note.toUpperCase().includes(INACTIVE_NOTE) ? (r.note ? `${r.note} | ${INACTIVE_NOTE}` : INACTIVE_NOTE) : r.note;
     const target = byKey.get(`${name}::${r.room}`);

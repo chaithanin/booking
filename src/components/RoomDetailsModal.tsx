@@ -576,6 +576,14 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
               if (isActualOtherProject) {
                 const b = String(room.Building || '').toUpperCase().trim();
                 const isLoveitProject = (!projNameRaw || projNameRaw.includes('LOVEIT') || projNameRaw.includes('LOVE IT')) && (['A', 'B', 'C', 'D'].includes(b) || b.startsWith('BUILDING') || !b);
+                // โครงการอื่น (เช่น Marina) ที่มีราคา TC / FQ / TQ จากชีต ให้แสดงครบทั้ง 3 ราคา
+                const quotaPrices = [
+                  { label: 'TC', color: 'text-blue-600', val: Number(room.PriceTC) || 0 },
+                  { label: 'TQ', color: 'text-purple-600', val: Number(room.PriceTQ) || 0 },
+                  { label: 'FQ', color: 'text-amber-600', val: Number(room.PriceFQ) || 0 },
+                ];
+                const hasQuotaPrices = quotaPrices.some((p) => p.val > 0);
+                const activeQuota = String(room.Quota || '').toUpperCase().trim();
 
                 return (
                   <div className="grid grid-cols-3 gap-2 mb-4">
@@ -594,6 +602,15 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
                              <div key={p.label} className={`flex flex-col flex-1 ${i > 0 ? 'border-l border-slate-200 pl-3' : ''}`}>
                                <span className={`${p.color} text-[9px] uppercase tracking-wider font-black mb-0.5`}>{p.label}</span>
                                <span className="text-slate-900 font-display">{formatDisplayPrice(p.val)}</span>
+                             </div>
+                           ))
+                         ) : hasQuotaPrices ? (
+                           quotaPrices.map((p, i) => (
+                             <div key={p.label} className={`flex flex-col flex-1 ${i > 0 ? 'border-l border-slate-200 pl-3' : ''}`}>
+                               <span className={`${p.color} text-[9px] uppercase tracking-wider font-black mb-0.5`}>
+                                 {p.label}{activeQuota === p.label ? ' ●' : ''}
+                               </span>
+                               <span className="text-slate-900 font-display">{formatDisplayPrice(p.val || room.Price)}</span>
                              </div>
                            ))
                          ) : (

@@ -11,6 +11,7 @@ import { ManagerView } from "./components/ManagerView";
 import { MatrixView } from "./components/MatrixView";
 import { MapEditor } from "./components/MapEditor";
 import { UserManager } from "./components/UserManager";
+import { RoomManager } from "./components/RoomManager";
 import { MatrixReport } from "./components/MatrixReport";
 import { QuotationModal } from "./components/QuotationModal";
 import { QuotationApprovals } from "./components/QuotationApprovals";
@@ -1940,6 +1941,19 @@ export default function App() {
                                 </button>
                               )}
 
+                              {saleUser && (saleUser.isAdmin || !!userPermissions?.functions?.["room.view"]) && (
+                                <button
+                                  onClick={() => { setViewMode("room-manager"); setIsHeaderMenuOpen(false); }}
+                                  className={cn(
+                                    "px-4 py-2 text-left text-xs font-bold font-display hover:bg-slate-50 flex items-center gap-2 w-full",
+                                    viewMode === "room-manager" ? "bg-slate-50 text-slate-900" : "text-slate-700"
+                                  )}
+                                >
+                                  <ClipboardList size={14} className={viewMode === "room-manager" ? "text-[#c9a84c]" : "text-slate-400"} />
+                                  Room Management
+                                </button>
+                              )}
+
                               {saleUser?.isAdmin && (
                                 <button
                                   onClick={() => { setViewMode("agency-permissions"); setIsHeaderMenuOpen(false); }}
@@ -2361,6 +2375,27 @@ export default function App() {
                 className="h-full overflow-y-auto w-full p-0"
               >
                 <ManagerView rooms={visibleRooms} onBack={() => setViewMode("seller")} onRoomClick={setSelectedRoom} />
+              </motion.div>
+            ) : viewMode === "room-manager" ? (
+              <motion.div
+                key="room-manager"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.3, ease: "easeInOut" }}
+                className="h-full w-full bg-slate-50 overflow-hidden"
+              >
+                <RoomManager
+                  currentUser={saleUser ? { id: saleUser.id, name: saleUser.name, isAdmin: !!saleUser.isAdmin } : null}
+                  can={{
+                    edit: !!saleUser?.isAdmin || !!userPermissions?.functions?.["room.edit"],
+                    price: !!saleUser?.isAdmin || !!userPermissions?.functions?.["room.price_edit"],
+                    status: !!saleUser?.isAdmin || !!userPermissions?.functions?.["room.status_edit"],
+                    remove: !!saleUser?.isAdmin || !!userPermissions?.functions?.["room.delete"],
+                    importExport: !!saleUser?.isAdmin,
+                  }}
+                  onRoomsChanged={() => { loadData(); }}
+                />
               </motion.div>
             ) : viewMode === "user-manager" ? (
               <motion.div

@@ -11,7 +11,8 @@
 - **การจอง** — สถานะ `Available → Pending → Waiting Payment → Booked`, ล็อกห้องกันจองซ้ำ 2 นาที, คืนสถานะอัตโนมัติเมื่อค้างเกิน 10 นาที, ตรวจโควตาต่างชาติ 49% ตามพื้นที่ (โครงการ LOVEIT) ฝั่งเซิร์ฟเวอร์, บันทึกประวัติทุกการเปลี่ยนสถานะ
 - **ใบเสนอราคา** — สร้าง/พิมพ์ PDF, รายการใบเสนอราคา (เอเจนซี่เห็นเฉพาะของตนเอง), เอเจนซี่ส่งคำขอให้ Admin/Sales อนุมัติ + แจ้งเตือน LINE
 - **Manager view** — Executive Insights, กราฟสถานะ/ตึก, ส่งออก Excel, Matrix report PDF
-- **ผู้ใช้และสิทธิ์** — User Management, สิทธิ์รายผู้ใช้ (โครงการ/ตึก/ฟังก์ชัน), สิทธิ์เอเจนซี่รายโครงการ, Agency Partner Portal
+- **Room Management** (Menu → Room Management) — ตารางห้องทุกโครงการแบบแบ่งหน้า ค้นหา/กรอง/เรียงฝั่งเซิร์ฟเวอร์, คลิกแถวเพื่อแก้ไขใน side drawer (ข้อมูลทั่วไป / ราคา TC·TQ·FQ / โควตา / สถานะ / หมายเหตุ), แก้สถานะ·โควตา·ราคาแบบ inline, ประวัติการแก้ไขรายฟิลด์ (View History), กันแก้ทับกันด้วยเลข version, Export Excel/CSV, Template และ Import (อัปเดตเฉพาะคอลัมน์ที่มีในไฟล์)
+- **ผู้ใช้และสิทธิ์** — User Management, สิทธิ์รายผู้ใช้ (โครงการ/ตึก/ฟังก์ชัน รวม `room.view / room.edit / room.price_edit / room.status_edit / room.delete`), สิทธิ์เอเจนซี่รายโครงการ, Agency Partner Portal
 - **คิวหน้าจอ TV** — Queue Manager / Queue Display (พร้อมเสียงเรียกคิว)
 - **Map Editor** — ปรับพิกัดจุดห้องบนแผนผัง
 
@@ -111,7 +112,12 @@ legacy-nextjs/               # แอปเวอร์ชันแรก (Next.
 | GET | `/api/rooms` | – | ห้องทั้งหมด (รูปแบบเดียวกับ Sheet เดิม) |
 | POST | `/api/rooms/update` | login | เปลี่ยนสถานะ/ข้อมูลจอง (ล็อก + โควตา) |
 | GET | `/api/rooms/logs` | login | ประวัติการเปลี่ยนสถานะ |
-| POST | `/api/admin/rooms/import` | admin | นำเข้าห้อง (upsert / replace) + รวมชื่อโครงการ |
+| GET | `/api/admin/rooms/list` | room.view | รายการห้องแบ่งหน้า `?page&limit&search&project&building&floor&type&quota&status&sort&order` |
+| GET | `/api/admin/rooms/facets` | room.view | ค่าตัวกรอง (โครงการ, ตึกตามโครงการ, ชั้น, ประเภท, โควตา, สถานะ) |
+| PATCH | `/api/admin/rooms/:id` | room.edit / room.price_edit / room.status_edit | แก้ไขบางฟิลด์ + ตรวจ `version` (409 ถ้ามีคนแก้ก่อน) + audit log |
+| GET | `/api/admin/rooms/:id/history` | room.view | ประวัติการแก้ไขรายฟิลด์ (ใคร เมื่อไร ค่าเดิม → ค่าใหม่) |
+| DELETE | `/api/admin/rooms/:id` | room.delete | ลบห้อง |
+| POST | `/api/admin/rooms/import` | admin | นำเข้าห้อง (upsert = อัปเดตเฉพาะคอลัมน์ที่มีในไฟล์ / replace) + รวมชื่อโครงการ |
 | POST | `/api/admin/rooms/normalize-projects` | admin | รวมชื่อโครงการที่สะกดต่างกัน / ตัด NO ACTIVE |
 | GET / PUT | `/api/users`, `/api/users/:id/permissions` | login / admin | ผู้ใช้และสิทธิ์ |
 | GET / POST | `/api/admin/agency-permissions` | login / admin | สิทธิ์เอเจนซี่ |

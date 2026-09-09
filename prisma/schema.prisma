@@ -76,12 +76,40 @@ model Room {
   lockExpires DateTime?
   sortOrder   Int       @default(0)
   createdAt   DateTime  @default(now())
+  /// เลขเวอร์ชันสำหรับกันแก้ทับกัน (optimistic concurrency) — เพิ่มทุกครั้งที่แก้ไข
+  version     Int       @default(1)
+  /// ผู้แก้ไขล่าสุด (ชื่อผู้ใช้)
+  updatedBy   String    @default("")
 
-  logs BookingLog[]
+  logs   BookingLog[]
+  audits RoomAudit[]
 
   @@unique([project, room])
   @@index([status])
   @@index([project, building, floor])
+  @@index([room])
+  @@index([quota])
+  @@index([type])
+  @@index([lastUpdate])
+}
+
+/// ประวัติการแก้ไขข้อมูลห้องรายฟิลด์ (audit log ของ Room Management และการเปลี่ยนสถานะ)
+model RoomAudit {
+  id        String   @id @default(cuid())
+  roomId    String
+  roomRef   Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  roomCode  String
+  project   String
+  field     String
+  oldValue  String   @default("")
+  newValue  String   @default("")
+  userId    String   @default("")
+  userName  String   @default("")
+  ip        String   @default("")
+  createdAt DateTime @default(now())
+
+  @@index([roomId, createdAt])
+  @@index([createdAt])
 }
 
 /// ประวัติการเปลี่ยนสถานะ / การจอง

@@ -1,3 +1,4 @@
+import { prisma } from "./db";
 import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import jwt from "jsonwebtoken";
 import type { Request, Response, NextFunction } from "express";
@@ -80,4 +81,27 @@ export function requireAdmin(req: AuthedRequest, res: Response, next: NextFuncti
   if (!user.isAdmin) return res.status(403).json({ error: "Forbidden - Admin access required" });
   req.user = user;
   next();
+}
+
+/**
+ * ตรวจสิทธิ์รายฟังก์ชัน (UserPermission.functions[fnId]) — Admin ผ่านทุกฟังก์ชัน
+ * ใช้กับ Room Management: room.view / room.edit / room.price_edit / room.status_edit / room.delete
+ */
+export async function userHasFunction(user: AuthUser, fnId: string): Promise<boolean> {
+  if (user.isAdmin) return true;
+  const perm = await prisma.userPermission.findUnique({ where: { userId: user.uid } });
+  const functions = (perm?.functions ?? {}) as Record<string, unknown>;
+  return functions[fnId] === true;
+}
+
+export function requireFunction(fnId: string) {
+  return async (req: AuthedRequest, res: Response, next: NextFunction) => {
+    const user = readToken(getBearer(req));
+    if (!user) return res.status(401).json({ error: "Unauthorized" });
+    if (!(await userHasFunction(user, fnId))) {
+      return res.status(403).json({ error: `Forbidden - permission '${fnId}' required` });
+    }
+    req.user = user;
+    next();
+  };
 }

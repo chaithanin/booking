@@ -5,11 +5,28 @@ import { Room, RoomStatus } from '../types';
  * ดึงข้อมูลห้องทั้งหมดจาก API ของระบบ (ฐานข้อมูล PostgreSQL)
  * รูปแบบข้อมูลเหมือน Google Sheet เดิม จึงใช้กับทุกหน้าจอได้ทันที
  */
+// ETag ของรอบล่าสุด + ข้อมูลที่แปลงแล้ว — ถ้าเซิร์ฟเวอร์ตอบ 304 ใช้ชุดเดิมได้เลย (ประหยัด ~500 KB ต่อการ poll)
+let roomsEtag = '';
+let roomsCache: Room[] | null = null;
+
+/** ล้าง cache (เรียกตอนล็อกอิน/ออก เพราะข้อมูลที่เห็นต่างกัน) */
+export const resetRoomsCache = () => {
+  roomsEtag = '';
+  roomsCache = null;
+};
+
 export const fetchRooms = async (retries = 2): Promise<Room[]> => {
   try {
-    const res = await apiFetch<{ data: any[] }>('/api/rooms');
+    const headers: Record<string, string> = { Accept: 'application/json' };
+    const token = getToken();
+    if (token) headers.Authorization = `Bearer ${token}`;
+    if (roomsEtag && roomsCache) headers['If-None-Match'] = roomsEtag;
+    const response = await fetch('/api/rooms', { headers, cache: 'no-store' });
+    if (response.status === 304 && roomsCache) return roomsCache;
+    if (!response.ok) throw new Error(`Request failed (${response.status})`);
+    const res = (await response.json()) as { data: any[] };
     const data = Array.isArray(res?.data) ? res.data : [];
-    return data.map((item) => {
+    const rooms = data.map((item) => {
       const room: Room = {
         ...item,
         Project: String(item.Project || ''),
@@ -38,6 +55,9 @@ export const fetchRooms = async (retries = 2): Promise<Room[]> => {
       };
       return room;
     });
+    roomsEtag = response.headers.get('ETag') || '';
+    roomsCache = roomsEtag ? rooms : null;
+    return rooms;
   } catch (error) {
     if (retries > 0) {
       await new Promise((r) => setTimeout(r, 1000));

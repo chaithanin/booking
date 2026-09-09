@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { VolumeX, Maximize, Minimize } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { apiFetch } from '../lib/apiClient';
+import { readQueueKey } from './QueueManager';
 
 interface QueueItem {
   id?: string;
@@ -46,7 +47,8 @@ export const QueueDisplay: React.FC<QueueDisplayProps> = ({ onClose }) => {
     let active = true;
     const load = async () => {
       try {
-        const res = await apiFetch<{ data: QueueItem[] }>('/api/queue');
+        const key = readQueueKey();
+        const res = await apiFetch<{ data: QueueItem[] }>('/api/queue', key ? { headers: { 'x-queue-key': key } } : {});
         if (active) setQueueList(res?.data || []);
       } catch (error) {
         console.error("Queue poll error in QueueDisplay:", error);

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Smoke test หลัง start เซิร์ฟเวอร์ (ใช้ใน CI และตรวจ production หลัง deploy)
-// ใช้: node scripts/smoke-test.mjs --url http://localhost:3000 [--user admin --password xxx]
+// ใช้: node scripts/smoke-test.mjs --url http://localhost:3000 [--user admin --password xxx] [--no-rate-limit-test]
+// หมายเหตุ: การทดสอบ rate limit ยิง login ผิด ~10 ครั้งจาก IP ของเครื่องที่รัน — ใช้ --no-rate-limit-test เมื่อรันกับ production แล้วยังต้องล็อกอินจาก IP เดิมทันที
 const args = process.argv.slice(2);
 const opt = (name, def) => {
   const i = args.indexOf(`--${name}`);
@@ -33,6 +34,21 @@ if (list.length) {
   check("room shape", ["Project", "Room", "Status", "PriceTC", "PriceFQ", "PriceTQ"].every((k) => k in r), Object.keys(r).slice(0, 8).join(","));
 }
 
+// SEC-01: ผู้ไม่ได้ล็อกอินต้องไม่เห็นข้อมูลลูกค้า
+const leaked = list.filter((r) => r.Customer || r.Mobile || r.Sale || r.Agency || r.BookingID);
+check("anonymous /api/rooms hides customer data", leaked.length === 0, `${leaked.length} rooms leak`);
+
+// ETag: ขอซ้ำด้วย If-None-Match ต้องได้ 304
+const etag = rooms.res.headers.get("etag");
+check("GET /api/rooms sends ETag", !!etag, etag || "none");
+if (etag) {
+  const again = await fetch(base + "/api/rooms", { headers: { "If-None-Match": etag } });
+  check("GET /api/rooms honours If-None-Match (304)", again.status === 304, `status ${again.status}`);
+}
+
+const queue = await get("/api/queue");
+check("GET /api/queue requires queue key or login", queue.res.status === 401, `status ${queue.res.status}`);
+
 const html = await fetch(base + "/");
 const text = await html.text();
 check("GET / serves SPA", html.ok && /<div id="root">/.test(text));
@@ -42,6 +58,19 @@ const badLogin = await fetch(base + "/api/auth/login", {
   body: JSON.stringify({ username: "nobody", password: "wrong" }),
 });
 check("login rejects wrong password", badLogin.status === 401 || badLogin.status === 400, `status ${badLogin.status}`);
+
+// rate limit: เดารหัสบัญชีเดียวซ้ำ ๆ ต้องโดน 429 ภายในไม่เกิน 25 ครั้ง (ค่าเริ่มต้น 10 ครั้ง/บัญชี)
+if (!args.includes("--no-rate-limit-test")) {
+  let limited = false;
+  for (let i = 0; i < 25 && !limited; i++) {
+    const r = await fetch(base + "/api/auth/login", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "smoke-rate-limit-probe", password: "wrong" }),
+    });
+    if (r.status === 429) limited = true;
+  }
+  check("login rate limit answers 429 after repeated failures", limited);
+}
 
 if (user && password) {
   const login = await fetch(base + "/api/auth/login", {
@@ -53,6 +82,11 @@ if (user && password) {
   if (lb.token) {
     const logs = await get("/api/rooms/logs", { Authorization: `Bearer ${lb.token}` });
     check("GET /api/rooms/logs (auth)", logs.res.ok);
+    const full = await get("/api/rooms", { Authorization: `Bearer ${lb.token}` });
+    const fullList = full.body?.data ?? [];
+    check("logged-in /api/rooms returns customer fields", full.res.ok && fullList.length > 0 && "Customer" in fullList[0]);
+    const q = await get("/api/queue", { Authorization: `Bearer ${lb.token}` });
+    check("GET /api/queue (auth)", q.res.ok);
   }
 }
 

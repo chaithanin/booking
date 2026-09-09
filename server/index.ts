@@ -10,6 +10,7 @@ import { usersRouter } from "./routes/users";
 import { agencyRouter } from "./routes/agency";
 import { quotationsRouter } from "./routes/quotations";
 import { miscRouter } from "./routes/misc";
+import { errorHandler, requestLogger } from "./lib/logging";
 
 process.on("uncaughtException", (err) => console.error("Uncaught Exception:", err));
 process.on("unhandledRejection", (reason) => console.error("Unhandled Rejection:", reason));
@@ -24,6 +25,7 @@ async function startServer() {
   app.disable("x-powered-by");
   app.set("trust proxy", true); // Cloud Run อยู่หลัง load balancer — ให้ req.ip เป็น IP ผู้ใช้จริง (ใช้ใน audit log)
   app.use(express.json({ limit: "25mb" }));
+  app.use(requestLogger); // log 4xx/5xx และ request ช้า เป็น JSON ให้ Cloud Logging
 
   app.get("/api/health", async (_req, res) => {
     try {
@@ -43,6 +45,7 @@ async function startServer() {
   app.use(miscRouter);
 
   app.use("/api", (_req, res) => res.status(404).json({ error: "Not found" }));
+  app.use(errorHandler);
 
   // ---------- Frontend ----------
   if (!isProduction) {

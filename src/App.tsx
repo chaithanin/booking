@@ -4,7 +4,7 @@ import { getToken, setToken } from './lib/apiClient';
 import { useSearchParams } from 'react-router-dom';
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { Room, Project, RoomStatus, SaleUser } from "./types";
-import { fetchRooms, updateRoomStatus } from "./services/api";
+import { fetchRooms, resetRoomsCache, updateRoomStatus } from "./services/api";
 import { FloorPlan } from "./components/FloorPlan";
 import { RoomDetailsModal } from "./components/RoomDetailsModal";
 import { ManagerView } from "./components/ManagerView";
@@ -1864,6 +1864,8 @@ export default function App() {
                                 setToken(null);
                                 setSaleUser(null);
                                 setSelectedRooms([]);
+                                resetRoomsCache();
+                                loadData(); // ออกจากระบบแล้วโหลดชุดข้อมูลสาธารณะ (ไม่มีข้อมูลลูกค้า)
                                 if (viewMode === "manager" || viewMode === "map-editor")
                                   setViewMode("seller");
                                 setIsHeaderMenuOpen(false);
@@ -3494,6 +3496,8 @@ export default function App() {
             onLogin={(user) => {
               setSaleUser(user);
               setShowLoginModal(false);
+              resetRoomsCache();
+              loadData(); // ล็อกอินแล้วดึงข้อมูลเต็ม (ชื่อลูกค้า/เบอร์โทร) ทันที
 
               if (user.isAdmin) {
                 setViewMode("user-manager");

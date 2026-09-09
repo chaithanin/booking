@@ -11,6 +11,11 @@ interface QueueItem {
   time: number;
 }
 
+/** รหัสคิวที่จำไว้ในเครื่อง (จอ TV ใช้อ่านคิวโดยไม่ต้องล็อกอิน) */
+export const readQueueKey = (): string => {
+  try { return localStorage.getItem('queue_key') || ''; } catch { return ''; }
+};
+
 export const QueueManager: React.FC = () => {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [password, setPassword] = useState('');
@@ -18,14 +23,15 @@ export const QueueManager: React.FC = () => {
   const [queues, setQueues] = useState<string[]>(['', '', '', '', '']);
   const [history, setHistory] = useState<QueueItem[]>([]);
   const [audioEnabled, setAudioEnabled] = useState(false);
-  const [queueKey, setQueueKey] = useState('');
+  const [queueKey, setQueueKey] = useState(readQueueKey);
 
   useEffect(() => {
     // ดึงรายการคิวล่าสุดจาก API ทุก 2 วินาที
     let active = true;
     const load = async () => {
       try {
-        const res = await apiFetch<{ data: QueueItem[] }>('/api/queue');
+        const key = queueKey || readQueueKey();
+        const res = await apiFetch<{ data: QueueItem[] }>('/api/queue', key ? { headers: { 'x-queue-key': key } } : {});
         if (active) setHistory(res?.data || []);
       } catch (e) {
         console.warn('queue poll failed', e);
@@ -140,6 +146,7 @@ export const QueueManager: React.FC = () => {
     try {
       await apiFetch('/api/queue/auth', { method: 'POST', body: JSON.stringify({ password }) });
       setQueueKey(password);
+      try { localStorage.setItem('queue_key', password); } catch { /* ignore */ }
       setIsAuthenticated(true);
       setError(false);
     } catch {

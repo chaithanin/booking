@@ -142,7 +142,7 @@ export const MatrixView: React.FC<MatrixViewProps> = ({ rooms, onRoomClick, onBu
           const isLocked = false;
           return (
             <div key={`matrix-building-${buildingId}-${bIdx}`} className={cn(
-              "bg-white rounded-lg border border-slate-200 shadow-sm overflow-hidden",
+              "bg-white rounded-lg border border-slate-200 shadow-sm overflow-x-auto lg:overflow-hidden",
               isLocked && "opacity-60 grayscale bg-slate-100"
             )}>
               {!isOther && !showProjectName && (
@@ -172,12 +172,12 @@ export const MatrixView: React.FC<MatrixViewProps> = ({ rooms, onRoomClick, onBu
                     const floorRooms = isOther ? [...buildingRooms].sort(compareRoomCodes) : buildingRooms.filter(r => String(r.Floor) === floor).sort(compareRoomCodes);
                     return (
                       <div key={`matrix-floor-${buildingId}-${floor}-${fIdx}`} className="flex gap-1 group items-center">
-                        <div className={cn("shrink-0 flex flex-col justify-center items-center py-0.5 rounded bg-slate-50 border border-slate-200 transition-colors group-hover:border-[#c9a84c]/30 p-2", isOther ? "w-40 px-2" : "w-9")}>
+                        <div className={cn("shrink-0 flex flex-col justify-center items-center py-0.5 rounded bg-slate-50 border border-slate-200 transition-colors group-hover:border-[#c9a84c]/30 p-2 sticky left-0 z-20", isOther ? "w-40 px-2" : "w-9")}>
                           <span className={cn("font-black text-slate-900 text-center break-words w-full", isOther ? "text-[10px] leading-tight" : "text-[10px] md:text-[12px]")}>
                             {isOther ? buildingId : `${floor}F`}
                           </span>
                         </div>
-                        <div className={cn("flex-1 flex gap-[1px] md:gap-0.5 py-0.5 w-full overflow-hidden", isOther ? "grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 lg:grid-cols-10" : "flex-row flex-nowrap")}>
+                        <div className={cn("flex-1 flex gap-[1px] md:gap-0.5 py-0.5 w-full", isOther ? "grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 lg:grid-cols-10 overflow-hidden" : "flex-row flex-nowrap min-w-max lg:min-w-0 lg:overflow-hidden")}>
                           {floorRooms.map((room, idx) => {
                             const isSelected = selectedRooms?.some(r => r.Room === room.Room);
                             return (
@@ -192,7 +192,7 @@ export const MatrixView: React.FC<MatrixViewProps> = ({ rooms, onRoomClick, onBu
                                 }}
                                 title={`${room.Room.startsWith(buildingId) || buildingId.length > 2 ? room.Room : `${buildingId}${room.Room}`} - ${formatRoomType(room.Type)} - ${room.Size || '0'}SQM`}
                                 className={cn(
-                                  "h-[54px] md:h-[64px] flex-1 rounded-sm border flex flex-col items-center justify-center transition-all relative overflow-hidden min-w-0",
+                                  "h-[54px] md:h-[64px] flex-1 rounded-sm border flex flex-col items-center justify-center transition-all relative overflow-hidden min-w-[44px] lg:min-w-0",
                                   isSelected ? "bg-[#c9a84c]/20 border-[#c9a84c] scale-105 shadow-md z-10" :
                                   (String(room.Type || '').toLowerCase().trim() === 'robby' || String(room.Type || '').toLowerCase().trim() === 'lobby') ? "bg-slate-100 border-slate-200" :
                                   room.Status === 'Available' ? "bg-emerald-50 border-emerald-100/50 shadow-sm hover:border-emerald-300" :

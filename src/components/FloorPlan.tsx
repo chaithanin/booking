@@ -26,11 +26,36 @@ export const FloorPlan: React.FC<FloorPlanProps> = ({
   projectName
 }) => {
   const [imgError, setImgError] = React.useState(false);
+  // บนมือถือ/แท็บเล็ต แผนผังกว้าง ๆ (เช่น Marina) จะถูกย่อจนอ่านไม่ออก → บังคับความกว้างขั้นต่ำแล้วให้เลื่อนดูแทน
+  const [aspect, setAspect] = React.useState<number | null>(null);
+  const [isSmall, setIsSmall] = React.useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 1023px)').matches);
+  React.useEffect(() => {
+    const mq = window.matchMedia('(max-width: 1023px)');
+    const onChange = () => setIsSmall(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+  const containerRef = React.useRef<HTMLDivElement>(null);
+  const [containerWidth, setContainerWidth] = React.useState(0);
+  React.useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const measure = () => setContainerWidth(el.clientWidth);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  // ความกว้างแผนผังบนจอเล็ก: อย่างน้อยเท่าพื้นที่ที่มี และแผนผังกว้างมาก (Marina) ขยายให้สูงอย่างน้อย ~240px แล้วเลื่อนซ้าย-ขวา
+  const planWidth = isSmall && aspect && containerWidth
+    ? Math.max(containerWidth - 16, aspect > 2 ? Math.min(1400, Math.round(240 * aspect)) : 640)
+    : undefined;
+  const minPlanWidth = planWidth;
 
   return (
     <div className="relative w-full h-full bg-transparent flex flex-col">
-      <div className="flex-1 relative overflow-hidden flex items-center justify-center p-4">
-        <div className="relative inline-block">
+      <div ref={containerRef} className="flex-1 relative overflow-auto lg:overflow-hidden flex items-start lg:items-center justify-start lg:justify-center p-2 sm:p-4">
+        <div className="relative inline-block" style={planWidth ? { width: `${planWidth}px` } : undefined}>
           {/* Underlay Image (Lower Layer) */}
           {underlayUrl && (
             <motion.img 
@@ -69,7 +94,9 @@ export const FloorPlan: React.FC<FloorPlanProps> = ({
               }
             }}
             alt="Floor Plan" 
-            className="max-h-[80vh] w-auto block"
+            onLoad={(e) => { const img = e.currentTarget; if (img.naturalWidth && img.naturalHeight) setAspect(img.naturalWidth / img.naturalHeight); }}
+            className={cn("block", minPlanWidth ? "h-auto max-h-none max-w-none" : "max-h-[80vh] w-auto")}
+            style={minPlanWidth ? { width: `${minPlanWidth}px` } : undefined}
             referrerPolicy="no-referrer"
           />
           
@@ -145,7 +172,7 @@ export const FloorPlan: React.FC<FloorPlanProps> = ({
                     style={{ 
                       left: `${coords.x}%`, 
                       top: `${coords.y}%`,
-                      transform: 'translate(-50%, -50%)'
+                      transform: `translate(-50%, -50%)${isSmall ? ' scale(0.72)' : ''}`
                     }}
                   >
                     <button
@@ -176,7 +203,7 @@ export const FloorPlan: React.FC<FloorPlanProps> = ({
                       style={{ 
                         left: `${hasLabelOffset ? coords.lx : coords.x}%`, 
                         top: `${hasLabelOffset ? coords.ly : (coords.y + 2)}%`,
-                        transform: 'translate(-50%, -50%)'
+                        transform: `translate(-50%, -50%)${isSmall ? ' scale(0.72)' : ''}`
                       }}
                     >
                       <div className="px-2 py-1 bg-black/45 backdrop-blur-[2px] text-white rounded-lg whitespace-nowrap flex flex-col items-center shadow-xl border border-white/10 transition-transform active:scale-95 pointer-events-auto cursor-pointer" onClick={() => onRoomClick(room)}>

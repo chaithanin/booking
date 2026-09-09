@@ -290,9 +290,10 @@ export function getMarinaFloorMap(floor: number, rooms: any[]): RoomMap {
 export function getMarinaRoomTypeImage(type: string | undefined | null): string | undefined {
   const t = String(type || "").toUpperCase().replace(/\s+/g, "");
   if (!t) return undefined;
-  if (t.includes("STUDIO")) return `${MARINA_PLAN_BASE}/Studio.jpg`;
-  if (t.includes("CORNER")) return `${MARINA_PLAN_BASE}/1BedroomCorner.jpg`;
-  if (t.includes("1BED") || t.includes("1BR") || t.includes("ONEBED")) return `${MARINA_PLAN_BASE}/1Bedroom.jpg`;
+  // รองรับการสะกดหลายแบบจากชีต: Studio / STD / สตูดิโอ, 1 Bedroom Corner / 1BR Corner / ห้องมุม, 1 Bedroom / 1BR / 1BED / 1 ห้องนอน
+  if (t.includes("CORNER") || t.includes("มุม")) return `${MARINA_PLAN_BASE}/1BedroomCorner.jpg`;
+  if (t.includes("STUDIO") || t === "STD" || t.startsWith("STD") || t.includes("สตูดิโอ")) return `${MARINA_PLAN_BASE}/Studio.jpg`;
+  if (t.includes("1BED") || t.includes("1BR") || t.includes("ONEBED") || t.includes("1B") || t.includes("1ห้องนอน") || /^1(BD|RM)/.test(t)) return `${MARINA_PLAN_BASE}/1Bedroom.jpg`;
   return undefined;
 }
 

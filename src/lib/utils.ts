@@ -134,3 +134,34 @@ export function getStatusColor(status: string, room?: any) {
       return 'bg-slate-400';
   }
 }
+
+/**
+ * ถอดชั้น/เลขห้องจากรหัสห้อง เช่น "927" → ชั้น 9 ห้อง 27, "1004" → ชั้น 10 ห้อง 04, "A1205" → ชั้น 12 ห้อง 05
+ * ใช้คอลัมน์ Floor ก่อนถ้ามี ไม่มีจึงถอดจากเลขห้อง (สองหลักท้ายคือเลขห้อง ที่เหลือคือชั้น)
+ */
+export function parseRoomCode(room: any): { prefix: string; floor: number; unit: number } {
+  const code = String(room?.Room ?? "").toUpperCase().trim();
+  const prefix = code.replace(/[0-9].*$/, "");
+  const digits = code.replace(/[^0-9]/g, "");
+  const floorCol = parseInt(String(room?.Floor ?? "").replace(/[^0-9]/g, ""), 10);
+  let floor = isNaN(floorCol) ? NaN : floorCol;
+  let unit = NaN;
+  if (digits.length >= 3) {
+    if (isNaN(floor)) floor = parseInt(digits.slice(0, -2), 10);
+    unit = parseInt(digits.slice(-2), 10);
+  } else if (digits.length > 0) {
+    if (isNaN(floor)) floor = 0;
+    unit = parseInt(digits, 10);
+  }
+  return { prefix, floor: isNaN(floor) ? 0 : floor, unit: isNaN(unit) ? 0 : unit };
+}
+
+/** เรียงห้องตามตึก/คำนำหน้า → ชั้น → เลขห้อง (927 มาก่อน 1004) */
+export function compareRoomCodes(a: any, b: any): number {
+  const ra = parseRoomCode(a);
+  const rb = parseRoomCode(b);
+  if (ra.prefix !== rb.prefix) return ra.prefix.localeCompare(rb.prefix);
+  if (ra.floor !== rb.floor) return ra.floor - rb.floor;
+  if (ra.unit !== rb.unit) return ra.unit - rb.unit;
+  return String(a?.Room ?? "").localeCompare(String(b?.Room ?? ""), undefined, { numeric: true });
+}

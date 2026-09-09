@@ -95,7 +95,7 @@ server/                      # Backend (Express + Prisma)
   lib/rooms.ts               # normalize ข้อมูลห้อง, กติกาโควตา
 prisma/                      # schema, migrations, seed.mjs
 scripts/import-rooms.mjs     # นำเข้าห้องจาก CSV/JSON
-public/                      # รูปแผนผัง/โลโก้โครงการ
+public/                      # รูปแผนผัง/โลโก้โครงการ (โลโก้ Marina: MGB.png แทนที่ด้วยไฟล์จริงได้)
 Dockerfile, docker/, cloudbuild.yaml, deploy/setup-gcp.sh, docs/
 legacy-nextjs/               # แอปเวอร์ชันแรก (Next.js) เก็บไว้อ้างอิง ลบได้
 ```

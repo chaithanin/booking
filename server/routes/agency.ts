@@ -8,6 +8,7 @@ export const agencyRouter = Router();
 export const PROJECTS_LIST = [
   { id: "loveit", name: "Project LOVEIT", type: "condo", buildings: ["A", "B", "C", "D"], floors: 8 },
   { id: "lumina", name: "Project LUMINA", type: "house", housesCount: 253 },
+  { id: "marina", name: "MARINA GOLDEN BAY VICTORIA", type: "condo" },
   { id: "olympus", name: "OLYMPUS CITY GARDEN", type: "condo", buildings: ["APOLLO", "BARCELON", "CORSICA", "DELOS", "EDEN", "FLORENCE"], floors: 8 },
   { id: "harmonia", name: "HARMONIA CITY GARDEN", type: "condo" },
   { id: "cgt", name: "CITY GARDEN TOWER", type: "condo" },

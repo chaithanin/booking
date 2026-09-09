@@ -318,6 +318,7 @@ export const LUMINA_MAP: RoomMap = {
 export const PROJECTS = [
   { id: 'loveit', name: 'Project LOVEIT', type: 'condo' as const, buildings: ['A', 'B', 'C', 'D'], floors: 8 },
   { id: 'lumina', name: 'Project LUMINA', type: 'house' as const, housesCount: 253 },
+  { id: 'marina', name: 'MARINA GOLDEN BAY VICTORIA', type: 'condo' as const },
   { id: 'olympus', name: 'OLYMPUS CITY GARDEN', type: 'condo' as const, buildings: ['APOLLO', 'BARCELON', 'CORSICA', 'DELOS', 'EDEN', 'FLORENCE'], floors: 8 },
   { id: 'harmonia', name: 'HARMONIA CITY GARDEN', type: 'condo' as const },
   { id: 'cgt', name: 'CITY GARDEN TOWER', type: 'condo' as const },

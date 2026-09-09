@@ -65,7 +65,9 @@ gcloud auth login && gcloud config set project ctn-booking
 ./deploy/setup-gcp.sh        # ตั้งค่าครั้งแรก + build + migrate + deploy + seed
 ```
 
-รายละเอียด, trigger deploy อัตโนมัติ, และการแก้ปัญหา อยู่ใน [docs/deploy-gcp.md](docs/deploy-gcp.md)
+**CI/CD อัตโนมัติ:** ทุก Pull Request รัน GitHub Actions (typecheck → build → migrate → smoke test)
+และทุก merge เข้า `main` Cloud Build จะ build → migrate Cloud SQL → deploy Cloud Run → ตรวจ `/api/health` ให้เอง
+รายละเอียดและการแก้ปัญหาอยู่ใน [docs/deploy-gcp.md](docs/deploy-gcp.md)
 
 ## คำสั่งอื่น ๆ
 
@@ -76,6 +78,7 @@ gcloud auth login && gcloud config set project ctn-booking
 | `npm run db:migrate:dev -- --name xxx` | สร้าง migration ใหม่หลังแก้ `prisma/schema.prisma` |
 | `npm run db:studio` | Prisma Studio ดู/แก้ข้อมูล |
 | `npm run import:rooms -- <file>` | นำเข้าห้องจาก CSV/JSON |
+| `npm run smoke -- --url <url>` | smoke test เซิร์ฟเวอร์ (health, rooms, login) |
 
 ## โครงสร้างโปรเจค
 

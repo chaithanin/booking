@@ -1,4 +1,4 @@
-# Cloud Build: build image -> push Artifact Registry -> migrate DB (Cloud Run Job) -> deploy Cloud Run
+# Cloud Build: build image -> push Artifact Registry -> migrate DB (Cloud Run Job) -> deploy Cloud Run -> health check
 # ใช้กับ trigger (push ไป main, ตั้ง _TAG=$SHORT_SHA) หรือรันเอง: gcloud builds submit --config cloudbuild.yaml --substitutions=_TAG=$(git rev-parse --short HEAD)
 substitutions:
   _TAG: '${SHORT_SHA:-manual}'   # tag ของ image: trigger ใช้ commit sha อัตโนมัติ, build ด้วยมือส่ง _TAG เอง
@@ -62,6 +62,24 @@ steps:
       - --max-instances=3
       - --memory=512Mi
       - --cpu=1
+
+  # ตรวจว่า revision ใหม่ตอบ /api/health และต่อฐานข้อมูลได้ (build จะ FAIL ถ้าเว็บล่ม)
+  - id: verify
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        set -euo pipefail
+        URL=$$(gcloud run services describe ${_SERVICE} --region=${_REGION} --format='value(status.url)')
+        echo "Checking $$URL/api/health"
+        BODY=""
+        for i in $$(seq 1 12); do
+          BODY=$$(curl -sf "$$URL/api/health" || true)
+          if echo "$$BODY" | grep -q '"db":"ok"'; then echo "OK: $$BODY"; exit 0; fi
+          sleep 5
+        done
+        echo "Health check failed: $$BODY"; exit 1
 
 images:
   - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/${_SERVICE}:${_TAG}

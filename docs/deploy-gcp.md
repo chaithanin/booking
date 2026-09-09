@@ -64,26 +64,48 @@ curl -s -X POST https://booking.chaithanin.com/api/admin/rooms/normalize-project
 
 ผลลัพธ์แสดงจำนวนที่เปลี่ยนชื่อ (`renamed`) / รวมห้องซ้ำ (`merged`) และจำนวนห้องต่อโครงการ
 
-## Deploy ครั้งถัดไป
+## CI/CD อัตโนมัติ
 
-**อัตโนมัติ (แนะนำ):** เชื่อม GitHub กับ Cloud Build แล้วสร้าง trigger ที่ branch `main`
-
-```bash
-# 1) เชื่อม repo ผ่านหน้าเว็บ (ทำครั้งเดียว):
-#    https://console.cloud.google.com/cloud-build/triggers/connect?project=ctn-booking
-# 2) สร้าง trigger
-gcloud builds triggers create github --name=booking-main \
-  --repo-owner=chaithanin --repo-name=booking --branch-pattern='^main$' \
-  --build-config=cloudbuild.yaml
+```
+Pull Request ──► GitHub Actions (CI)            merge เข้า main ──► Cloud Build trigger booking-main (CD)
+                 typecheck → build → migrate       build image → push Artifact Registry → migrate Cloud SQL
+                 → seed → start → smoke test       → deploy Cloud Run → ตรวจ /api/health
+                 → docker build
 ```
 
-**ด้วยมือ:** จากโฟลเดอร์โปรเจค
+- **CI** (`.github/workflows/ci.yml`) รันทุก PR และทุก push ไป `main` บน PostgreSQL 16 จริง
+  ถ้าขั้นไหนล้ม PR จะขึ้นกากบาท ไม่ควร merge จนกว่าจะเขียว
+- **CD** (`cloudbuild.yaml`) รันโดย trigger เมื่อมี commit ใหม่บน `main` เท่านั้น
+  ทุก build จะรัน `prisma migrate deploy` ก่อน deploy ถ้า migration ล้มจะไม่ deploy เวอร์ชันใหม่
+  และขั้นสุดท้าย `verify` จะ curl `/api/health` ของ service ถ้าไม่ตอบ `"db":"ok"` build จะ FAIL
+- สถานะ: [Actions](https://github.com/chaithanin/booking/actions) และ
+  [Cloud Build history](https://console.cloud.google.com/cloud-build/builds?project=ctn-booking)
+
+ตั้ง trigger (ทำครั้งเดียว ตั้งไว้แล้วในโปรเจค `ctn-booking`):
+
+```bash
+# 1) เชื่อม repo ผ่านหน้าเว็บ (2nd-gen connection):
+#    https://console.cloud.google.com/cloud-build/triggers/connect?project=ctn-booking
+# 2) สร้าง trigger
+gcloud builds triggers create github --name=booking-main --region=asia-southeast1 \
+  --repository=projects/ctn-booking/locations/asia-southeast1/connections/booking-github/repositories/booking \
+  --branch-pattern='^main$' --build-config=cloudbuild.yaml
+```
+
+แนะนำเปิด branch protection ที่ GitHub → Settings → Branches → `main`:
+**Require status checks to pass** เลือก `typecheck · build · smoke test` เพื่อกัน merge โค้ดที่ CI แดง
+
+**Deploy ด้วยมือ** (กรณี trigger ไม่ทำงาน) จากโฟลเดอร์โปรเจค:
 
 ```bash
 gcloud builds submit --config=cloudbuild.yaml --substitutions=_TAG=$(git rev-parse --short HEAD)
 ```
 
-ทุก build จะรัน `prisma migrate deploy` ก่อน deploy เสมอ ถ้า migration ล้มเหลว จะไม่ deploy เวอร์ชันใหม่
+ตรวจ production หลัง deploy ได้จากเครื่องไหนก็ได้:
+
+```bash
+npm run smoke -- --url https://booking.chaithanin.com
+```
 
 ## เปลี่ยน schema ฐานข้อมูล
 

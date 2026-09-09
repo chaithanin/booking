@@ -42,13 +42,13 @@ gcloud run jobs execute booking-seed --region=asia-southeast1 --wait
 # 2) สร้าง trigger
 gcloud builds triggers create github --name=booking-main --region=asia-southeast1 \
   --repo-owner=chaithanin --repo-name=booking --branch-pattern='^main$' \
-  --build-config=cloudbuild.yaml
+  --build-config=cloudbuild.yaml --substitutions=_TAG='$SHORT_SHA'
 ```
 
 **ด้วยมือ:** จากโฟลเดอร์โปรเจค
 
 ```bash
-gcloud builds submit --config=cloudbuild.yaml
+gcloud builds submit --config=cloudbuild.yaml --substitutions=_TAG=$(git rev-parse --short HEAD)
 ```
 
 ทุก build จะรัน `prisma migrate deploy` ก่อน deploy เสมอ ถ้า migration ล้มเหลว จะไม่ deploy เวอร์ชันใหม่

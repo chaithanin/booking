@@ -118,10 +118,11 @@ for job in migrate seed; do
 done
 
 log "7/7 Build + migrate + deploy ครั้งแรก (ใช้เวลาประมาณ 5–10 นาที)"
+TAG="$(git rev-parse --short HEAD 2>/dev/null || date +%Y%m%d%H%M%S)"
 # สิทธิ์ IAM ที่เพิ่งให้ อาจใช้เวลา 1–2 นาทีกว่าจะมีผล จึงลองซ้ำได้สูงสุด 4 ครั้ง
 for attempt in 1 2 3 4; do
   if gcloud builds submit --config=cloudbuild.yaml \
-    --substitutions="_REGION=${REGION},_SERVICE=${SERVICE},_REPO=${REPO},_SQL_INSTANCE=${SQL_INSTANCE},_SERVICE_ACCOUNT=${RUN_SA}" \
+    --substitutions="_TAG=${TAG},_REGION=${REGION},_SERVICE=${SERVICE},_REPO=${REPO},_SQL_INSTANCE=${SQL_INSTANCE},_SERVICE_ACCOUNT=${RUN_SA}" \
     2> >(tee /tmp/booking-build.err >&2); then
     break
   fi
@@ -151,5 +152,5 @@ cat <<MSG
   2. แล้วรัน:
      gcloud builds triggers create github --name=booking-main --region=${REGION} \\
        --repo-owner=chaithanin --repo-name=booking --branch-pattern='^main$' \\
-       --build-config=cloudbuild.yaml
+       --build-config=cloudbuild.yaml --substitutions=_TAG='\$SHORT_SHA'
 MSG

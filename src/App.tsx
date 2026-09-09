@@ -18,6 +18,7 @@ import { QuotationListModal } from "./components/QuotationListModal";
 import { PROJECTS, LOVEIT_MAP, LUMINA_MAP } from "./constants";
 import { getSalesUsers } from "./constants/sales";
 import { formatCurrency, formatDisplayPrice, cn, getRoomPrice, getBookingFee, formatRoomType, APP_CACHE_BUSTER, parseRoomCode } from "./lib/utils";
+import { getMarinaFloorMap, getMarinaPlanUrl, isMarinaRoom } from "./marina";
 import {
   Search,
   Filter,
@@ -937,6 +938,8 @@ export default function App() {
   const [selectedFloor, setSelectedFloor] = useState("1");
   /** ช่วงชั้นที่เลือกเมื่ออยู่ในแท็บ Marina ("ALL" หรือ "1-10", "11-20", ...) */
   const [selectedFloorRange, setSelectedFloorRange] = useState("ALL");
+  /** ชั้นที่เลือกดูแผนผังในแท็บ Marina (null = ยังไม่เลือก) */
+  const [selectedMarinaFloor, setSelectedMarinaFloor] = useState<number | null>(null);
   const [selectedRooms, setSelectedRooms] = useState<Room[]>([]);
   const [bookingStep, setBookingStep] = useState<
     "selecting" | "summary" | "payment" | "success"
@@ -1425,6 +1428,38 @@ export default function App() {
 
     return result;
   }, [visibleRooms, activeProject, selectedBuilding, selectedFloor, selectedFloorRange, filterType, filterQuota, filterStatus, filterPriceRange, globalSearchTerm]);
+
+  const isMarinaTab = activeProject === "other" && selectedFloor === MARINA_PROJECT_NAME;
+  /** ชั้นของ Marina ในช่วงที่เลือก พร้อมจำนวนห้อง (เรียงจากชั้นล่างขึ้นบน) */
+  const marinaFloorsInRange = useMemo(() => {
+    if (!isMarinaTab || selectedFloorRange === "ALL") return [] as { floor: number; count: number }[];
+    const range = MARINA_FLOOR_RANGES.find((x) => x.label === selectedFloorRange);
+    if (!range) return [];
+    const counts = new Map<number, number>();
+    for (const r of visibleRooms) {
+      if (!isMarinaRoom(r)) continue;
+      const f = getRoomFloorNumber(r);
+      if (f === null || f < range.from || f > range.to) continue;
+      counts.set(f, (counts.get(f) || 0) + 1);
+    }
+    return [...counts.entries()].map(([floor, count]) => ({ floor, count })).sort((a, b) => a.floor - b.floor);
+  }, [isMarinaTab, selectedFloorRange, visibleRooms]);
+
+  useEffect(() => {
+    if (!isMarinaTab || selectedFloorRange === "ALL") { setSelectedMarinaFloor(null); return; }
+    setSelectedMarinaFloor((cur) =>
+      cur !== null && marinaFloorsInRange.some((x) => x.floor === cur) ? cur : (marinaFloorsInRange[0]?.floor ?? null),
+    );
+  }, [isMarinaTab, selectedFloorRange, marinaFloorsInRange]);
+
+  const marinaFloorRooms = useMemo(() => {
+    if (selectedMarinaFloor === null) return [] as Room[];
+    return filteredRooms.filter((r) => isMarinaRoom(r) && getRoomFloorNumber(r) === selectedMarinaFloor);
+  }, [filteredRooms, selectedMarinaFloor]);
+  const marinaFloorMap = useMemo(
+    () => (selectedMarinaFloor === null ? {} : getMarinaFloorMap(selectedMarinaFloor, marinaFloorRooms)),
+    [selectedMarinaFloor, marinaFloorRooms],
+  );
 
   const stats = useMemo(() => {
     // โควตา TC+TQ / FQ คำนวณจากห้องของโครงการ LOVEIT เท่านั้น
@@ -2544,7 +2579,66 @@ export default function App() {
                     <div className="flex flex-col items-end gap-2"></div>
                   </div>
 
-                  {activeProject === "loveit" && selectedFloor !== "ALL" ? (
+                  {isMarinaTab && selectedFloorRange !== "ALL" && selectedMarinaFloor !== null ? (
+                    <div className="h-full w-full overflow-y-auto p-2 sm:p-4">
+                      <div className="flex flex-col min-h-full">
+                        {/* Marina: แถบเลือกชั้นในช่วงที่เลือก */}
+                        <div className="bg-white border border-slate-200/90 rounded-2xl shadow-sm p-3 sm:p-4 mb-4 flex flex-wrap items-center justify-between gap-3">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-[11px] font-black uppercase tracking-wider text-slate-400 mr-1 flex items-center gap-1">
+                              <Building2 size={13} className="text-[#c9a84c]" />
+                              Floor:
+                            </span>
+                            {marinaFloorsInRange.map(({ floor, count }) => {
+                              const isActive = selectedMarinaFloor === floor;
+                              return (
+                                <button
+                                  key={`marina-floor-${floor}`}
+                                  onClick={() => setSelectedMarinaFloor(floor)}
+                                  title={`Floor ${floor} (${count} units)`}
+                                  className={cn(
+                                    "px-3 py-1 rounded-xl font-display text-xs font-bold transition-all border cursor-pointer",
+                                    isActive
+                                      ? "bg-slate-900 text-white border-slate-900 shadow-sm"
+                                      : "bg-slate-50 text-slate-600 hover:text-slate-900 hover:bg-slate-100 border-slate-200"
+                                  )}
+                                >
+                                  {floor}F <span className={cn("text-[10px] font-medium", isActive ? "text-white/70" : "text-slate-400")}>({count})</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                          <div className="text-xs font-bold text-slate-500">
+                            Floor <span className="text-slate-900 font-black">{selectedMarinaFloor}</span> Plan View
+                          </div>
+                        </div>
+
+                        <div className="relative flex-1 min-h-[70vh] flex items-center justify-center">
+                          <FloorPlan
+                            rooms={marinaFloorRooms}
+                            buildingMap={marinaFloorMap}
+                            onRoomClick={(room) => {
+                              if ((room.Status === "Available" || room.Status === "Waiting Payment") && saleUser) {
+                                toggleRoomSelection(room);
+                              } else {
+                                setSelectedRoom(room);
+                              }
+                            }}
+                            selectedRooms={selectedRooms}
+                            projectName={`${MARINA_PROJECT_NAME} - Floor ${selectedMarinaFloor}`}
+                            backgroundUrl={(() => {
+                              const url = getMarinaPlanUrl(
+                                selectedMarinaFloor,
+                                marinaFloorRooms.map((r) => String(r.Room || "").replace(/[^0-9]/g, "").slice(-2).padStart(2, "0")),
+                              );
+                              return url ? `${url}?v=${APP_CACHE_BUSTER}` : undefined;
+                            })()}
+                            fallbackUrl="/MGB.png"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  ) : activeProject === "loveit" && selectedFloor !== "ALL" ? (
                     <div className="h-full w-full overflow-y-auto p-2 sm:p-4">
                       <div className="flex flex-col min-h-full">
                         {/* Floor Plan Building Selector Bar */}

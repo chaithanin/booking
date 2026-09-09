@@ -2032,6 +2032,35 @@ export default function App() {
             </div>
           </header>
 
+          {/* MOBILE: search + status (the full filter bar is hidden below the sm breakpoint) */}
+          {(viewMode === "seller" || viewMode === "matrix") && (
+          <div className="sm:hidden flex items-center gap-2 px-3 py-2 bg-white border-b border-slate-200 print:hidden">
+            <div className="relative flex items-center bg-slate-50 border border-slate-200 rounded-xl h-10 px-3 flex-1 focus-within:border-[#c9a84c] focus-within:ring-1 focus-within:ring-[#c9a84c]">
+              <Search size={15} className="text-slate-400 mr-2 shrink-0" />
+              <input
+                type="text"
+                placeholder="Unit ID..."
+                value={globalSearchTerm}
+                onChange={(e) => setGlobalSearchTerm(e.target.value)}
+                className="w-full bg-transparent text-sm font-bold text-slate-700 outline-none placeholder:text-slate-400"
+                aria-label="Search unit"
+              />
+            </div>
+            <select
+              value={filterStatus}
+              onChange={(e) => setFilterStatus(e.target.value)}
+              className="pl-3 pr-7 h-10 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none"
+              aria-label="Status filter"
+            >
+              <option value="All">All Status</option>
+              <option value="Available">Available</option>
+              <option value="Reserved">Reserved</option>
+              <option value="Pending">Pending</option>
+              <option value="Sold">Sold</option>
+            </select>
+          </div>
+          )}
+
           {/* TABS */}
           <nav className="flex items-center px-3 sm:px-4 py-2 shrink-0 overflow-x-auto gap-3 transition-colors duration-500 bg-white border-b-2 border-slate-200 print:hidden">
             <div className="flex items-center gap-2.5 overflow-x-auto scrollbar-none py-1">
@@ -2287,7 +2316,7 @@ export default function App() {
             </div>
 
             {/* Room Status Summary - Re-positioned to top-right in nav */}
-            <div className="ml-auto pr-2 pb-1 self-center shrink-0">
+            <div className="ml-auto pr-2 pb-1 self-center shrink-0 hidden sm:block">
               <motion.div
                 layout
                 className={cn(
@@ -2650,7 +2679,7 @@ export default function App() {
                           </div>
                         </div>
 
-                        <div className="relative flex-1 min-h-[70vh] flex items-center justify-center">
+                        <div className="relative flex-1 min-h-0 lg:min-h-[70vh] flex items-start lg:items-center justify-center">
                           <FloorPlan
                             rooms={marinaFloorRooms}
                             buildingMap={marinaFloorMap}
@@ -2708,7 +2737,7 @@ export default function App() {
                           </div>
                         </div>
 
-                        <div className="relative flex-1 min-h-[80vh] flex items-center justify-center">
+                        <div className="relative flex-1 min-h-0 lg:min-h-[80vh] flex items-start lg:items-center justify-center">
                           <FloorPlan
                             rooms={filteredRooms}
                             buildingMap={buildingMap}
@@ -2935,7 +2964,7 @@ export default function App() {
                               )}
 
                               {/* PRINT MATRIX & COUNTERS */}
-                              <div className="flex items-center gap-2.5 bg-slate-900 text-white px-3.5 py-1.5 rounded-xl border border-slate-800 shadow-sm">
+                              <div className="flex items-center gap-2.5 flex-wrap max-w-full bg-slate-900 text-white px-3.5 py-1.5 rounded-xl border border-slate-800 shadow-sm">
                                 <button
                                   onClick={async () => {
                                     const el = document.getElementById('matrix-view-grid-container');
@@ -3085,7 +3114,7 @@ export default function App() {
                               </p>
                             </div>
                           ) : (
-                            <div className="origin-top bg-white p-4 rounded-xl" id="matrix-view-grid-container">
+                            <div className="origin-top bg-white p-2 sm:p-4 rounded-xl" id="matrix-view-grid-container">
                               <div id="matrix-print-header" style={{ display: 'none' }} className="flex-col items-center justify-center mb-8 w-full text-center">
                                 {activeProject === "olympus" ? (
                                   <>

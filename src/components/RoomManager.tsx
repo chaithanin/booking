@@ -452,7 +452,7 @@ export const RoomManager: React.FC<RoomManagerProps> = ({ currentUser, can, onRo
       )}
 
       {/* Header / toolbar */}
-      <div className="bg-white border-b border-slate-200 px-4 sm:px-6 py-3 flex flex-wrap items-center gap-3">
+      <div className="bg-white border-b border-slate-200 px-3 sm:px-6 py-2 sm:py-3 flex flex-wrap items-center gap-2 sm:gap-3">
         <div className="flex flex-col mr-2">
           <span className="text-[9px] font-black uppercase tracking-[0.2em] text-[#c9a84c]">Inventory</span>
           <h2 className="font-display font-black text-base leading-tight">Room Management</h2>
@@ -479,7 +479,7 @@ export const RoomManager: React.FC<RoomManagerProps> = ({ currentUser, can, onRo
       </div>
 
       {/* Filters */}
-      <div className="bg-white/70 border-b border-slate-200 px-4 sm:px-6 py-2 flex flex-wrap items-center gap-2">
+      <div className="bg-white/70 border-b border-slate-200 px-3 sm:px-6 py-2 flex flex-wrap items-center gap-1.5 sm:gap-2">
         <select value={project} onChange={(e) => { setProject(e.target.value); setBuilding(''); setFloor(''); setType(''); }} className={cn(inputCls, 'min-w-[170px]')} aria-label="Project">
           <option value="">All Projects</option>
           {facets?.projects.map((p) => <option key={p.name} value={p.name}>{p.name} ({p.count})</option>)}
@@ -513,7 +513,7 @@ export const RoomManager: React.FC<RoomManagerProps> = ({ currentUser, can, onRo
       </div>
 
       {/* Table */}
-      <div className="flex-1 overflow-auto px-4 sm:px-6 py-3">
+      <div className="flex-1 overflow-auto px-2 sm:px-6 py-2 sm:py-3">
         <div className="bg-white rounded-xl border border-slate-200 overflow-x-auto min-h-[200px]">
           <table className="min-w-full text-[11px] border-separate border-spacing-0">
             <thead className="sticky top-0 z-10">
@@ -620,13 +620,13 @@ export const RoomManager: React.FC<RoomManagerProps> = ({ currentUser, can, onRo
       </div>
 
       {/* Pagination */}
-      <div className="bg-white border-t border-slate-200 px-4 sm:px-6 py-2 flex flex-wrap items-center gap-3 text-[11px] font-bold text-slate-600">
+      <div className="bg-white border-t border-slate-200 px-3 sm:px-6 py-1.5 sm:py-2 flex flex-wrap items-center gap-2 sm:gap-3 text-[11px] font-bold text-slate-600">
         <label className="flex items-center gap-2">Rows per page
           <select value={limit} onChange={(e) => setLimit(Number(e.target.value))} className={cn(inputCls, 'h-8')} aria-label="Rows per page">
             {PAGE_SIZES.map((n) => <option key={n} value={n}>{n}</option>)}
           </select>
         </label>
-        <span className="ml-auto">{total === 0 ? 'No rooms' : `Showing ${from.toLocaleString()}–${to.toLocaleString()} of ${total.toLocaleString()} rooms`}</span>
+        <span className="ml-auto hidden sm:inline">{total === 0 ? 'No rooms' : `Showing ${from.toLocaleString()}–${to.toLocaleString()} of ${total.toLocaleString()} rooms`}</span>
         <div className="flex items-center gap-1">
           <button onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page <= 1} className={cn(btnCls, 'h-8 px-2 bg-white border-slate-300')} aria-label="Previous page"><ChevronLeft size={13} /></button>
           <span className="px-2">Page <input type="number" min={1} max={pages} value={page} onChange={(e) => setPage(Math.min(pages, Math.max(1, Number(e.target.value) || 1)))} className={cn(inputCls, 'h-8 w-14 text-center')} aria-label="Page" /> of {pages}</span>

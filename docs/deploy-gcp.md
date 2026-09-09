@@ -58,9 +58,9 @@ npm run import:rooms -- rooms.csv --url https://booking-xxxxx-as.a.run.app --use
 # 1) เชื่อม repo ผ่านหน้าเว็บ (ทำครั้งเดียว):
 #    https://console.cloud.google.com/cloud-build/triggers/connect?project=ctn-booking
 # 2) สร้าง trigger
-gcloud builds triggers create github --name=booking-main --region=asia-southeast1 \
+gcloud builds triggers create github --name=booking-main \
   --repo-owner=chaithanin --repo-name=booking --branch-pattern='^main$' \
-  --build-config=cloudbuild.yaml --substitutions=_TAG='$SHORT_SHA'
+  --build-config=cloudbuild.yaml
 ```
 
 **ด้วยมือ:** จากโฟลเดอร์โปรเจค

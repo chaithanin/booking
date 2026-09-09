@@ -150,7 +150,7 @@ cat <<MSG
 ขั้นถัดไป (ทำครั้งเดียว): ตั้ง trigger ให้ deploy อัตโนมัติเมื่อ push ไป main
   1. เชื่อม GitHub กับ Cloud Build: https://console.cloud.google.com/cloud-build/triggers/connect?project=${PROJECT_ID}
   2. แล้วรัน:
-     gcloud builds triggers create github --name=booking-main --region=${REGION} \\
+     gcloud builds triggers create github --name=booking-main \\
        --repo-owner=chaithanin --repo-name=booking --branch-pattern='^main$' \\
-       --build-config=cloudbuild.yaml --substitutions=_TAG='\$SHORT_SHA'
+       --build-config=cloudbuild.yaml
 MSG

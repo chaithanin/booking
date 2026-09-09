@@ -49,7 +49,7 @@ fi
 log "3/7 Cloud SQL PostgreSQL: ${SQL_INSTANCE} (${SQL_TIER})"
 if ! gcloud sql instances describe "$SQL_INSTANCE" >/dev/null 2>&1; then
   gcloud sql instances create "$SQL_INSTANCE" \
-    --database-version=POSTGRES_16 --tier="$SQL_TIER" --region="$REGION" \
+    --database-version=POSTGRES_16 --edition=ENTERPRISE --tier="$SQL_TIER" --region="$REGION" \
     --storage-type=SSD --storage-size=10GB --storage-auto-increase \
     --backup-start-time=19:00 --availability-type=zonal
 fi

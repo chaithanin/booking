@@ -53,19 +53,31 @@
 
 - [Next.js 16](https://nextjs.org) (App Router, Server Actions) + React 19 + TypeScript
 - Tailwind CSS 4
-- [Prisma 6](https://www.prisma.io) + SQLite (เปลี่ยนเป็น PostgreSQL ได้โดยแก้ `provider` ใน `prisma/schema.prisma`)
+- [Prisma 6](https://www.prisma.io) + PostgreSQL 16 (Cloud SQL บน production, `docker compose` บนเครื่อง)
 - Zod สำหรับตรวจสอบข้อมูลฟอร์มฝั่งเซิร์ฟเวอร์
 - Session cookie เซ็นด้วย HMAC (ไม่ต้องใช้ไลบรารีภายนอก) ตรวจที่ `src/proxy.ts` และยืนยันกับฐานข้อมูลใน `src/lib/auth.ts`
 
-## เริ่มต้นใช้งาน
+## เริ่มต้นใช้งานบนเครื่อง
 
 ```bash
+docker compose up -d   # PostgreSQL 16 ที่ localhost:5432 (user/pass/db = booking)
 npm install            # ติดตั้ง dependencies และ generate Prisma Client
-cp .env.example .env   # ตั้งค่า DATABASE_URL และ SESSION_SECRET (production บังคับตั้ง อย่างน้อย 16 ตัวอักษร)
-npm run db:push        # สร้างตารางในฐานข้อมูล
-npm run db:seed        # ใส่ข้อมูลตัวอย่าง (2 โครงการ, 7 ยูนิต, ลูกค้า/เอเจนซี่/การจอง อย่างละ 1)
+cp .env.example .env   # DATABASE_URL ชี้ localhost อยู่แล้ว ใส่ SESSION_SECRET (production บังคับ อย่างน้อย 16 ตัวอักษร)
+npm run db:migrate     # สร้างตารางจาก prisma/migrations
+npm run db:seed        # ผู้ใช้เริ่มต้น + ข้อมูลตัวอย่าง (2 โครงการ, 7 ยูนิต, ลูกค้า/เอเจนซี่/การจอง อย่างละ 1)
 npm run dev            # เปิด http://localhost:3000
 ```
+
+## Deploy บน Google Cloud
+
+โปรเจค `ctn-booking` ใช้ Cloud Run + Cloud SQL (PostgreSQL) + Cloud Build ตั้งค่าครั้งแรกด้วยคำสั่งเดียว:
+
+```bash
+gcloud auth login && gcloud config set project ctn-booking
+./deploy/setup-gcp.sh
+```
+
+รายละเอียด, การตั้ง trigger deploy อัตโนมัติ, และการแก้ปัญหา อยู่ใน [docs/deploy-gcp.md](docs/deploy-gcp.md)
 
 ## คำสั่งอื่นๆ
 
@@ -74,15 +86,21 @@ npm run dev            # เปิด http://localhost:3000
 | `npm run build` / `npm start` | build และรันแบบ production |
 | `npm run lint` | ตรวจโค้ดด้วย ESLint |
 | `npm run typecheck` | ตรวจ TypeScript |
+| `npm run db:migrate` | apply migration ที่มีอยู่ (ใช้บน production ด้วย) |
+| `npm run db:migrate:dev -- --name xxx` | สร้าง migration ใหม่หลังแก้ schema |
 | `npm run db:studio` | เปิด Prisma Studio ดู/แก้ข้อมูล |
-| `npm run db:reset` | ล้างฐานข้อมูลแล้ว seed ใหม่ |
 
 ## โครงสร้างโปรเจค
 
 ```
 prisma/
-  schema.prisma        # โมเดล Project, Unit, Agency, Customer, Booking
-  seed.ts              # ข้อมูลตัวอย่าง
+  schema.prisma        # โมเดล Project, Unit, Agency, Customer, Booking, FollowUp, User
+  migrations/          # SQL migration (apply ด้วย prisma migrate deploy)
+  seed.mjs             # ผู้ใช้เริ่มต้น + ข้อมูลตัวอย่าง
+Dockerfile, docker/    # image สำหรับ Cloud Run (โหมด web / migrate / seed)
+cloudbuild.yaml        # pipeline: build → push → migrate → deploy
+deploy/setup-gcp.sh    # ตั้งค่า GCP ครั้งแรก
+docs/deploy-gcp.md     # คู่มือ deploy
 src/
   proxy.ts             # ตรวจ session cookie ก่อนเข้าทุกหน้า (ยกเว้น /login)
   app/                 # หน้าเว็บ (App Router)

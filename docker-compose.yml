@@ -1,0 +1,16 @@
+# PostgreSQL สำหรับพัฒนาบนเครื่อง: `docker compose up -d` แล้วใช้ DATABASE_URL ตาม .env.example
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: booking
+      POSTGRES_PASSWORD: booking
+      POSTGRES_DB: booking
+    ports:
+      - "5432:5432"
+    volumes:
+      - booking-pgdata:/var/lib/postgresql/data
+
+volumes:
+  booking-pgdata:

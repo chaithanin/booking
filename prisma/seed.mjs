@@ -1,17 +1,18 @@
+// ข้อมูลตัวอย่างและผู้ใช้เริ่มต้น — รันด้วย `npm run db:seed` (ใช้ได้ทั้งเครื่อง dev และ Cloud Run Job)
 import { PrismaClient } from "@prisma/client";
-import { randomBytes, scryptSync } from "crypto";
+import { randomBytes, scryptSync } from "node:crypto";
 
-function hashPassword(password: string): string {
+const prisma = new PrismaClient();
+
+function hashPassword(password) {
   const salt = randomBytes(16).toString("hex");
   return `${salt}:${scryptSync(password, salt, 64).toString("hex")}`;
 }
 
-const prisma = new PrismaClient();
-
 async function main() {
-  // ผู้ใช้เริ่มต้น (เปลี่ยนรหัสผ่านหลังล็อกอินครั้งแรก)
+  // ผู้ใช้เริ่มต้น (เปลี่ยนรหัสผ่านหลังล็อกอินครั้งแรก) — override ได้ด้วย SEED_ADMIN_PASSWORD
   const users = [
-    { username: "admin", name: "ผู้ดูแลระบบ", role: "ADMIN", password: "admin1234" },
+    { username: "admin", name: "ผู้ดูแลระบบ", role: "ADMIN", password: process.env.SEED_ADMIN_PASSWORD || "admin1234" },
     { username: "closer", name: "Manager A", role: "CLOSER", password: "closer1234" },
     { username: "sales", name: "Ploy", role: "SALES", password: "sales1234" },
   ];
@@ -21,6 +22,11 @@ async function main() {
       update: {},
       create: { username: u.username, name: u.name, role: u.role, passwordHash: hashPassword(u.password) },
     });
+  }
+
+  if (process.env.SEED_SAMPLE_DATA === "false") {
+    console.log("สร้าง/คงผู้ใช้เริ่มต้นแล้ว ข้ามข้อมูลตัวอย่าง (SEED_SAMPLE_DATA=false)");
+    return;
   }
 
   const existing = await prisma.project.count();

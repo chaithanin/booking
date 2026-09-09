@@ -1,0 +1,92 @@
+# Deploy บน Google Cloud (โปรเจค `ctn-booking`)
+
+สถาปัตยกรรมที่ใช้
+
+| ส่วน | บริการ GCP | หมายเหตุ |
+| --- | --- | --- |
+| เว็บแอป (Next.js) | **Cloud Run** service `booking` | ขยาย/ย่อ instance อัตโนมัติ, HTTPS ให้เอง, region `asia-southeast1` (สิงคโปร์) |
+| ฐานข้อมูล | **Cloud SQL for PostgreSQL 16** instance `booking-db` | เชื่อมผ่าน Cloud SQL connector (unix socket `/cloudsql/...`) ไม่เปิด public IP ให้แอป |
+| Migration / seed | **Cloud Run Jobs** `booking-migrate`, `booking-seed` | ใช้ image เดียวกับเว็บ รันคำสั่ง `prisma migrate deploy` / `node prisma/seed.mjs` |
+| Image | **Artifact Registry** repo `booking` | สร้างโดย Cloud Build |
+| ความลับ | **Secret Manager** `booking-database-url`, `booking-session-secret` | ฉีดเข้า Cloud Run เป็น env var |
+| CI/CD | **Cloud Build** (`cloudbuild.yaml`) | build → push → migrate → deploy |
+
+## ตั้งค่าครั้งแรก
+
+ต้องมี [gcloud CLI](https://cloud.google.com/sdk/docs/install) ที่ล็อกอินด้วยบัญชีที่เป็น Owner/Editor ของโปรเจค และเปิด billing แล้ว
+
+```bash
+gcloud auth login
+gcloud config set project ctn-booking
+
+./deploy/setup-gcp.sh
+```
+
+สคริปต์ทำทุกอย่างให้ (เปิด API, สร้าง Cloud SQL, secret, service account, jobs, build และ deploy ครั้งแรก, seed ผู้ใช้เริ่มต้น)
+ตอนจบจะพิมพ์ URL ของแอป ล็อกอินด้วย `admin / admin1234` แล้ว **เปลี่ยนรหัสผ่านทันที** ที่เมนู "บัญชีของฉัน"
+
+ถ้าไม่ต้องการข้อมูลตัวอย่าง (โครงการ/ยูนิตสมมติ) ให้ตั้ง env `SEED_SAMPLE_DATA=false` ที่ job `booking-seed` ก่อน execute:
+
+```bash
+gcloud run jobs update booking-seed --region=asia-southeast1 --update-env-vars=SEED_SAMPLE_DATA=false
+gcloud run jobs execute booking-seed --region=asia-southeast1 --wait
+```
+
+## Deploy ครั้งถัดไป
+
+**อัตโนมัติ (แนะนำ):** เชื่อม GitHub กับ Cloud Build แล้วสร้าง trigger ที่ branch `main`
+
+```bash
+# 1) เชื่อม repo ผ่านหน้าเว็บ (ทำครั้งเดียว):
+#    https://console.cloud.google.com/cloud-build/triggers/connect?project=ctn-booking
+# 2) สร้าง trigger
+gcloud builds triggers create github --name=booking-main --region=asia-southeast1 \
+  --repo-owner=chaithanin --repo-name=booking --branch-pattern='^main$' \
+  --build-config=cloudbuild.yaml
+```
+
+**ด้วยมือ:** จากโฟลเดอร์โปรเจค
+
+```bash
+gcloud builds submit --config=cloudbuild.yaml
+```
+
+ทุก build จะรัน `prisma migrate deploy` ก่อน deploy เสมอ ถ้า migration ล้มเหลว จะไม่ deploy เวอร์ชันใหม่
+
+## เปลี่ยน schema ฐานข้อมูล
+
+1. แก้ `prisma/schema.prisma`
+2. สร้างไฟล์ migration บนเครื่อง (ต้องมี PostgreSQL local เช่น `docker compose up -d`):
+   ```bash
+   npm run db:migrate:dev -- --name <ชื่อการเปลี่ยนแปลง>
+   ```
+3. commit โฟลเดอร์ `prisma/migrations/` แล้ว push — Cloud Build จะ apply ให้บน Cloud SQL
+
+## ดู log / แก้ปัญหา
+
+```bash
+gcloud run services logs read booking --region=asia-southeast1 --limit=100
+gcloud run jobs executions list --job=booking-migrate --region=asia-southeast1
+gcloud builds list --limit=5
+```
+
+- **แอปขึ้น error `SESSION_SECRET ต้องตั้งค่า`** → secret `booking-session-secret` ไม่ถูกผูกกับ service ตรวจด้วย `gcloud run services describe booking --region=asia-southeast1`
+- **เชื่อม DB ไม่ได้** → ตรวจว่า service/job มี `--set-cloudsql-instances=ctn-booking:asia-southeast1:booking-db` และ service account มี role `roles/cloudsql.client`
+- **ต้องการเข้า DB โดยตรง** → `gcloud sql connect booking-db --user=booking --database=booking` (ใช้รหัสผ่านจาก secret: `gcloud secrets versions access latest --secret=booking-database-url`)
+
+## ค่าใช้จ่ายโดยประมาณ
+
+- Cloud Run: จ่ายตามการใช้งาน (min-instances=0) ทีมเล็กแทบไม่มีค่าใช้จ่าย
+- Cloud SQL `db-f1-micro` + SSD 10GB: ประมาณ 10–15 USD/เดือน (เป็นส่วนที่คิดเงินตลอดเวลา)
+  ถ้าต้องการประหยัดช่วงทดสอบ หยุด instance ได้ด้วย `gcloud sql instances patch booking-db --activation-policy=NEVER`
+
+## รันบนเครื่อง (ยังคงใช้ได้)
+
+```bash
+docker compose up -d          # PostgreSQL 16 ที่ localhost:5432
+cp .env.example .env          # DATABASE_URL ชี้ไป localhost อยู่แล้ว ใส่ SESSION_SECRET
+npm install
+npm run db:migrate            # สร้างตาราง
+npm run db:seed               # ผู้ใช้เริ่มต้น + ข้อมูลตัวอย่าง
+npm run dev
+```

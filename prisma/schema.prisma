@@ -1,0 +1,94 @@
+// Prisma schema สำหรับระบบจองยูนิตขาย (Booking for Sale)
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+/// โครงการ (คอนโด / บ้าน)
+model Project {
+  id        String   @id @default(cuid())
+  name      String
+  location  String   // เช่น Centre, Pratumnak, Naklua, Sea-side
+  type      String   // HIGH_RISE | LOW_RISE | HOUSE
+  status    String   @default("SELLING") // SELLING | COMPLETED | SOLD_OUT
+  note      String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  units     Unit[]
+}
+
+/// ยูนิต / ห้อง ที่เปิดขาย
+model Unit {
+  id        String   @id @default(cuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  unitNo    String
+  floor     Int?
+  unitType  String   // STUDIO | ONE_BED | TWO_BED | THREE_BED | PENTHOUSE | HOUSE
+  sizeSqm   Float?
+  price     Int      // ราคาขาย (บาท)
+  view      String?
+  status    String   @default("AVAILABLE") // AVAILABLE | RESERVED | SOLD
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  bookings  Booking[]
+
+  @@unique([projectId, unitNo])
+  @@index([status])
+}
+
+/// เอเจนซี่ที่พาลูกค้ามา
+model Agency {
+  id        String    @id @default(cuid())
+  name      String
+  contact   String?
+  phone     String?
+  email     String?
+  isVip     Boolean   @default(false)
+  createdAt DateTime  @default(now())
+  bookings  Booking[]
+}
+
+/// ลูกค้า
+model Customer {
+  id             String    @id @default(cuid())
+  name           String
+  phone          String?
+  email          String?
+  nationality    String?
+  age            Int?
+  inThailand     Boolean   @default(true)
+  firstTimeBuyer Boolean   @default(true)
+  budget         Int?
+  note           String?
+  createdAt      DateTime  @default(now())
+  bookings       Booking[]
+}
+
+/// การจองยูนิต
+model Booking {
+  id           String    @id @default(cuid())
+  unitId       String
+  unit         Unit      @relation(fields: [unitId], references: [id])
+  customerId   String
+  customer     Customer  @relation(fields: [customerId], references: [id])
+  agencyId     String?
+  agency       Agency?   @relation(fields: [agencyId], references: [id])
+  bookingDate  DateTime  @default(now())
+  agreedPrice  Int       // ราคาที่ตกลง
+  deposit      Int       @default(0) // เงินจอง
+  status       String    @default("PENDING") // PENDING | CONFIRMED | COMPLETED | CANCELLED
+  salesRep     String?
+  closer       String?
+  note         String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([status])
+  @@index([unitId])
+}

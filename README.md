@@ -12,6 +12,8 @@
 - **ใบเสนอราคา** — สร้าง/พิมพ์ PDF, รายการใบเสนอราคา (เอเจนซี่เห็นเฉพาะของตนเอง), เอเจนซี่ส่งคำขอให้ Admin/Sales อนุมัติ + แจ้งเตือน LINE
 - **Manager view** — Executive Insights, กราฟสถานะ/ตึก, ส่งออก Excel, Matrix report PDF
 - **Room Management** (Menu → Room Management) — ตารางห้องทุกโครงการแบบแบ่งหน้า ค้นหา/กรอง/เรียงฝั่งเซิร์ฟเวอร์, คลิกแถวเพื่อแก้ไขใน side drawer (ข้อมูลทั่วไป / ราคา TC·TQ·FQ / โควตา / สถานะ / หมายเหตุ), แก้สถานะ·โควตา·ราคาแบบ inline, ประวัติการแก้ไขรายฟิลด์ (View History), กันแก้ทับกันด้วยเลข version, Export Excel/CSV, Template และ Import (อัปเดตเฉพาะคอลัมน์ที่มีในไฟล์)
+- **มือถือ/แท็บเล็ต** — เลย์เอาต์ responsive, ติดตั้งเป็นแอป (PWA: `manifest.webmanifest` + `sw.js` แคชไฟล์ build/รูปแผนผัง ไม่แคช `/api`), แถบแจ้งเมื่อออฟไลน์
+- **ภาษา** — สลับ EN / ไทย ได้จากเมนู (จำค่าในเบราว์เซอร์) คำแปลอยู่ใน `src/i18n.tsx`
 - **ผู้ใช้และสิทธิ์** — User Management, สิทธิ์รายผู้ใช้ (โครงการ/ตึก/ฟังก์ชัน รวม `room.view / room.edit / room.price_edit / room.status_edit / room.delete`), สิทธิ์เอเจนซี่รายโครงการ, Agency Partner Portal
 - **คิวหน้าจอ TV** — Queue Manager / Queue Display (พร้อมเสียงเรียกคิว)
 - **Map Editor** — ปรับพิกัดจุดห้องบนแผนผัง
@@ -109,6 +111,7 @@ legacy-nextjs/               # แอปเวอร์ชันแรก (Next.
 | Method | Path | สิทธิ์ | ใช้ทำอะไร |
 | --- | --- | --- | --- |
 | POST | `/api/auth/login` | – | ล็อกอิน รับ JWT |
+| POST | `/api/auth/change-password` | login | เปลี่ยนรหัสผ่านตัวเอง (ยืนยันรหัสเดิม, ใหม่ ≥ 8 ตัวอักษร) — เมนู → Change Password |
 | GET | `/api/rooms` | – | ห้องทั้งหมด (รูปแบบเดียวกับ Sheet เดิม) |
 | POST | `/api/rooms/update` | login | เปลี่ยนสถานะ/ข้อมูลจอง (ล็อก + โควตา) |
 | GET | `/api/rooms/logs` | login | ประวัติการเปลี่ยนสถานะ |

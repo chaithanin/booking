@@ -6,6 +6,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { OtherProjectEditModal } from './OtherProjectEditModal';
 import { apiFetch } from '../lib/apiClient';
 import { getMarinaRoomTypeImage } from '../marina';
+import { useT } from '../i18n';
 import { QuotationModal } from './QuotationModal';
 
 interface RoomDetailsModalProps {
@@ -334,6 +335,7 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
   buildingMap = {},
   isOtherProject = false
 }) => {
+  const { t } = useT();
   const [customerName, setCustomerName] = React.useState('');
   const [customerMobile, setCustomerMobile] = React.useState('');
   const [quota, setQuota] = React.useState<'TC' | 'FQ' | 'TQ' | ''>('');
@@ -469,7 +471,7 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
                <div className="bg-slate-900 border border-white/10 shadow-[0_30px_70px_-15px_rgba(0,0,0,0.4)] pointer-events-auto ring-1 ring-white/10 rounded-[2.5rem] px-7 py-6">
                   <div className="flex items-center gap-3 mb-2">
                      <div className={cn("w-2.5 h-2.5 rounded-full shadow-[0_0_12px_rgba(0,0,0,0.5)]", getStatusColor(room.Status, room))} />
-                     <div className="text-[11px] font-black text-slate-400 uppercase tracking-[0.4em]">Unit Number</div>
+                     <div className="text-[11px] font-black text-slate-400 uppercase tracking-[0.4em]">{t('Unit Number')}</div>
                   </div>
                   <div className="text-3xl font-black text-white tracking-tighter mb-1.5 leading-none">
                      <span className="font-bold text-[#c9a84c]">{room.Room || '-'}</span>
@@ -531,7 +533,7 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
              
              <div className="absolute bottom-4 left-1/2 -translate-x-1/2 opacity-0 group-hover:opacity-100 transition-opacity bg-black/60 backdrop-blur-md px-3 py-1.5 rounded-full flex items-center gap-2 pointer-events-none">
                 <Eye size={12} className="text-white" />
-                <span className="text-[10px] font-black text-white uppercase tracking-widest">Click to expand</span>
+                <span className="text-[10px] font-black text-white uppercase tracking-widest">{t('Click to expand')}</span>
              </div>
 
              {/* Target Point Dot removed */}
@@ -559,7 +561,7 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
                 room.Status === 'Pending' ? "text-amber-600 bg-amber-50 border-amber-100" :
                 room.Status === 'Booked' ? "text-rose-600 bg-rose-50 border-rose-100" : "text-amber-600 bg-amber-50 border-amber-100"
               )}>
-                {room.Status}
+                {t(room.Status)}
               </span>
               {isLoggedIn && (
                 <button 
@@ -593,11 +595,11 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
 
                 return (
                   <div className="grid grid-cols-3 gap-2 mb-4">
-                    <DetailBox label="Type" value={formatRoomType(room.Type)} />
-                    <DetailBox label="Size" value={`${room.Size} SQ.M`} />
-                    <DetailBox label="View" value={room.View} />
+                    <DetailBox label={t('Type')} value={formatRoomType(room.Type)} />
+                    <DetailBox label={t('Size')} value={`${room.Size} SQ.M`} />
+                    <DetailBox label={t('View')} value={room.View} />
                     <div className="col-span-3 bg-slate-50 rounded-lg p-2.5 border border-slate-200">
-                      <span className="block text-[9px] text-slate-400 font-black uppercase tracking-widest mb-1.5">Price & Quota</span>
+                      <span className="block text-[9px] text-slate-400 font-black uppercase tracking-widest mb-1.5">{t('Price & Quota')}</span>
                       <div className="flex justify-between items-center text-xs font-bold w-full">
                          {isLoveitProject ? (
                            [
@@ -652,9 +654,9 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
 
               return (
                 <div className="grid grid-cols-2 gap-2 mb-4">
-                  <DetailBox label="Type" value={formatRoomType(room.Type)} />
-                  <DetailBox label="Size" value={`${room.Size} SQ.M`} />
-                  <DetailBox label="View" value={room.View} />
+                  <DetailBox label={t('Type')} value={formatRoomType(room.Type)} />
+                  <DetailBox label={t('Size')} value={`${room.Size} SQ.M`} />
+                  <DetailBox label={t('View')} value={room.View} />
                   <DetailBox 
                     label={room.Quota ? `Price ${room.Quota}` : "Price"} 
                     value={formatDisplayPrice(getRoomPrice(room))} 
@@ -722,13 +724,13 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
             <div className="mb-4">
                <div className="bg-[#c9a84c]/10 border border-[#c9a84c]/30 rounded-xl p-3 flex items-center justify-between">
                   <div>
-                    <span className="block text-[8px] font-black uppercase text-[#c9a84c] tracking-widest leading-none mb-1">Booking Fee</span>
+                    <span className="block text-[8px] font-black uppercase text-[#c9a84c] tracking-widest leading-none mb-1">{t('Booking Fee')}</span>
                     <span className="text-xl font-black text-slate-900 tracking-tighter">
                       {formatCurrency(getBookingFee(room))}
                     </span>
                   </div>
                   <div className="text-right">
-                    <span className="block text-[8px] font-black uppercase text-slate-400 tracking-widest leading-none mb-1">Quota Fee Info</span>
+                    <span className="block text-[8px] font-black uppercase text-slate-400 tracking-widest leading-none mb-1">{t('Quota Fee Info')}</span>
                     <span className="text-[10px] font-bold text-slate-600">
                       100,000
                     </span>
@@ -764,7 +766,7 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
                     onClick={onClose}
                     className="w-full py-2.5 bg-slate-100 text-slate-700 rounded-lg font-display font-bold text-xs hover:bg-slate-200 transition-colors"
                   >
-                    Close Preview
+                    {t('Close Preview')}
                   </button>
                 </div>
               ) : (
@@ -772,7 +774,7 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
                   <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-4">
                     <div className="flex justify-between items-start">
                       <div>
-                        <p className="text-[10px] text-slate-400 font-black uppercase tracking-widest mb-1.5">{isLobby ? 'Room Type' : 'Booking Status'}</p>
+                        <p className="text-[10px] text-slate-400 font-black uppercase tracking-widest mb-1.5">{isLobby ? t('Room Type') : t('Booking Status')}</p>
                         <div className="flex items-center gap-2">
                           <span className={cn(
                             "px-2.5 py-1 rounded-md text-[10px] font-black uppercase tracking-wider",
@@ -795,11 +797,11 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
                     {!isLobby && (
                       <div className="grid grid-cols-2 gap-4 pt-2 border-t border-slate-200">
                         <div>
-                          <p className="text-[10px] text-slate-400 font-black uppercase tracking-widest mb-1.5">Customer Name</p>
+                          <p className="text-[10px] text-slate-400 font-black uppercase tracking-widest mb-1.5">{t('Customer Name')}</p>
                           <p className="text-sm font-bold text-slate-900">{room.Customer || 'System Reserved'}</p>
                         </div>
                         <div>
-                          <p className="text-[10px] text-slate-400 font-black uppercase tracking-widest mb-1.5">Mobile Number</p>
+                          <p className="text-[10px] text-slate-400 font-black uppercase tracking-widest mb-1.5">{t('Mobile Number')}</p>
                           <p className="text-sm font-bold text-slate-900">{room.Mobile || 'Contact Unavailable'}</p>
                         </div>
                       </div>
@@ -829,7 +831,7 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
                       onClick={onClose}
                       className="w-full py-3 bg-slate-100 text-slate-900 rounded-lg font-display font-bold text-sm hover:bg-slate-200 transition-colors"
                     >
-                      Close
+                      {t('Close')}
                     </button>
                   </div>
                   {isAdmin && (

@@ -828,6 +828,36 @@ export const OTHER_PROJECT_TABS: OtherProjectTabConfig[] = [
   { label: "Tropicana", name: "CITY GARDEN TROPICANA", img: "/Tropicana.svg", slot: "end" },
 ];
 
+/** โครงการ Marina: แถบซ้ายแสดงเป็นช่วงชั้น 1-10, 11-20, ... แทนรายชื่อโครงการ */
+export const MARINA_PROJECT_NAME = "MARINA GOLDEN BAY VICTORIA";
+export const MARINA_FLOOR_RANGES: { label: string; from: number; to: number }[] = [
+  { label: "1-10", from: 1, to: 10 },
+  { label: "11-20", from: 11, to: 20 },
+  { label: "21-30", from: 21, to: 30 },
+  { label: "31-40", from: 31, to: 40 },
+  { label: "41-50", from: 41, to: 50 },
+];
+
+/** เลขชั้นของห้อง (จากคอลัมน์ Floor ถ้าไม่มีให้ถอดจากเลขห้อง เช่น MGB1205 → 12) */
+export const getRoomFloorNumber = (r: any): number | null => {
+  const f = parseInt(String(r?.Floor ?? "").replace(/[^0-9]/g, ""), 10);
+  if (!isNaN(f)) return f;
+  const digits = String(r?.Room ?? "").replace(/[^0-9]/g, "");
+  if (digits.length >= 3) {
+    const n = parseInt(digits.slice(0, -2), 10);
+    return isNaN(n) ? null : n;
+  }
+  return null;
+};
+
+export const isInFloorRange = (r: any, rangeLabel: string): boolean => {
+  if (!rangeLabel || rangeLabel === "ALL") return true;
+  const range = MARINA_FLOOR_RANGES.find((x) => x.label === rangeLabel);
+  if (!range) return true;
+  const n = getRoomFloorNumber(r);
+  return n !== null && n >= range.from && n <= range.to;
+};
+
 const OtherProjectTab: React.FC<{ proj: OtherProjectTabConfig; active: boolean; onSelect: () => void }> = ({ proj, active, onSelect }) => (
   <div
     className="flex flex-col items-center justify-center shrink-0 group cursor-pointer"
@@ -909,6 +939,8 @@ export default function App() {
   const [activeProject, setActiveProject] = useState<string>('ALL');
   const [selectedBuilding, setSelectedBuilding] = useState("A");
   const [selectedFloor, setSelectedFloor] = useState("1");
+  /** ช่วงชั้นที่เลือกเมื่ออยู่ในแท็บ Marina ("ALL" หรือ "1-10", "11-20", ...) */
+  const [selectedFloorRange, setSelectedFloorRange] = useState("ALL");
   const [selectedRooms, setSelectedRooms] = useState<Room[]>([]);
   const [bookingStep, setBookingStep] = useState<
     "selecting" | "summary" | "payment" | "success"
@@ -958,6 +990,10 @@ export default function App() {
       return stored ? JSON.parse(stored) : null;
     } catch(e) { return null; }
   });
+
+  useEffect(() => {
+    setSelectedFloorRange("ALL");
+  }, [activeProject, selectedFloor]);
 
   React.useEffect(() => {
     if (saleUser) localStorage.setItem("current_sale_user", JSON.stringify(saleUser));
@@ -1314,6 +1350,9 @@ export default function App() {
              const b = String(r.Building || "").toUpperCase().trim();
              return (p || b) === selectedFloor; // selectedFloor is already uppercase from the dynamicFloors tabs
           });
+          if (selectedFloor === MARINA_PROJECT_NAME && selectedFloorRange !== "ALL") {
+            result = result.filter((r) => isInFloorRange(r, selectedFloorRange));
+          }
         } else {
           result = result.filter((r) => {
             const rf = String(r.Floor || "")
@@ -1389,24 +1428,11 @@ export default function App() {
     }
 
     return result;
-  }, [visibleRooms, activeProject, selectedBuilding, selectedFloor, filterType, filterQuota, filterStatus, filterPriceRange, globalSearchTerm]);
+  }, [visibleRooms, activeProject, selectedBuilding, selectedFloor, selectedFloorRange, filterType, filterQuota, filterStatus, filterPriceRange, globalSearchTerm]);
 
   const stats = useMemo(() => {
-    // Filter rooms to include all condo units (non-LUMINA) for quota calculations
-    const condoRooms = visibleRooms.filter((r) => {
-      const b = String(r.Building || "")
-        .toUpperCase()
-        .trim();
-      
-      const isLoveit =
-        ["A", "B", "C", "D"].includes(b) ||
-        b.startsWith("BUILDING A") ||
-        b.startsWith("BUILDING B") ||
-        b.startsWith("BUILDING C") ||
-        b.startsWith("BUILDING D");
-
-      return isLoveit;
-    });
+    // โควตา TC+TQ / FQ คำนวณจากห้องของโครงการ LOVEIT เท่านั้น
+    const condoRooms = visibleRooms.filter((r) => getProjectType(r) === "loveit");
 
     return condoRooms.reduce(
       (acc, room) => {
@@ -1454,15 +1480,7 @@ export default function App() {
 
   const selectedFQArea = useMemo(() => {
     return selectedRooms.reduce((acc, room) => {
-      const b = String(room.Building || "").toUpperCase().trim();
-      const isLoveit =
-        ["A", "B", "C", "D"].includes(b) ||
-        b.startsWith("BUILDING A") ||
-        b.startsWith("BUILDING B") ||
-        b.startsWith("BUILDING C") ||
-        b.startsWith("BUILDING D");
-      
-      if (!isLoveit) return acc;
+      if (getProjectType(room) !== "loveit") return acc;
 
       const q = String(room.Quota || "")
         .toUpperCase()
@@ -1487,15 +1505,7 @@ export default function App() {
 
   const selectedTcTqArea = useMemo(() => {
     return selectedRooms.reduce((acc, room) => {
-      const b = String(room.Building || "").toUpperCase().trim();
-      const isLoveit =
-        ["A", "B", "C", "D"].includes(b) ||
-        b.startsWith("BUILDING A") ||
-        b.startsWith("BUILDING B") ||
-        b.startsWith("BUILDING C") ||
-        b.startsWith("BUILDING D");
-      
-      if (!isLoveit) return acc;
+      if (getProjectType(room) !== "loveit") return acc;
 
       const q = String(room.Quota || "")
         .toUpperCase()
@@ -2244,7 +2254,9 @@ export default function App() {
                   <span className="text-[7px] font-black uppercase tracking-[0.2em] text-[#c9a84c]">
                     {activeProject === "lumina"
                       ? "LUMINA PROJECT"
-                      : `BUILDING ${selectedBuilding} • ${selectedFloor === "ALL" ? "ALL FLOORS" : `FLOOR ${selectedFloor}`}`}
+                      : activeProject === "other" && selectedFloor === MARINA_PROJECT_NAME
+                        ? `${MARINA_PROJECT_NAME} • ${selectedFloorRange === "ALL" ? "ALL FLOORS" : `FLOOR ${selectedFloorRange}`}`
+                        : `BUILDING ${selectedBuilding} • ${selectedFloor === "ALL" ? "ALL FLOORS" : `FLOOR ${selectedFloor}`}`}
                   </span>
                   <div className="h-px w-full bg-slate-100" />
                 </div>
@@ -2423,7 +2435,49 @@ export default function App() {
                 transition={{ duration: 0.3, ease: "easeInOut" }}
                 className="flex h-full w-full"
               >
-                {activeProject !== "lumina" && activeProject !== "olympus" && activeProject !== "harmonia" && activeProject !== "cgt" && (
+                {/* Marina: แถบซ้ายแสดงห้องตามช่วงชั้น 1-10, 11-20, ... */}
+                {activeProject === "other" && selectedFloor === MARINA_PROJECT_NAME && (
+                  <div className="w-[76px] border-r flex flex-col items-center py-2 gap-1 overflow-y-auto shrink-0 transition-colors duration-500 bg-white border-slate-200">
+                    <button
+                      onClick={() => setSelectedFloorRange("ALL")}
+                      className={cn(
+                        "w-[62px] py-1.5 rounded-lg border font-display font-bold text-[10px] transition-all mb-1 shrink-0",
+                        selectedFloorRange === "ALL"
+                          ? "bg-[#c9a84c]/15 border-[#c9a84c] text-[#c9a84c]"
+                          : "bg-slate-50 border-slate-200 text-slate-400 hover:text-slate-900",
+                      )}
+                    >
+                      ALL
+                    </button>
+                    <div className="w-8 border-t border-slate-200 my-1 shrink-0" />
+                    {MARINA_FLOOR_RANGES.map((range) => {
+                      const count = visibleRooms.filter((r) => {
+                        if (getProjectType(r) !== "other") return false;
+                        const p = String((r as any).Project || "").toUpperCase().trim();
+                        const b = String(r.Building || "").toUpperCase().trim();
+                        return (p || b) === MARINA_PROJECT_NAME && isInFloorRange(r, range.label);
+                      }).length;
+                      return (
+                        <button
+                          key={`floor-range-${range.label}`}
+                          onClick={() => setSelectedFloorRange(range.label)}
+                          className={cn(
+                            "w-[62px] h-11 rounded-lg border font-display transition-all flex flex-col items-center justify-center shrink-0",
+                            selectedFloorRange === range.label
+                              ? "bg-[#c9a84c]/15 border-[#c9a84c] text-[#c9a84c]"
+                              : "bg-slate-50 border-slate-200 text-slate-400 hover:text-slate-900",
+                          )}
+                          title={`Floor ${range.label}`}
+                        >
+                          <span className="font-bold leading-none text-center text-xs">{range.label}</span>
+                          <span className="text-[9px] font-medium opacity-60 mt-0.5">{count}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {activeProject !== "lumina" && activeProject !== "olympus" && activeProject !== "harmonia" && activeProject !== "cgt" && !(activeProject === "other" && selectedFloor === MARINA_PROJECT_NAME) && (
                   <div
                     className={cn(
                       activeProject === "other" ? "w-[124px]" : "w-[62px]",

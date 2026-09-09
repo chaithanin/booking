@@ -211,6 +211,52 @@ export function normalizeImportRow(item: Record<string, unknown>) {
   };
 }
 
+
+/** คอลัมน์ในไฟล์/ฟอร์ม → ฟิลด์ในฐานข้อมูล (ใช้ตัดสินว่าแถวนั้น "ระบุ" ฟิลด์ไหนมาบ้าง) */
+const FIELD_ALIASES: Record<string, string[]> = {
+  building: ["building"],
+  floor: ["floor"],
+  status: ["status"],
+  size: ["size", "sizevalue", "size_value"],
+  view: ["view"],
+  price: ["price"],
+  priceTC: ["pricetc", "price tc", "price_tc", "tc"],
+  priceFQ: ["pricefq", "price fq", "price_fq", "fq"],
+  priceTQ: ["pricetq", "price tq", "price_tq", "tq"],
+  type: ["type"],
+  quota: ["quota"],
+  payment: ["payment"],
+  customer: ["customer", "customer name"],
+  mobile: ["mobile"],
+  sale: ["sale", "sale name"],
+  agency: ["agency", "agency name"],
+  note: ["note"],
+  bookingId: ["bookingid", "booking id", "booking_id"],
+  bookingTime: ["bookingtime", "booking time", "booking_time"],
+};
+
+/** ฟิลด์ที่แถวดิบระบุมา (มีคอลัมน์นั้นอยู่ แม้ค่าจะว่าง) — ใช้ทำ partial update ตอน import/แก้ไข */
+export function providedFields(item: Record<string, unknown>): Set<string> {
+  const keys = new Set(Object.keys(item).map((k) => k.trim().toLowerCase()));
+  const out = new Set<string>();
+  for (const [field, aliases] of Object.entries(FIELD_ALIASES)) {
+    if (aliases.some((a) => keys.has(a))) out.add(field);
+  }
+  if (out.has("size")) out.add("sizeValue");
+  // ราคาหลักคำนวณจากราคาโควตา ถ้ามีราคาโควตาให้ปรับ price ด้วย
+  if (out.has("priceTC") || out.has("priceFQ") || out.has("priceTQ")) out.add("price");
+  return out;
+}
+
+/** เลือกเฉพาะฟิลด์ที่ระบุมา (บวกฟิลด์ระบุตัวตนของห้องที่ต้องอัปเดตเสมอ) */
+export function pickProvided<T extends Record<string, unknown>>(data: T, provided: Set<string>, always: string[] = []): Partial<T> {
+  const out: Partial<T> = {};
+  for (const k of Object.keys(data)) {
+    if (provided.has(k) || always.includes(k)) (out as Record<string, unknown>)[k] = data[k];
+  }
+  return out;
+}
+
 /** โครงการ LOVEIT (ตึก A–D) ที่ต้องคุมโควตาต่างชาติ 49% ตามพื้นที่ */
 export function isQuotaControlled(project: string, building: string): boolean {
   const p = project.toUpperCase();

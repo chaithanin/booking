@@ -98,6 +98,12 @@ export const ALL_FUNCTIONS = [
   { id: 'report.export_excel', label: 'Export Excel', group: 'Reports' },
   { id: 'report.export_pdf', label: 'Export PDF', group: 'Reports' },
   // Administration
+  { id: 'room.view', label: 'Room Management — View', group: 'Room Management' },
+  { id: 'room.edit', label: 'Room Management — Edit Room Info', group: 'Room Management' },
+  { id: 'room.price_edit', label: 'Room Management — Edit Price', group: 'Room Management' },
+  { id: 'room.status_edit', label: 'Room Management — Edit Status', group: 'Room Management' },
+  { id: 'room.delete', label: 'Room Management — Delete Room', group: 'Room Management' },
+
   { id: 'admin.users', label: 'Manage Users', group: 'Administration' },
   { id: 'admin.permissions', label: 'Permission Settings', group: 'Administration' },
   { id: 'admin.project', label: 'Project Settings', group: 'Administration' },
@@ -123,6 +129,7 @@ export const PERMISSION_TEMPLATES: Record<string, Partial<UserPermissionConfig>>
       'price.view': true, 'promotion.view': true,
       'customer.view': true, 'customer.edit': true, 'customer.export': true,
       'report.view': true,
+      'room.view': true, 'room.status_edit': true,
     }
   },
   'Manager': {

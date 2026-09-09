@@ -5,6 +5,7 @@ import { prisma } from "./db";
 import { jwtSecret } from "./auth";
 import { authRouter } from "./routes/auth";
 import { roomsRouter } from "./routes/rooms";
+import { roomAdminRouter } from "./routes/roomAdmin";
 import { usersRouter } from "./routes/users";
 import { agencyRouter } from "./routes/agency";
 import { quotationsRouter } from "./routes/quotations";
@@ -21,6 +22,7 @@ async function startServer() {
   const isProduction = process.env.NODE_ENV === "production";
 
   app.disable("x-powered-by");
+  app.set("trust proxy", true); // Cloud Run อยู่หลัง load balancer — ให้ req.ip เป็น IP ผู้ใช้จริง (ใช้ใน audit log)
   app.use(express.json({ limit: "25mb" }));
 
   app.get("/api/health", async (_req, res) => {
@@ -33,6 +35,7 @@ async function startServer() {
   });
 
   app.use(authRouter);
+  app.use(roomAdminRouter);
   app.use(roomsRouter);
   app.use(usersRouter);
   app.use(agencyRouter);

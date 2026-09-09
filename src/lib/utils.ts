@@ -130,6 +130,8 @@ export function getStatusColor(status: string, room?: any) {
   switch (status) {
     case 'Available':
       return 'bg-emerald-500';
+    case 'Reserved':
+      return 'bg-orange-500';
     case 'Pending':
       return 'bg-amber-500';
     case 'Waiting Payment':

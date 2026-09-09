@@ -194,7 +194,7 @@ roomsRouter.post("/api/rooms/update", requireAuth, async (req: AuthedRequest, re
 
 // ---------- Admin: inventory management ----------
 
-const ACTIVE_ORDER: Record<string, number> = { Booked: 3, "Waiting Payment": 2, Pending: 1, Available: 0 };
+const ACTIVE_ORDER: Record<string, number> = { Booked: 4, "Waiting Payment": 3, Pending: 2, Reserved: 1, Available: 0 };
 
 /**
  * รวมชื่อโครงการที่สะกดต่างกันในฐานข้อมูลให้เป็นชื่อเดียว (เช่น "... NO ACTIVE" → ชื่อหลัก)
@@ -257,18 +257,29 @@ roomsRouter.post("/api/admin/rooms/normalize-projects", requireAdmin, async (_re
 
 /**
  * POST /api/admin/rooms/import
- * body: { rooms: [...raw rows (Google Sheet / CSV columns)], mode: "upsert" | "replace" }
- * replace = ลบห้องที่ไม่อยู่ในไฟล์ออก (เฉพาะโครงการที่ปรากฏในไฟล์)
+ * body: { rooms: [...raw rows (Google Sheet / CSV columns)], mode: "upsert" | "update" | "replace" }
+ * upsert = เพิ่ม/อัปเดต, update = อัปเดตเฉพาะห้องที่มีอยู่ (ข้ามห้องที่ไม่พบ), replace = ลบห้องที่ไม่อยู่ในไฟล์ออก (เฉพาะโครงการที่ปรากฏในไฟล์)
  */
-roomsRouter.post("/api/admin/rooms/import", requireAdmin, async (req, res) => {
+roomsRouter.post("/api/admin/rooms/import", requireAdmin, async (req: AuthedRequest, res) => {
+  const importer = req.user ? req.user.name || req.user.uid : "import";
   const rows = Array.isArray(req.body?.rooms) ? (req.body.rooms as Record<string, unknown>[]) : null;
-  const mode = req.body?.mode === "replace" ? "replace" : "upsert";
+  const mode = req.body?.mode === "replace" ? "replace" : req.body?.mode === "update" ? "update" : "upsert";
   if (!rows) return res.status(400).json({ error: "rooms must be an array" });
 
-  const normalized = rows.map((row) => ({ ...normalizeImportRow(row), provided: providedFields(row) })).filter((r) => r.room);
+  // ชื่อโครงการในไฟล์อาจสะกดต่างจากฐานข้อมูล (ตัวพิมพ์ใหญ่/เล็ก) → ใช้การสะกดที่มีอยู่แล้ว ไม่สร้างโครงการซ้ำ
+  const existingProjects = await prisma.room.groupBy({ by: ["project"] });
+  const projectSpelling = new Map(existingProjects.map((p) => [p.project.trim().toLowerCase(), p.project]));
+  const normalized = rows
+    .map((row) => {
+      const n = normalizeImportRow(row);
+      const spelled = projectSpelling.get(n.project.trim().toLowerCase());
+      return { ...n, project: spelled ?? n.project, provided: providedFields(row) };
+    })
+    .filter((r) => r.room);
   let created = 0;
   let updated = 0;
   let deleted = 0;
+  let skipped = 0;
 
   await prisma.$transaction(
     async (tx) => {
@@ -287,11 +298,13 @@ roomsRouter.post("/api/admin/rooms/import", requireAdmin, async (req, res) => {
           const always = ["project", "room", "sortOrder", "lastUpdate"];
           if (base.building) always.push("building");
           if (base.floor) always.push("floor");
-          const data = pickProvided(base, provided, always);
+          const data = { ...pickProvided(base, provided, always), updatedBy: importer, version: { increment: 1 } };
           await tx.room.update({ where: { id: existing.id }, data });
           updated++;
+        } else if (mode === "update") {
+          skipped++; // update-only: ไม่สร้างห้องใหม่จากไฟล์
         } else {
-          await tx.room.create({ data: base });
+          await tx.room.create({ data: { ...base, updatedBy: importer } });
           created++;
         }
       }
@@ -306,7 +319,7 @@ roomsRouter.post("/api/admin/rooms/import", requireAdmin, async (req, res) => {
   );
 
   const normalizedNames = await normalizeProjectNames();
-  res.json({ status: "success", created, updated, deleted, total: normalized.length, ...normalizedNames });
+  res.json({ status: "success", created, updated, deleted, skipped, total: normalized.length, ...normalizedNames });
 });
 
 roomsRouter.put("/api/admin/rooms/:id", requireAdmin, async (req, res) => {

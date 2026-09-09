@@ -20,7 +20,7 @@ export const ManagerView: React.FC<ManagerViewProps> = ({ rooms, onBack, onRoomC
       
       const buildingKey = room.Building || 'Unknown';
       if (!acc.byBuilding[buildingKey]) {
-        acc.byBuilding[buildingKey] = { name: buildingKey, Available: 0, Pending: 0, 'Waiting Payment': 0, Booked: 0 };
+        acc.byBuilding[buildingKey] = { name: buildingKey, Available: 0, Reserved: 0, Pending: 0, 'Waiting Payment': 0, Booked: 0 };
       }
       acc.byBuilding[buildingKey][room.Status] += 1;
 
@@ -36,7 +36,7 @@ export const ManagerView: React.FC<ManagerViewProps> = ({ rooms, onBack, onRoomC
       acc.totalPotentialRevenue += getRoomPrice(room);
       return acc;
     }, { 
-      Available: 0, Pending: 0, 'Waiting Payment': 0, Booked: 0, total: 0, 
+      Available: 0, Reserved: 0, Pending: 0, 'Waiting Payment': 0, Booked: 0, total: 0, 
       bookedRevenue: 0, totalPotentialRevenue: 0, fqArea: 0, tcTqArea: 0, totalArea: 0,
       byBuilding: {} as Record<string, any>
     } as any);

@@ -1,5 +1,5 @@
 
-export type RoomStatus = 'Available' | 'Pending' | 'Waiting Payment' | 'Booked';
+export type RoomStatus = 'Available' | 'Reserved' | 'Pending' | 'Waiting Payment' | 'Booked';
 
 export enum OperationType {
   CREATE = 'create',

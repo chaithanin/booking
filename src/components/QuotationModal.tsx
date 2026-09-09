@@ -3,7 +3,7 @@ import { Room, SaleUser } from '../types';
 import { X, Printer, Save, Send, Share2, Copy, Check, Download, Mail, MessageCircle, FileText, Globe } from 'lucide-react';
 import { formatCurrency, formatDisplayPrice, getRoomPrice } from '../lib/utils';
 import { getFloorPlanUrl } from '../lib/utils';
-import { getRoomPreview, getHardcodedImages } from './RoomDetailsModal';
+import { getRoomPreview } from './RoomDetailsModal';
 import { saveQuotation, checkQuotationExists, QuotationData } from '../services/api';
 import { submitQuotationApproval } from '../services/quotationApproval';
 import { toCanvas } from 'html-to-image';
@@ -37,8 +37,6 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
   // Template Customization Options
   const [templateLang, setTemplateLang] = useState<'TH' | 'EN'>('TH');
   const [includeFloorPlan, setIncludeFloorPlan] = useState(true);
-  const [includeMasterPlan, setIncludeMasterPlan] = useState(true);
-  const [includePhotos, setIncludePhotos] = useState(true);
   const [includePromotions, setIncludePromotions] = useState(true);
   const [promoDetails, setPromoDetails] = useState('แถมฟรี เฟอร์นิเจอร์ตกแต่งครบชุด + เครื่องปรับอากาศ + ฟรีค่าใช้จ่ายวันโอน');
   const [copiedLink, setCopiedLink] = useState(false);
@@ -290,34 +288,6 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
   const floorPlanImage = activeRoom ? getFloorPlanUrl(activeRoom) : undefined;
   const roomPlanImage = activeRoom ? (roomPlanSrc || getRoomPreview(activeRoom)) : undefined;
 
-  const getMasterPlanUrl = (projectName?: string) => {
-    const p = String(projectName || '').toUpperCase().trim();
-    if (p.includes('HARMONIA')) return '/HamoMain.jpg';
-    if (p.includes('LOVEIT') || p.includes('LOVE IT') || !p) return '/loveall.jpg';
-    if (p.includes('OLYMPUS') || p.includes('OPL')) return '/OPL.jpg';
-    if (p.includes('TOWER') || p.includes('CGT')) return '/CGT.jpg';
-    if (p.includes('PATTAYA') || p.includes('CGP')) return '/CGP.jpg';
-    if (p.includes('CLOUD') || p.includes('TROPICANA') || p.includes('TC')) return '/TC.jpg';
-    if (p.includes('LUMINA')) return '/LUMI.png';
-    return '/loveall.jpg';
-  };
-
-  const getAmenityPhotoUrl = (projectName?: string, r?: Room | null) => {
-    if (r) {
-      const hardcoded = getHardcodedImages(r);
-      if (hardcoded && hardcoded.length > 0) return hardcoded[0];
-    }
-    const p = String(projectName || r?.Project || '').toUpperCase().trim();
-    if (p.includes('LOVEIT') || p.includes('LOVE IT') || !p) return '/Love it building.png';
-    if (p.includes('HARMONIA')) return '/HAR.jpg';
-    if (p.includes('OLYMPUS') || p.includes('OPL')) return '/OPL.jpg';
-    if (p.includes('TOWER') || p.includes('CGT')) return '/CGT.jpg';
-    if (p.includes('PATTAYA') || p.includes('CGP')) return '/CGP.jpg';
-    if (p.includes('CLOUD') || p.includes('TROPICANA') || p.includes('TC')) return '/TC.jpg';
-    if (p.includes('LUMINA')) return '/LUMI.png';
-    return '/Love it building.png';
-  };
-
   const displayImages: { title: string; src: string }[] = [];
   const activeProjStr = String(manualProject || activeRoom?.Project || '').toUpperCase().trim();
 
@@ -344,26 +314,6 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
           src: roomPlanImage
         });
       }
-    }
-  }
-
-  if (includeMasterPlan) {
-    const masterSrc = getMasterPlanUrl(activeProjStr);
-    if (masterSrc) {
-      displayImages.push({
-        title: templateLang === 'TH' ? 'แปลนโครงการ (Master Plan)' : 'Master Plan',
-        src: masterSrc
-      });
-    }
-  }
-
-  if (includePhotos) {
-    const photoSrc = getAmenityPhotoUrl(activeProjStr, activeRoom);
-    if (photoSrc) {
-      displayImages.push({
-        title: templateLang === 'TH' ? 'รูปสิ่งอำนวยความสะดวก (Facility)' : 'Facility & Amenity',
-        src: photoSrc
-      });
     }
   }
 
@@ -552,14 +502,6 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
               <label className="flex items-center gap-2 cursor-pointer font-medium">
                 <input type="checkbox" checked={includeFloorPlan} onChange={e => setIncludeFloorPlan(e.target.checked)} className="rounded text-slate-900" />
                 <span>แนบผังห้อง (Floor Plan)</span>
-              </label>
-              <label className="flex items-center gap-2 cursor-pointer font-medium">
-                <input type="checkbox" checked={includeMasterPlan} onChange={e => setIncludeMasterPlan(e.target.checked)} className="rounded text-slate-900" />
-                <span>แนบแปลนโครงการ (Master Plan)</span>
-              </label>
-              <label className="flex items-center gap-2 cursor-pointer font-medium">
-                <input type="checkbox" checked={includePhotos} onChange={e => setIncludePhotos(e.target.checked)} className="rounded text-slate-900" />
-                <span>แนบรูปห้อง / สิ่งอำนวยความสะดวก</span>
               </label>
               {!saleUser?.isAgency && (
               <label className="flex items-center gap-2 cursor-pointer font-medium">
@@ -873,35 +815,27 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
             </div>
           )}
 
-          {/* Attachment Images Section (Floor Plan, Room Plan, Master Plan, Facility Photo) */}
+          {/* Attachment Images: Floor Plan + Room Plan in one frame */}
           {displayImages.length > 0 && (
-            <div className={`mt-1.5 mb-1.5 w-full ${displayImages.length > 2 ? 'h-[125px]' : 'h-[155px]'}`}>
-              <div className={`grid gap-2.5 w-full h-full ${
-                displayImages.length === 1 ? 'grid-cols-1 max-w-[320px] mx-auto' :
-                displayImages.length === 2 ? 'grid-cols-2' :
-                displayImages.length === 3 ? 'grid-cols-3' :
-                'grid-cols-4'
-              }`}>
-                {displayImages.map((img, idx) => (
-                  <div 
-                    key={idx} 
-                    style={{ border: '1.5px solid #1e293b' }} 
-                    className="p-1.5 flex flex-col items-center justify-center bg-white box-border h-full overflow-hidden rounded shadow-xs"
-                  >
-                    <span className="text-[9px] font-bold mb-1 text-slate-800 uppercase tracking-tight truncate w-full text-center">
-                      {img.title}
-                    </span>
-                    <img 
-                      src={img.src} 
-                      alt={img.title} 
-                      className="flex-1 min-h-0 w-full object-contain" 
-                      onError={(e) => {
-                        (e.target as HTMLImageElement).style.display = 'none';
-                      }}
-                    />
-                  </div>
-                ))}
-              </div>
+            <div
+              style={{ border: '1.5px solid #1e293b' }}
+              className="mt-1.5 mb-1.5 w-full h-[155px] p-1.5 bg-white box-border rounded shadow-xs overflow-hidden flex gap-3"
+            >
+              {displayImages.slice(0, 2).map((img, idx) => (
+                <div key={idx} className="flex-1 min-w-0 h-full flex flex-col items-center justify-center overflow-hidden">
+                  <span className="text-[9px] font-bold mb-1 text-slate-800 uppercase tracking-tight truncate w-full text-center">
+                    {img.title}
+                  </span>
+                  <img
+                    src={img.src}
+                    alt={img.title}
+                    className="flex-1 min-h-0 w-full object-contain"
+                    onError={(e) => {
+                      (e.target as HTMLImageElement).style.display = 'none';
+                    }}
+                  />
+                </div>
+              ))}
             </div>
           )}
 
@@ -910,11 +844,6 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
             <div className="flex gap-4">
               <div className="font-italic uppercase font-bold w-[140px]">{templateLang === 'TH' ? 'Remarks / หมายเหตุ:' : 'Remarks:'}</div>
               <div>
-                <div className="font-bold uppercase text-[10px]">
-                  {templateLang === 'TH'
-                    ? `ใบเสนอราคานี้มีผลบังคับใช้ 2 วันเท่านั้น (VALID FOR 2 DAYS ONLY) : ${validUntilStr}`
-                    : `THIS QUOTATION IS VALID FOR 2 DAYS ONLY : ${validUntilStr}`}
-                </div>
                 <div className="italic text-[10px] mt-0.5">
                   {templateLang === 'TH' ? 'ทั้งสองฝ่ายตกลงยอมรับเงื่อนไขและรายละเอียดข้างต้นนี้' : 'Hereby, both parties agree with these conditions.'}
                 </div>

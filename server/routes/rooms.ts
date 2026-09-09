@@ -2,7 +2,7 @@ import { Router } from "express";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db";
 import { requireAdmin, requireAuth, type AuthedRequest } from "../auth";
-import { FQ_LIMIT_PERCENT, isQuotaControlled, normalizeImportRow, normalizeStatus, toClientRoom } from "../lib/rooms";
+import { FQ_LIMIT_PERCENT, INACTIVE_NOTE, canonicalProjectName, isQuotaControlled, normalizeImportRow, normalizeStatus, toClientRoom } from "../lib/rooms";
 
 export const roomsRouter = Router();
 
@@ -169,6 +169,51 @@ roomsRouter.post("/api/rooms/update", requireAuth, async (req: AuthedRequest, re
 
 // ---------- Admin: inventory management ----------
 
+const ACTIVE_ORDER: Record<string, number> = { Booked: 3, "Waiting Payment": 2, Pending: 1, Available: 0 };
+
+/**
+ * รวมชื่อโครงการที่สะกดต่างกันในฐานข้อมูลให้เป็นชื่อเดียว (เช่น "... NO ACTIVE" → ชื่อหลัก)
+ * ถ้ารวมแล้วเลขห้องซ้ำกัน จะเก็บแถวที่มีสถานะ "ไปไกลกว่า" (Booked > Waiting Payment > Pending > Available)
+ */
+async function normalizeProjectNames() {
+  const rooms = await prisma.room.findMany();
+  let renamed = 0;
+  let merged = 0;
+  const byKey = new Map(rooms.map((r) => [`${r.project}::${r.room}`, r]));
+  for (const r of rooms) {
+    const { name, inactive } = canonicalProjectName(r.project);
+    if (name === r.project) continue;
+    const note = inactive && !r.note.toUpperCase().includes(INACTIVE_NOTE) ? (r.note ? `${r.note} | ${INACTIVE_NOTE}` : INACTIVE_NOTE) : r.note;
+    const target = byKey.get(`${name}::${r.room}`);
+    if (target && target.id !== r.id) {
+      // ห้องซ้ำหลังรวมชื่อ — เก็บแถวที่สถานะสำคัญกว่า
+      const keepVariant = (ACTIVE_ORDER[r.status] ?? 0) > (ACTIVE_ORDER[target.status] ?? 0);
+      if (keepVariant) {
+        await prisma.room.delete({ where: { id: target.id } });
+        await prisma.room.update({ where: { id: r.id }, data: { project: name, note } });
+        byKey.set(`${name}::${r.room}`, { ...r, project: name, note });
+      } else {
+        const mergedNote = target.note.toUpperCase().includes(INACTIVE_NOTE) || !inactive ? target.note : target.note ? `${target.note} | ${INACTIVE_NOTE}` : INACTIVE_NOTE;
+        await prisma.room.delete({ where: { id: r.id } });
+        if (mergedNote !== target.note) await prisma.room.update({ where: { id: target.id }, data: { note: mergedNote } });
+      }
+      merged++;
+    } else {
+      await prisma.room.update({ where: { id: r.id }, data: { project: name, note } });
+      byKey.set(`${name}::${r.room}`, { ...r, project: name, note });
+      renamed++;
+    }
+    byKey.delete(`${r.project}::${r.room}`);
+  }
+  return { renamed, merged };
+}
+
+roomsRouter.post("/api/admin/rooms/normalize-projects", requireAdmin, async (_req, res) => {
+  const result = await normalizeProjectNames();
+  const projects = await prisma.room.groupBy({ by: ["project"], _count: { _all: true }, orderBy: { project: "asc" } });
+  res.json({ status: "success", ...result, projects: projects.map((p) => ({ project: p.project, rooms: p._count._all })) });
+});
+
 /**
  * POST /api/admin/rooms/import
  * body: { rooms: [...raw rows (Google Sheet / CSV columns)], mode: "upsert" | "replace" }
@@ -213,7 +258,8 @@ roomsRouter.post("/api/admin/rooms/import", requireAdmin, async (req, res) => {
     { timeout: 120000 },
   );
 
-  res.json({ status: "success", created, updated, deleted, total: normalized.length });
+  const normalizedNames = await normalizeProjectNames();
+  res.json({ status: "success", created, updated, deleted, total: normalized.length, ...normalizedNames });
 });
 
 roomsRouter.put("/api/admin/rooms/:id", requireAdmin, async (req, res) => {

@@ -30,6 +30,23 @@ export interface ClientRoom {
 }
 
 export const ROOM_STATUSES = ["Available", "Pending", "Waiting Payment", "Booked"] as const;
+
+const INACTIVE_SUFFIX = /[\s\-–—]*\(?\b(?:NO\s*ACTIVE|NO\s*ACTVE|NOT\s*ACTIVE|INACTIVE|IN\s*ACTIVE)\b\)?\s*$/i;
+
+/**
+ * รวมชื่อโครงการที่สะกดต่างกันให้เป็นชื่อเดียว เช่น
+ * "MARINA GOLDEN BAY VICTORIA NO ACTIVE", "MARINA GOLDEN BAY VICTORIA- NO ACTVE" → "MARINA GOLDEN BAY VICTORIA"
+ * คืนค่า inactive = true ถ้าชื่อเดิมมีคำว่า NO ACTIVE
+ */
+export function canonicalProjectName(raw: unknown): { name: string; inactive: boolean } {
+  let name = String(raw ?? "").replace(/\s+/g, " ").trim();
+  const inactive = INACTIVE_SUFFIX.test(name);
+  if (inactive) name = name.replace(INACTIVE_SUFFIX, "");
+  name = name.replace(/[\s\-–—]+$/g, "").replace(/\s+/g, " ").trim();
+  return { name, inactive };
+}
+
+export const INACTIVE_NOTE = "NO ACTIVE";
 export type RoomStatus = (typeof ROOM_STATUSES)[number];
 
 export function toClientRoom(r: DbRoom): ClientRoom {
@@ -98,7 +115,7 @@ export function normalizeImportRow(item: Record<string, unknown>) {
 
   const roomCode = String(get("Room", "room", "Unit", "unit")).trim().toUpperCase();
   let buildingCode = String(get("Building", "building")).trim().toUpperCase();
-  const rawProject = String(get("Project", "project", "A")).trim();
+  const { name: rawProject, inactive } = canonicalProjectName(get("Project", "project", "A"));
   const p = rawProject.toUpperCase();
   if (buildingCode.startsWith("BUILDING ")) buildingCode = buildingCode.replace("BUILDING ", "").trim();
   const roomPrefix = roomCode.charAt(0);
@@ -183,7 +200,11 @@ export function normalizeImportRow(item: Record<string, unknown>) {
     mobile: String(get("Mobile", "mobile")),
     sale: String(get("Sale", "sale", "Sale Name")),
     agency: String(get("Agency", "agency", "Agency Name")),
-    note: String(get("Note", "note")),
+    note: (() => {
+      const note = String(get("Note", "note")).trim();
+      if (!inactive || note.toUpperCase().includes(INACTIVE_NOTE)) return note;
+      return note ? `${note} | ${INACTIVE_NOTE}` : INACTIVE_NOTE;
+    })(),
     bookingId: String(get("BookingID", "Booking ID", "bookingId", "booking_id")),
     bookingTime: bookingTimeRaw && !isNaN(new Date(bookingTimeRaw).getTime()) ? new Date(bookingTimeRaw) : null,
     lastUpdate: lastUpdateRaw && !isNaN(new Date(lastUpdateRaw).getTime()) ? new Date(lastUpdateRaw) : new Date(),

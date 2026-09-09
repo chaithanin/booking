@@ -108,7 +108,8 @@ legacy-nextjs/               # แอปเวอร์ชันแรก (Next.
 | GET | `/api/rooms` | – | ห้องทั้งหมด (รูปแบบเดียวกับ Sheet เดิม) |
 | POST | `/api/rooms/update` | login | เปลี่ยนสถานะ/ข้อมูลจอง (ล็อก + โควตา) |
 | GET | `/api/rooms/logs` | login | ประวัติการเปลี่ยนสถานะ |
-| POST | `/api/admin/rooms/import` | admin | นำเข้าห้อง (upsert / replace) |
+| POST | `/api/admin/rooms/import` | admin | นำเข้าห้อง (upsert / replace) + รวมชื่อโครงการ |
+| POST | `/api/admin/rooms/normalize-projects` | admin | รวมชื่อโครงการที่สะกดต่างกัน / ตัด NO ACTIVE |
 | GET / PUT | `/api/users`, `/api/users/:id/permissions` | login / admin | ผู้ใช้และสิทธิ์ |
 | GET / POST | `/api/admin/agency-permissions` | login / admin | สิทธิ์เอเจนซี่ |
 | GET / POST | `/api/quotations`, `/api/quotation-requests` | login | ใบเสนอราคาและคำขออนุมัติ |

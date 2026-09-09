@@ -9,7 +9,7 @@ PRISMA="node /opt/prisma-cli/node_modules/prisma/build/index.js"
 
 case "${1:-web}" in
   web)
-    exec node server.js
+    exec node dist/server.cjs
     ;;
   migrate)
     exec $PRISMA migrate deploy --schema prisma/schema.prisma

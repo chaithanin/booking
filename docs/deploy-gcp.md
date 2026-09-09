@@ -4,7 +4,7 @@
 
 | ส่วน | บริการ GCP | หมายเหตุ |
 | --- | --- | --- |
-| เว็บแอป (Next.js) | **Cloud Run** service `booking` | ขยาย/ย่อ instance อัตโนมัติ, HTTPS ให้เอง, region `asia-southeast1` (สิงคโปร์) |
+| เว็บแอป (React + Express) | **Cloud Run** service `booking` | ขยาย/ย่อ instance อัตโนมัติ, HTTPS ให้เอง, region `asia-southeast1` (สิงคโปร์) |
 | ฐานข้อมูล | **Cloud SQL for PostgreSQL 16** instance `booking-db` | เชื่อมผ่าน Cloud SQL connector (unix socket `/cloudsql/...`) ไม่เปิด public IP ให้แอป |
 | Migration / seed | **Cloud Run Jobs** `booking-migrate`, `booking-seed` | ใช้ image เดียวกับเว็บ รันคำสั่ง `prisma migrate deploy` / `node prisma/seed.mjs` |
 | Image | **Artifact Registry** repo `booking` | สร้างโดย Cloud Build |
@@ -23,14 +23,27 @@ gcloud config set project ctn-booking
 ```
 
 สคริปต์ทำทุกอย่างให้ (เปิด API, สร้าง Cloud SQL, secret, service account, jobs, build และ deploy ครั้งแรก, seed ผู้ใช้เริ่มต้น)
-ตอนจบจะพิมพ์ URL ของแอป ล็อกอินด้วย `admin / admin1234` แล้ว **เปลี่ยนรหัสผ่านทันที** ที่เมนู "บัญชีของฉัน"
+ตอนจบจะพิมพ์ URL ของแอป ล็อกอินด้วย `admin / admin1234` แล้ว **เปลี่ยนรหัสผ่านทันที** ที่ Menu → User Management
 
-ถ้าไม่ต้องการข้อมูลตัวอย่าง (โครงการ/ยูนิตสมมติ) ให้ตั้ง env `SEED_SAMPLE_DATA=false` ที่ job `booking-seed` ก่อน execute:
+ถ้าไม่ต้องการห้องตัวอย่าง (LOVEIT/LUMINA สมมติ) ให้ตั้ง env `SEED_SAMPLE_DATA=false` ที่ job `booking-seed` ก่อน execute:
 
 ```bash
 gcloud run jobs update booking-seed --region=asia-southeast1 --update-env-vars=SEED_SAMPLE_DATA=false
 gcloud run jobs execute booking-seed --region=asia-southeast1 --wait
 ```
+
+## นำเข้าข้อมูลห้องจริงจาก Google Sheet
+
+ดาวน์โหลดชีตห้องเป็น CSV แล้วรันจากเครื่องที่มี Node.js (ไม่ต้องอยู่บน GCP):
+
+```bash
+npm run import:rooms -- rooms.csv --url https://booking-xxxxx-as.a.run.app --user admin --password '<รหัส admin>'
+```
+
+- คอลัมน์ใช้ชื่อเดียวกับชีตเดิม ระบบตรวจจับโครงการ/ตึก/ชั้นให้เอง
+- ห้องที่มีอยู่แล้ว (โครงการ + เลขห้องเดียวกัน) จะถูกอัปเดต ห้องใหม่จะถูกเพิ่ม
+- เพิ่ม `--replace` ถ้าต้องการลบห้องที่ไม่อยู่ในไฟล์ (เฉพาะโครงการที่ปรากฏในไฟล์)
+- ก่อนนำเข้าครั้งแรกบน production ควรลบห้องตัวอย่างด้วย `--replace` หรือ seed ด้วย `SEED_SAMPLE_DATA=false`
 
 ## Deploy ครั้งถัดไป
 
@@ -70,7 +83,7 @@ gcloud run jobs executions list --job=booking-migrate --region=asia-southeast1
 gcloud builds list --limit=5
 ```
 
-- **แอปขึ้น error `SESSION_SECRET ต้องตั้งค่า`** → secret `booking-session-secret` ไม่ถูกผูกกับ service ตรวจด้วย `gcloud run services describe booking --region=asia-southeast1`
+- **แอปขึ้น error `SESSION_SECRET must be set`** → secret `booking-session-secret` ไม่ถูกผูกกับ service ตรวจด้วย `gcloud run services describe booking --region=asia-southeast1`
 - **เชื่อม DB ไม่ได้** → ตรวจว่า service/job มี `--set-cloudsql-instances=ctn-booking:asia-southeast1:booking-db` และ service account มี role `roles/cloudsql.client`
 - **ต้องการเข้า DB โดยตรง** → `gcloud sql connect booking-db --user=booking --database=booking` (ใช้รหัสผ่านจาก secret: `gcloud secrets versions access latest --secret=booking-database-url`)
 
@@ -80,13 +93,22 @@ gcloud builds list --limit=5
 - Cloud SQL `db-f1-micro` + SSD 10GB: ประมาณ 10–15 USD/เดือน (เป็นส่วนที่คิดเงินตลอดเวลา)
   ถ้าต้องการประหยัดช่วงทดสอบ หยุด instance ได้ด้วย `gcloud sql instances patch booking-db --activation-policy=NEVER`
 
-## รันบนเครื่อง (ยังคงใช้ได้)
+## รันบนเครื่อง
 
 ```bash
 docker compose up -d          # PostgreSQL 16 ที่ localhost:5432
 cp .env.example .env          # DATABASE_URL ชี้ไป localhost อยู่แล้ว ใส่ SESSION_SECRET
 npm install
 npm run db:migrate            # สร้างตาราง
-npm run db:seed               # ผู้ใช้เริ่มต้น + ข้อมูลตัวอย่าง
-npm run dev
+npm run db:seed               # ผู้ใช้เริ่มต้น + ห้องตัวอย่าง
+npm run dev                   # http://localhost:3000
 ```
+
+## ตัวแปรสภาพแวดล้อมเพิ่มเติมบน Cloud Run (ถ้าต้องการ)
+
+```bash
+gcloud run services update booking --region=asia-southeast1 \
+  --update-env-vars=BOOKING_HOLD_MINUTES=10,QUEUE_PASSWORD=qq \
+  --update-secrets=LINE_CHANNEL_ACCESS_TOKEN=booking-line-token:latest
+```
+ดูรายการทั้งหมดใน `.env.example`

@@ -1,12 +1,12 @@
 node_modules
-.next
+dist
 .git
 .env*
 !.env.example
-prisma/*.db
-prisma/*.db-journal
 *.log
 coverage
 README.md
 docs
 deploy
+legacy-nextjs
+scripts

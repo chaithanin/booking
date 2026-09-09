@@ -1,0 +1,81 @@
+import "dotenv/config";
+import express from "express";
+import path from "node:path";
+import { prisma } from "./db";
+import { jwtSecret } from "./auth";
+import { authRouter } from "./routes/auth";
+import { roomsRouter } from "./routes/rooms";
+import { usersRouter } from "./routes/users";
+import { agencyRouter } from "./routes/agency";
+import { quotationsRouter } from "./routes/quotations";
+import { miscRouter } from "./routes/misc";
+
+process.on("uncaughtException", (err) => console.error("Uncaught Exception:", err));
+process.on("unhandledRejection", (reason) => console.error("Unhandled Rejection:", reason));
+
+async function startServer() {
+  jwtSecret(); // fail fast in production when SESSION_SECRET is missing
+
+  const app = express();
+  const PORT = parseInt(process.env.PORT || "3000", 10);
+  const isProduction = process.env.NODE_ENV === "production";
+
+  app.disable("x-powered-by");
+  app.use(express.json({ limit: "25mb" }));
+
+  app.get("/api/health", async (_req, res) => {
+    try {
+      await prisma.$queryRaw`SELECT 1`;
+      res.json({ status: "ok", db: "ok" });
+    } catch (e) {
+      res.status(500).json({ status: "error", db: "unreachable", message: (e as Error).message });
+    }
+  });
+
+  app.use(authRouter);
+  app.use(roomsRouter);
+  app.use(usersRouter);
+  app.use(agencyRouter);
+  app.use(quotationsRouter);
+  app.use(miscRouter);
+
+  app.use("/api", (_req, res) => res.status(404).json({ error: "Not found" }));
+
+  // ---------- Frontend ----------
+  if (!isProduction) {
+    const { createServer } = await import("vite");
+    const vite = await createServer({ server: { middlewareMode: true }, appType: "spa" });
+    app.use(vite.middlewares);
+  } else {
+    const distPath = path.join(process.cwd(), "dist");
+    app.use(
+      express.static(distPath, {
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith(".html")) {
+            res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+          } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+            res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+          }
+        },
+      }),
+    );
+    app.get(/.*/, (_req, res) => {
+      res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+      res.sendFile(path.join(distPath, "index.html"));
+    });
+  }
+
+  const server = app.listen(PORT, "0.0.0.0", () => {
+    console.log(`Booking server running on http://localhost:${PORT} (${isProduction ? "production" : "development"})`);
+  });
+
+  process.on("SIGTERM", () => {
+    console.log("SIGTERM received: closing HTTP server");
+    server.close(() => prisma.$disconnect().finally(() => process.exit(0)));
+  });
+}
+
+startServer().catch((err) => {
+  console.error("Failed to start server:", err);
+  process.exit(1);
+});

@@ -1,133 +1,114 @@
-# Booking for Sale — ระบบจองยูนิตขาย
+# CHAITHANIN BOOKING SYSTEM
 
-เว็บแอปสำหรับทีมขายอสังหาริมทรัพย์ ใช้จัดการ **โครงการ → ยูนิต → ลูกค้า / เอเจนซี่ → การจอง**
-ครอบคลุมตั้งแต่บันทึกข้อมูลลูกค้าที่สอบถามเข้ามา จนถึงจองยูนิต ยืนยันเงินจอง และปิดการโอน
+ระบบบริหารการขาย/จองยูนิตคอนโดและบ้าน (LOVEIT, LUMINA, Olympus City Garden, Harmonia, City Garden Tower และโครงการอื่น)
+หน้าจอและฟังก์ชันตามแอป `condo-sales-inventory-dashboard` เดิม แต่ย้ายข้อมูลทั้งหมดจาก Google Sheets / Firebase
+มาอยู่บน **PostgreSQL (Cloud SQL)** และรันบน **Cloud Run** โปรเจค GCP `ctn-booking`
 
 ## ฟีเจอร์
 
-- **ล็อกอินและสิทธิ์ผู้ใช้** — 3 บทบาท: ผู้ดูแลระบบ (ADMIN), Closer / ผู้จัดการ (CLOSER), Sales Rep (SALES)
-- **ภาพรวม** — จำนวนยูนิตว่าง / จองแล้ว / ขายแล้ว, การจองที่รอยืนยัน, มูลค่าจองที่รอโอน
-- **โครงการ** — เพิ่มโครงการ (ทำเล, ไฮไรส์/โลว์ไรส์/บ้าน, สถานะการขาย) และดูยูนิตในแต่ละโครงการ
-- **ยูนิต** — เพิ่มยูนิต (เลขห้อง, ชั้น, ประเภท, ตร.ม., ราคา, วิว) และกรองตามสถานะ/โครงการ
-- **ลูกค้า** — เก็บข้อมูล 5 จุดสำหรับ Closer: งบประมาณ, ประเภทห้อง, สัญชาติ/อายุ, อยู่ในไทยหรือต่างประเทศ, ซื้อครั้งแรกหรือเคยซื้อ
-- **เอเจนซี่** — รายชื่อเอเจนซี่ที่พาลูกค้ามา พร้อมสถานะ VIP
-- **การจอง** — จองได้เฉพาะยูนิตที่ว่าง, ราคาตั้งต้นเติมให้อัตโนมัติ, บันทึกเงินจอง / Sales Rep / Closer
-  และเปลี่ยนสถานะได้ตามลำดับ
-- **ติดตามลูกค้า / นัดหมาย** — บันทึกโทรติดตาม วิดีโอคอล นัดเข้าออฟฟิศ พาชมโครงการ พร้อมกำหนดวัน,
-  หน้ารวมรายการเลยกำหนด / วันนี้ / ค้างทั้งหมด, ติ๊กเสร็จได้
-- **แก้ไข / ลบ** — โครงการ ยูนิต ลูกค้า เอเจนซี่ (ลบไม่ได้ถ้ามีการจองผูกอยู่)
-- **รายงานคอมมิชชั่นเอเจนซี่** — สรุปรายเอเจนซี่และรายการย่อย กรองตามเดือนที่จอง
-  อัตราคอมมิชชั่นถูกบันทึกไว้กับการจอง ณ วันจอง การเปลี่ยนอัตราภายหลังไม่กระทบรายการเก่า
-
-## สิทธิ์ตามบทบาท
-
-| ความสามารถ | SALES | CLOSER | ADMIN |
-| --- | :-: | :-: | :-: |
-| ดูข้อมูลทั้งหมด, เพิ่มโครงการ/ยูนิต/ลูกค้า/เอเจนซี่, จองยูนิต, บันทึกติดตาม | ✓ | ✓ | ✓ |
-| แก้ไขข้อมูลลูกค้า | ✓ | ✓ | ✓ |
-| เปลี่ยนสถานะการจอง (ยืนยัน / โอน / ยกเลิก) | | ✓ | ✓ |
-| ดูรายงานคอมมิชชั่น | | ✓ | ✓ |
-| แก้ไข/ลบ โครงการ ยูนิต เอเจนซี่ ลูกค้า | | | ✓ |
-| จัดการผู้ใช้ | | | ✓ |
-
-ผู้ใช้เริ่มต้นจาก seed (เปลี่ยนรหัสผ่านที่เมนู "บัญชีของฉัน" หลังล็อกอิน):
-
-| ชื่อผู้ใช้ | รหัสผ่าน | บทบาท |
-| --- | --- | --- |
-| `admin` | `admin1234` | ADMIN |
-| `closer` | `closer1234` | CLOSER |
-| `sales` | `sales1234` | SALES |
-
-## สถานะการจองและผลต่อยูนิต
-
-| การจอง | ความหมาย | สถานะยูนิต |
-| --- | --- | --- |
-| `PENDING` | รอยืนยัน | จองแล้ว |
-| `CONFIRMED` | ยืนยันแล้ว (วางเงินจอง) | จองแล้ว |
-| `COMPLETED` | โอนกรรมสิทธิ์แล้ว | ขายแล้ว |
-| `CANCELLED` | ยกเลิก | ว่าง (กลับมาขายได้) |
-
-การเปลี่ยนสถานะทำงานใน transaction เดียวกับการอัปเดตยูนิต จึงไม่เกิดการจองซ้ำ
+- **Seller view** — เลือกโครงการ / ตึก / ชั้น, แผนผังชั้นแบบคลิกได้ (floor plan + จุดห้อง), matrix ทุกตึก, ตัวกรองราคา/ประเภท/โควตา/สถานะ, ค้นหาเลขห้อง, KPI ยูนิตว่าง
+- **รายละเอียดห้อง** — รูปแบบห้อง, ราคา TC / TQ / FQ, ค่าจอง, แกลเลอรีรูป, สร้างใบเสนอราคา, Admin override สถานะ
+- **การจอง** — สถานะ `Available → Pending → Waiting Payment → Booked`, ล็อกห้องกันจองซ้ำ 2 นาที, คืนสถานะอัตโนมัติเมื่อค้างเกิน 10 นาที, ตรวจโควตาต่างชาติ 49% ตามพื้นที่ (โครงการ LOVEIT) ฝั่งเซิร์ฟเวอร์, บันทึกประวัติทุกการเปลี่ยนสถานะ
+- **ใบเสนอราคา** — สร้าง/พิมพ์ PDF, รายการใบเสนอราคา (เอเจนซี่เห็นเฉพาะของตนเอง), เอเจนซี่ส่งคำขอให้ Admin/Sales อนุมัติ + แจ้งเตือน LINE
+- **Manager view** — Executive Insights, กราฟสถานะ/ตึก, ส่งออก Excel, Matrix report PDF
+- **ผู้ใช้และสิทธิ์** — User Management, สิทธิ์รายผู้ใช้ (โครงการ/ตึก/ฟังก์ชัน), สิทธิ์เอเจนซี่รายโครงการ, Agency Partner Portal
+- **คิวหน้าจอ TV** — Queue Manager / Queue Display (พร้อมเสียงเรียกคิว)
+- **Map Editor** — ปรับพิกัดจุดห้องบนแผนผัง
 
 ## เทคโนโลยี
 
-- [Next.js 16](https://nextjs.org) (App Router, Server Actions) + React 19 + TypeScript
-- Tailwind CSS 4
-- [Prisma 6](https://www.prisma.io) + PostgreSQL 16 (Cloud SQL บน production, `docker compose` บนเครื่อง)
-- Zod สำหรับตรวจสอบข้อมูลฟอร์มฝั่งเซิร์ฟเวอร์
-- Session cookie เซ็นด้วย HMAC (ไม่ต้องใช้ไลบรารีภายนอก) ตรวจที่ `src/proxy.ts` และยืนยันกับฐานข้อมูลใน `src/lib/auth.ts`
+| ส่วน | เทคโนโลยี |
+| --- | --- |
+| Frontend | React 19 + Vite 6 + Tailwind CSS 4, Framer Motion, Recharts, jsPDF |
+| Backend | Express 5 (TypeScript) + Prisma 6 + PostgreSQL 16 |
+| Auth | JWT (7 วัน) + รหัสผ่าน scrypt — ไม่มีรหัสผ่านแบบ plain text อีกต่อไป |
+| Deploy | Docker → Artifact Registry → Cloud Run (+ Cloud SQL, Secret Manager, Cloud Build) |
 
 ## เริ่มต้นใช้งานบนเครื่อง
 
 ```bash
-docker compose up -d   # PostgreSQL 16 ที่ localhost:5432 (user/pass/db = booking)
-npm install            # ติดตั้ง dependencies และ generate Prisma Client
-cp .env.example .env   # DATABASE_URL ชี้ localhost อยู่แล้ว ใส่ SESSION_SECRET (production บังคับ อย่างน้อย 16 ตัวอักษร)
-npm run db:migrate     # สร้างตารางจาก prisma/migrations
-npm run db:seed        # ผู้ใช้เริ่มต้น + ข้อมูลตัวอย่าง (2 โครงการ, 7 ยูนิต, ลูกค้า/เอเจนซี่/การจอง อย่างละ 1)
-npm run dev            # เปิด http://localhost:3000
+docker compose up -d      # PostgreSQL 16 ที่ localhost:5432 (user/pass/db = booking)
+npm install               # ติดตั้ง dependencies และ generate Prisma Client
+cp .env.example .env      # ใส่ SESSION_SECRET (production บังคับ อย่างน้อย 16 ตัวอักษร)
+npm run db:migrate        # สร้างตาราง
+npm run db:seed           # ผู้ใช้เริ่มต้น + ห้องตัวอย่าง (LOVEIT A–D, LUMINA)
+npm run dev               # เปิด http://localhost:3000 (Vite dev server ฝังใน Express)
 ```
+
+ผู้ใช้เริ่มต้น (เปลี่ยนรหัสผ่านทันทีที่ **Menu → User Management**):
+
+| ผู้ใช้ | รหัสผ่าน | สิทธิ์ |
+| --- | --- | --- |
+| `admin` | `admin1234` (หรือ `SEED_ADMIN_PASSWORD`) | Admin |
+| `risingstar`, `anna`, `dee`, … | `123456` (หรือ `SEED_STAFF_PASSWORD`) | Sales / Agency ตามระบบเดิม |
+
+รหัสหน้าจอเรียกคิว: `QUEUE_PASSWORD` (ค่าเริ่มต้น `qq`)
+
+## นำเข้าข้อมูลห้องจริง (จาก Google Sheet เดิม)
+
+1. เปิด Google Sheet ที่ Apps Script เดิมใช้ → **File → Download → CSV** (ชีตห้อง) — คอลัมน์เดิมใช้ได้เลย
+   (`Project, Building, Floor, Room, Status, Size, View, Price, PriceTC, PriceFQ, PriceTQ, Type, Quota, Customer, Mobile, Sale, Agency, Note, BookingID, LastUpdate`)
+2. นำเข้าผ่าน API ด้วยสคริปต์ (ทำได้จากเครื่องไหนก็ได้ที่ต่อเว็บได้):
+   ```bash
+   npm run import:rooms -- rooms.csv --url https://<cloud-run-url> --user admin --password '<รหัส admin>'
+   # เพิ่ม --replace ถ้าต้องการลบห้องที่ไม่อยู่ในไฟล์ออกด้วย (เฉพาะโครงการที่อยู่ในไฟล์)
+   ```
+   ระบบตรวจจับโครงการ/ตึก/ชั้นจากชื่อและเลขห้องด้วยตรรกะเดียวกับแอปเดิม
+3. ถ้าไม่ต้องการห้องตัวอย่างบน production ให้รัน seed ด้วย `SEED_SAMPLE_DATA=false` (ดู docs/deploy-gcp.md)
 
 ## Deploy บน Google Cloud
 
-โปรเจค `ctn-booking` ใช้ Cloud Run + Cloud SQL (PostgreSQL) + Cloud Build ตั้งค่าครั้งแรกด้วยคำสั่งเดียว:
-
 ```bash
 gcloud auth login && gcloud config set project ctn-booking
-./deploy/setup-gcp.sh
+./deploy/setup-gcp.sh        # ตั้งค่าครั้งแรก + build + migrate + deploy + seed
 ```
 
-รายละเอียด, การตั้ง trigger deploy อัตโนมัติ, และการแก้ปัญหา อยู่ใน [docs/deploy-gcp.md](docs/deploy-gcp.md)
+รายละเอียด, trigger deploy อัตโนมัติ, และการแก้ปัญหา อยู่ใน [docs/deploy-gcp.md](docs/deploy-gcp.md)
 
-## คำสั่งอื่นๆ
+## คำสั่งอื่น ๆ
 
 | คำสั่ง | ใช้ทำอะไร |
 | --- | --- |
-| `npm run build` / `npm start` | build และรันแบบ production |
-| `npm run lint` | ตรวจโค้ดด้วย ESLint |
-| `npm run typecheck` | ตรวจ TypeScript |
-| `npm run db:migrate` | apply migration ที่มีอยู่ (ใช้บน production ด้วย) |
-| `npm run db:migrate:dev -- --name xxx` | สร้าง migration ใหม่หลังแก้ schema |
-| `npm run db:studio` | เปิด Prisma Studio ดู/แก้ข้อมูล |
+| `npm run build` / `npm start` | build (Vite + esbuild) และรันแบบ production |
+| `npm run typecheck` | ตรวจ TypeScript ทั้ง frontend และ server |
+| `npm run db:migrate:dev -- --name xxx` | สร้าง migration ใหม่หลังแก้ `prisma/schema.prisma` |
+| `npm run db:studio` | Prisma Studio ดู/แก้ข้อมูล |
+| `npm run import:rooms -- <file>` | นำเข้าห้องจาก CSV/JSON |
 
 ## โครงสร้างโปรเจค
 
 ```
-prisma/
-  schema.prisma        # โมเดล Project, Unit, Agency, Customer, Booking, FollowUp, User
-  migrations/          # SQL migration (apply ด้วย prisma migrate deploy)
-  seed.mjs             # ผู้ใช้เริ่มต้น + ข้อมูลตัวอย่าง
-Dockerfile, docker/    # image สำหรับ Cloud Run (โหมด web / migrate / seed)
-cloudbuild.yaml        # pipeline: build → push → migrate → deploy
-deploy/setup-gcp.sh    # ตั้งค่า GCP ครั้งแรก
-docs/deploy-gcp.md     # คู่มือ deploy
-src/
-  proxy.ts             # ตรวจ session cookie ก่อนเข้าทุกหน้า (ยกเว้น /login)
-  app/                 # หน้าเว็บ (App Router)
-    page.tsx           # ภาพรวม
-    login/             # เข้าสู่ระบบ
-    account/           # เปลี่ยนรหัสผ่าน
-    users/             # จัดการผู้ใช้ (ADMIN)
-    projects/          # โครงการ + รายละเอียด + แก้ไขโครงการ/ยูนิต
-    units/             # รายการยูนิตทั้งหมด
-    customers/         # ลูกค้า + รายละเอียด/แก้ไข/ติดตาม
-    agencies/          # เอเจนซี่ + รายละเอียด/แก้ไข/คอมมิชชั่น
-    bookings/          # การจอง + ฟอร์มจองใหม่
-    followups/         # รายการติดตาม/นัดหมายทั้งหมด
-    reports/           # รายงานคอมมิชชั่น (ADMIN/CLOSER)
-  components/          # UI ที่ใช้ร่วมกัน (ตาราง, การ์ด, ฟอร์ม, ปุ่มยืนยันลบ)
-  lib/
-    actions.ts         # Server Actions ทั้งหมด พร้อม validation และตรวจสิทธิ์
-    auth.ts            # รหัสผ่าน (scrypt), session token, สิทธิ์ตามบทบาท
-    commission.ts      # สูตรคำนวณคอมมิชชั่น
-    constants.ts       # สถานะ, ประเภท, กติกาการเปลี่ยนสถานะ
-    format.ts          # จัดรูปแบบเงินบาท/วันที่/เปอร์เซ็นต์
-    prisma.ts          # Prisma Client singleton
+index.html, vite.config.ts   # Vite SPA
+src/                         # Frontend (React)
+  App.tsx                    # หน้าหลักทุก view (seller / matrix / manager / user-manager / ...)
+  components/                # FloorPlan, MatrixView, RoomDetailsModal, QuotationModal, Queue*, ...
+  services/api.ts            # เรียก API ห้อง/ใบเสนอราคา
+  services/*Permission.ts    # สิทธิ์ผู้ใช้ / เอเจนซี่
+  lib/apiClient.ts           # fetch + JWT
+  constants.ts               # โครงการ + พิกัดแผนผัง LOVEIT / LUMINA
+server/                      # Backend (Express + Prisma)
+  index.ts                   # เซิร์ฟเวอร์ + เสิร์ฟ frontend
+  auth.ts                    # JWT, scrypt, middleware
+  routes/                    # auth, rooms, users, agency, quotations, misc (queue, room details, LINE, Allkons)
+  lib/rooms.ts               # normalize ข้อมูลห้อง, กติกาโควตา
+prisma/                      # schema, migrations, seed.mjs
+scripts/import-rooms.mjs     # นำเข้าห้องจาก CSV/JSON
+public/                      # รูปแผนผัง/โลโก้โครงการ
+Dockerfile, docker/, cloudbuild.yaml, deploy/setup-gcp.sh, docs/
+legacy-nextjs/               # แอปเวอร์ชันแรก (Next.js) เก็บไว้อ้างอิง ลบได้
 ```
 
-## สิ่งที่ยังไม่มี (ทำต่อได้)
+## API หลัก
 
-- ส่งออก Excel / PDF ของรายงานและรายการจอง
-- แนบไฟล์เอกสาร (สัญญาจอง, สลิปเงินจอง) กับการจอง
-- แจ้งเตือนนัดหมาย (LINE / อีเมล)
-- แก้ไขรายละเอียดการจองหลังบันทึก (ราคา/เงินจอง) พร้อมประวัติการแก้ไข
+| Method | Path | สิทธิ์ | ใช้ทำอะไร |
+| --- | --- | --- | --- |
+| POST | `/api/auth/login` | – | ล็อกอิน รับ JWT |
+| GET | `/api/rooms` | – | ห้องทั้งหมด (รูปแบบเดียวกับ Sheet เดิม) |
+| POST | `/api/rooms/update` | login | เปลี่ยนสถานะ/ข้อมูลจอง (ล็อก + โควตา) |
+| GET | `/api/rooms/logs` | login | ประวัติการเปลี่ยนสถานะ |
+| POST | `/api/admin/rooms/import` | admin | นำเข้าห้อง (upsert / replace) |
+| GET / PUT | `/api/users`, `/api/users/:id/permissions` | login / admin | ผู้ใช้และสิทธิ์ |
+| GET / POST | `/api/admin/agency-permissions` | login / admin | สิทธิ์เอเจนซี่ |
+| GET / POST | `/api/quotations`, `/api/quotation-requests` | login | ใบเสนอราคาและคำขออนุมัติ |
+| GET / POST / DELETE | `/api/queue` | รหัสคิว | เรียกคิวหน้าจอ TV |
+| GET / PUT | `/api/room-details/:key` | – / admin | รายละเอียดและรูปห้อง |

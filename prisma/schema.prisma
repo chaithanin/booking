@@ -1,4 +1,4 @@
-// Prisma schema สำหรับระบบจองยูนิตขาย (Booking for Sale)
+// CHAITHANIN BOOKING SYSTEM — PostgreSQL schema (Cloud SQL)
 
 generator client {
   provider = "prisma-client-js"
@@ -9,119 +9,148 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-/// โครงการ (คอนโด / บ้าน)
-model Project {
-  id        String   @id @default(cuid())
-  name      String
-  location  String   // เช่น Centre, Pratumnak, Naklua, Sea-side
-  type      String   // HIGH_RISE | LOW_RISE | HOUSE
-  status    String   @default("SELLING") // SELLING | COMPLETED | SOLD_OUT
-  note      String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  units     Unit[]
-}
-
-/// ยูนิต / ห้อง ที่เปิดขาย
-model Unit {
-  id        String   @id @default(cuid())
-  projectId String
-  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  unitNo    String
-  floor     Int?
-  unitType  String   // STUDIO | ONE_BED | TWO_BED | THREE_BED | PENTHOUSE | HOUSE
-  sizeSqm   Float?
-  price     Int      // ราคาขาย (บาท)
-  view      String?
-  status    String   @default("AVAILABLE") // AVAILABLE | RESERVED | SOLD
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  bookings  Booking[]
-
-  @@unique([projectId, unitNo])
-  @@index([status])
-}
-
-/// เอเจนซี่ที่พาลูกค้ามา
-model Agency {
-  id        String    @id @default(cuid())
-  name      String
-  contact   String?
-  phone     String?
-  email     String?
-  isVip          Boolean   @default(false)
-  commissionRate Float     @default(3) // % ของราคาที่ตกลง
-  note           String?
-  createdAt      DateTime  @default(now())
-  bookings       Booking[]
-  followUps      FollowUp[]
-}
-
-/// ลูกค้า
-model Customer {
-  id             String    @id @default(cuid())
-  name           String
-  phone          String?
-  email          String?
-  nationality    String?
-  age            Int?
-  inThailand     Boolean   @default(true)
-  firstTimeBuyer Boolean   @default(true)
-  budget         Int?
-  note           String?
-  createdAt      DateTime  @default(now())
-  bookings       Booking[]
-  followUps      FollowUp[]
-}
-
-/// การจองยูนิต
-model Booking {
-  id           String    @id @default(cuid())
-  unitId       String
-  unit         Unit      @relation(fields: [unitId], references: [id])
-  customerId   String
-  customer     Customer  @relation(fields: [customerId], references: [id])
-  agencyId     String?
-  agency       Agency?   @relation(fields: [agencyId], references: [id])
-  bookingDate  DateTime  @default(now())
-  agreedPrice  Int       // ราคาที่ตกลง
-  deposit      Int       @default(0) // เงินจอง
-  status       String    @default("PENDING") // PENDING | CONFIRMED | COMPLETED | CANCELLED
-  commissionRate Float?  // % คอมมิชชั่นเอเจนซี่ ณ วันที่จอง
-  salesRep     String?
-  closer       String?
-  note         String?
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
-
-  @@index([status])
-  @@index([unitId])
-}
-
-/// ผู้ใช้งานระบบ
+/// ผู้ใช้ระบบ (Sales / Agency / Admin) — id คือ username
 model User {
-  id           String   @id @default(cuid())
-  username     String   @unique
+  id           String   @id
   name         String
   passwordHash String
-  role         String   @default("SALES") // ADMIN | CLOSER | SALES
+  isAdmin      Boolean  @default(false)
+  isAgency     Boolean  @default(false)
   createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  permission UserPermission?
 }
 
-/// การติดตามลูกค้า / นัดหมาย
-model FollowUp {
-  id         String    @id @default(cuid())
-  customerId String
-  customer   Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
-  agencyId   String?
-  agency     Agency?   @relation(fields: [agencyId], references: [id], onDelete: SetNull)
-  type       String    // CALL | VIDEO_CALL | APPOINTMENT | VISIT | NOTE
-  note       String?
-  dueAt      DateTime? // กำหนดติดตาม / วันนัด
-  doneAt     DateTime?
-  createdBy  String?
-  createdAt  DateTime  @default(now())
+/// สิทธิ์รายผู้ใช้ (โครงการ/ตึก/ฟังก์ชัน) รูปแบบเดียวกับ UserPermissionConfig ฝั่ง client
+model UserPermission {
+  userId    String   @id
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  projects  Json     @default("{}")
+  functions Json     @default("{}")
+  updatedAt DateTime @updatedAt
+}
 
-  @@index([dueAt])
-  @@index([customerId])
+/// สิทธิ์เอเจนซี่ต่อโครงการ — id = `${agencyId}_${projectId}`
+model AgencyPermission {
+  id             String   @id
+  agencyId       String
+  projectId      String
+  status         String   @default("active")
+  roles          Json     @default("[]")
+  unitVisibility Json     @default("{\"mode\":\"ALL\"}")
+  assignedBy     String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([agencyId])
+}
+
+/// ห้อง / ยูนิต ทุกโครงการ (แทน Google Sheet)
+model Room {
+  id          String    @id @default(cuid())
+  project     String
+  building    String    @default("")
+  floor       String    @default("")
+  room        String
+  status      String    @default("Available") // Available | Pending | Waiting Payment | Booked
+  size        String    @default("")
+  sizeValue   Float     @default(0)
+  view        String    @default("")
+  price       Float     @default(0)
+  priceTC     Float     @default(0)
+  priceFQ     Float     @default(0)
+  priceTQ     Float     @default(0)
+  type        String    @default("")
+  quota       String    @default("")
+  payment     String    @default("")
+  customer    String    @default("")
+  mobile      String    @default("")
+  sale        String    @default("")
+  agency      String    @default("")
+  note        String    @default("")
+  bookingId   String    @default("")
+  bookingTime DateTime?
+  lastUpdate  DateTime  @default(now())
+  lockedBy    String?
+  lockExpires DateTime?
+  sortOrder   Int       @default(0)
+  createdAt   DateTime  @default(now())
+
+  logs BookingLog[]
+
+  @@unique([project, room])
+  @@index([status])
+  @@index([project, building, floor])
+}
+
+/// ประวัติการเปลี่ยนสถานะ / การจอง
+model BookingLog {
+  id         String   @id @default(cuid())
+  roomId     String
+  roomRef    Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  roomCode   String
+  project    String
+  fromStatus String
+  toStatus   String
+  payload    Json     @default("{}")
+  byUser     String?
+  createdAt  DateTime @default(now())
+
+  @@index([roomId])
+  @@index([createdAt])
+}
+
+/// ใบเสนอราคาที่ออกแล้ว (แทน sheet QUATATION)
+model Quotation {
+  id          String   @id @default(cuid())
+  project     String
+  quotationNo String   @unique
+  date        String
+  agency      String   @default("")
+  customerId  String   @default("")
+  contactName String   @default("")
+  email       String   @default("")
+  quota       String   @default("")
+  phone       String   @default("")
+  status      String   @default("Issued")
+  expireDate  String   @default("")
+  salesPerson String   @default("")
+  unit        String   @default("")
+  remark      String   @default("")
+  agencyId    String   @default("")
+  createdBy   String   @default("")
+  createdAt   DateTime @default(now())
+
+  @@index([agencyId])
+  @@index([createdAt])
+}
+
+/// คำขอใบเสนอราคาจากเอเจนซี่ที่รออนุมัติ (payload เต็มตาม QuotationRequest ฝั่ง client)
+model QuotationRequest {
+  id        String   @id
+  status    String   @default("pending")
+  data      Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status])
+}
+
+/// เรียกคิวหน้าจอ TV
+model QueueCall {
+  id      String   @id @default(cuid())
+  queue   String
+  counter Int
+  time    DateTime @default(now())
+
+  @@index([time])
+}
+
+/// รายละเอียด/รูปเพิ่มเติมของห้อง — key = `${project}_${building}_${room}`
+model RoomDetail {
+  key         String   @id
+  description String   @default("")
+  images      Json     @default("[]")
+  updatedAt   DateTime @updatedAt
 }

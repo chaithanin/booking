@@ -1,0 +1,94 @@
+@import url('https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;600;700&family=Sarabun:wght@300;400;600&display=swap');
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Sarabun", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Kanit", sans-serif;
+}
+
+:root {
+  --gold: #c9a84c;
+  --gold-light: #e8c76a;
+  --bg-dark: #ffffff;
+  --bg-panel: #f8fafc;
+  --bg-hover: #f1f5f9;
+  --border-color: #e2e8f0;
+  --text-primary: #0f172a;
+  --text-muted: #64748b;
+  --color-green: #10b981;
+  --color-orange: #f59e0b;
+  --color-yellow: #facc15;
+  --color-red: #ef4444;
+}
+
+@layer base {
+  body {
+    @apply bg-slate-50 text-slate-900 font-sans antialiased overflow-hidden;
+  }
+}
+
+@media print {
+  @page {
+    size: A4 landscape;
+    margin: 4mm;
+  }
+  
+  body {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .print-fit-page {
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 auto !important;
+    zoom: 1 !important; /* Reset zoom */
+  }
+
+  /* Make sure table text doesn't overflow */
+  .print-fit-page table td, 
+  .print-fit-page table th {
+    padding: 1px 0px !important; /* Reduce padding fully */
+  }
+}
+
+.room-dot {
+  @apply absolute w-7 h-7 rounded-full -translate-x-1/2 -translate-y-1/2 border-2 border-white/55 cursor-pointer transition-all duration-150;
+}
+
+.room-dot:hover {
+  @apply scale-150 z-10;
+}
+
+.room-dot.Available {
+  background-color: var(--color-green);
+  box-shadow: 0 0 6px var(--color-green);
+}
+
+.room-dot.Pending {
+  background-color: var(--color-orange);
+  box-shadow: 0 0 6px var(--color-orange);
+}
+
+.room-dot.Booked {
+  background-color: var(--color-red);
+  box-shadow: 0 0 6px var(--color-red);
+}
+
+.room-dot.Waiting_Payment {
+  background-color: var(--color-yellow);
+  box-shadow: 0 0 6px var(--color-yellow);
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  @apply bg-transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  @apply bg-[#2a2a38] rounded-full hover:bg-[#3a3a48] transition-colors;
+}

@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 320" width="800" height="320">
+  <defs>
+    <linearGradient id="p_wave" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#8ed8f8" stop-opacity="0.1" />
+      <stop offset="25%" stop-color="#38a9e0" stop-opacity="0.7" />
+      <stop offset="50%" stop-color="#0288c5" stop-opacity="0.95" />
+      <stop offset="75%" stop-color="#38a9e0" stop-opacity="0.7" />
+      <stop offset="100%" stop-color="#8ed8f8" stop-opacity="0.1" />
+    </linearGradient>
+    <linearGradient id="p_blue" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#079ce2" />
+      <stop offset="100%" stop-color="#0077b5" />
+    </linearGradient>
+  </defs>
+
+  <!-- Top leaves over I and S -->
+  <g transform="translate(575, 48)">
+    <!-- Left leaf -->
+    <path d="M 0,22 C -18,12 -18,-8 6,-18 C 16,-4 14,14 0,22 Z" fill="#8ec339" />
+    <!-- Right leaf -->
+    <path d="M 5,20 C 20,10 32,-3 38,-16 C 22,-22 8,-8 5,20 Z" fill="#b1d334" />
+  </g>
+
+  <!-- PARADISE -->
+  <text x="400" y="155" text-anchor="middle" font-family="'Cinzel', 'Playfair Display', 'Times New Roman', 'Georgia', serif" font-size="120" font-weight="900" fill="url(#p_blue)" letter-spacing="10">PARADISE</text>
+
+  <!-- Wave Swoosh -->
+  <path d="M 30,195 Q 400,165 770,205 Q 400,185 30,195 Z" fill="url(#p_wave)" />
+  <path d="M 90,197 Q 400,172 710,203 Q 400,183 90,197 Z" fill="#0288c5" opacity="0.55" />
+
+  <!-- OCEAN VIEW with center leaves -->
+  <text x="245" y="295" text-anchor="middle" font-family="'Montserrat', 'Helvetica Neue', 'Arial', sans-serif" font-size="58" font-weight="500" fill="#4a4e54" letter-spacing="24">OCEAN</text>
+  
+  <!-- Center leaves -->
+  <g transform="translate(400, 276)">
+    <path d="M -1,13 C -13,6 -13,-7 4,-14 C 12,-3 10,8 -1,13 Z" fill="#8ec339" />
+    <path d="M 3,11 C 11,4 20,-3 24,-11 C 13,-13 4,-5 3,11 Z" fill="#b1d334" />
+  </g>
+
+  <text x="555" y="295" text-anchor="middle" font-family="'Montserrat', 'Helvetica Neue', 'Arial', sans-serif" font-size="58" font-weight="500" fill="#4a4e54" letter-spacing="24">VIEW</text>
+</svg>

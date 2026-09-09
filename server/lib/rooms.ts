@@ -1,0 +1,196 @@
+import type { Room as DbRoom } from "@prisma/client";
+
+/** รูปแบบข้อมูลห้องที่ frontend ใช้ (เหมือน Google Sheet เดิม) */
+export interface ClientRoom {
+  Project: string;
+  Building: string;
+  Floor: string;
+  Room: string;
+  Status: string;
+  Size: string;
+  SizeValue: number;
+  View: string;
+  Price: number;
+  PriceTC: number;
+  PriceFQ: number;
+  PriceTQ: number;
+  Type: string;
+  LastUpdate: string;
+  Note: string;
+  Customer: string;
+  Mobile: string;
+  Sale: string;
+  Agency: string;
+  Quota: string;
+  Payment: string;
+  BookingID: string;
+  BookingTime: string;
+  locked_by?: string;
+  lock_expires_at?: number;
+}
+
+export const ROOM_STATUSES = ["Available", "Pending", "Waiting Payment", "Booked"] as const;
+export type RoomStatus = (typeof ROOM_STATUSES)[number];
+
+export function toClientRoom(r: DbRoom): ClientRoom {
+  const lockActive = !!r.lockedBy && !!r.lockExpires && r.lockExpires.getTime() > Date.now();
+  return {
+    Project: r.project,
+    Building: r.building,
+    Floor: r.floor,
+    Room: r.room,
+    Status: r.status,
+    Size: r.size,
+    SizeValue: r.sizeValue,
+    View: r.view,
+    Price: r.price,
+    PriceTC: r.priceTC,
+    PriceFQ: r.priceFQ,
+    PriceTQ: r.priceTQ,
+    Type: r.type,
+    LastUpdate: r.lastUpdate.toISOString(),
+    Note: r.note,
+    Customer: r.customer,
+    Mobile: r.mobile,
+    Sale: r.sale,
+    Agency: r.agency,
+    Quota: r.quota,
+    Payment: r.payment,
+    BookingID: r.bookingId,
+    BookingTime: r.bookingTime ? r.bookingTime.toISOString() : "",
+    ...(lockActive ? { locked_by: r.lockedBy!, lock_expires_at: r.lockExpires!.getTime() } : {}),
+  };
+}
+
+const parseNum = (val: unknown): number => {
+  if (typeof val === "number") return isFinite(val) ? val : 0;
+  if (typeof val === "string") {
+    const n = Number(val.replace(/[^0-9.-]+/g, ""));
+    return isNaN(n) ? 0 : n;
+  }
+  return 0;
+};
+
+export function normalizeStatus(raw: unknown): RoomStatus {
+  const s = String(raw ?? "").trim();
+  const u = s.toUpperCase();
+  if (u === "SOLD" || u === "BOOKED") return "Booked";
+  if (u === "PENDING" || u === "RESERVED" || s === "จองแล้ว") return "Pending";
+  if (u === "WAITING PAYMENT" || u === "WAITING" || s === "รอชำระเงิน") return "Waiting Payment";
+  return "Available";
+}
+
+/**
+ * แปลงข้อมูลดิบ (จาก Google Sheet / CSV / JSON) ให้เป็นรูปแบบมาตรฐาน
+ * ตรรกะเดียวกับ fetchRooms() ฝั่ง client เดิม เพื่อให้ตรวจจับโครงการ/ตึก/ชั้นได้เหมือนกัน
+ */
+export function normalizeImportRow(item: Record<string, unknown>) {
+  const get = (...keys: string[]) => {
+    for (const k of keys) {
+      if (item[k] !== undefined && item[k] !== null && String(item[k]).trim() !== "") return item[k];
+    }
+    return "";
+  };
+
+  const roomCode = String(get("Room", "room", "Unit", "unit")).trim().toUpperCase();
+  let buildingCode = String(get("Building", "building")).trim().toUpperCase();
+  const rawProject = String(get("Project", "project", "A")).trim();
+  const p = rawProject.toUpperCase();
+  if (buildingCode.startsWith("BUILDING ")) buildingCode = buildingCode.replace("BUILDING ", "").trim();
+  const roomPrefix = roomCode.charAt(0);
+
+  const isLumina = p.includes("LUMINA") || buildingCode.includes("LUMINA") || roomCode.startsWith("PLOT") || (roomCode.startsWith("L") && !roomCode.startsWith("LOV"));
+  const isOlympus = p.includes("OLYMPUS") || p.includes("OPL") || ["APOLLO", "BARCELON", "BARCELONA", "CORSICA", "DELOS", "EDEN", "FLORENCE"].some((b) => buildingCode.includes(b) || roomCode.includes(b)) || ["APL", "BCN", "CSC", "DLS", "EDN", "FLR"].some((x) => roomCode.startsWith(x));
+  const isHarmonia = p.includes("HARMONIA") || p.includes("HAR") || ["APUS", "BELLA", "CASTRO", "DIAMOND"].some((b) => buildingCode.includes(b) || roomCode.includes(b)) || ["APU", "BEL", "CAS", "DIA"].some((x) => roomCode.startsWith(x));
+  const isCgt = p.includes("CITY GARDEN TOWER") || (p.includes("TOWER") && !p.includes("HARMONIA")) || p.includes("CGT") || roomCode.startsWith("TWW");
+  const isCgp = p.includes("CITY GARDEN PATTAYA") || p === "CGP" || roomCode.startsWith("CGP");
+  const isCgpr = p.includes("PRATUMNAK") || p.includes("CGPR") || roomCode.startsWith("PTN");
+  const isPov = p.includes("PARADISE") || p.includes("POV") || roomCode.startsWith("POV");
+  const isTcp = p.includes("CLOUD") || p.includes("TCP") || p.includes("TCD") || roomCode.startsWith("TCD");
+  const isCgtr = p.includes("TROPICANA") || p.includes("CGTR") || roomCode.startsWith("TPN");
+  const isLoveit = !isLumina && !isOlympus && !isHarmonia && !isCgt && !isCgp && !isCgpr && !isPov && !isTcp && !isCgtr &&
+    (p.includes("LOVEIT") || p.includes("LOVE IT") || ["A", "B", "C", "D"].includes(buildingCode) || ["A", "B", "C", "D"].includes(roomPrefix) || !p);
+
+  let project = rawProject;
+  let floor = String(get("Floor", "floor")).trim();
+  const floorFromCode = () => {
+    if (!floor || isNaN(Number(floor))) {
+      const m = roomCode.match(/(\d{3,4})/);
+      if (m) floor = m[1].slice(0, -2);
+    }
+  };
+
+  if (isLumina) { project = "Project LUMINA"; buildingCode = "LUMINA"; if (!floor) floor = "1"; }
+  else if (isOlympus) {
+    project = "OLYMPUS";
+    const map: [string, string][] = [["APOLLO", "APL"], ["BARCELON", "BCN"], ["CORSICA", "CSC"], ["DELOS", "DLS"], ["EDEN", "EDN"], ["FLORENCE", "FLR"]];
+    const hit = map.find(([n, c]) => buildingCode.includes(n) || roomCode.includes(n) || roomCode.startsWith(c));
+    buildingCode = hit ? hit[0] : buildingCode || "OLYMPUS";
+    floorFromCode();
+  } else if (isHarmonia) {
+    project = "HARMONIA";
+    const map: [string, string][] = [["APUS", "APU"], ["BELLA", "BEL"], ["CASTRO", "CAS"], ["DIAMOND", "DIA"]];
+    const hit = map.find(([n, c]) => buildingCode.includes(n) || roomCode.includes(n) || roomCode.startsWith(c));
+    buildingCode = hit ? hit[0] : buildingCode || "HARMONIA";
+    floorFromCode();
+  } else if (isCgt) { project = "CITY GARDEN TOWER"; buildingCode = "TOWER"; floorFromCode(); }
+  else if (isCgp) {
+    project = "CITY GARDEN PATTAYA";
+    const m = roomCode.match(/CGP\s*([A-D])?(\d{3,4})/);
+    if (m) { if (m[1]) buildingCode = m[1]; if (!floor) floor = m[2].slice(0, -2); }
+  } else if (isCgpr) { project = "CITY GARDEN PRATUMNAK"; buildingCode = "B"; floorFromCode(); }
+  else if (isPov) { project = "PARADISE OCEAN VIEW"; buildingCode = "POV"; floorFromCode(); }
+  else if (isTcp) { project = "THE CLOUD PATTAYA"; buildingCode = "THE CLOUD"; floorFromCode(); }
+  else if (isCgtr) { project = "CITY GARDEN TROPICANA"; buildingCode = "TROPICANA"; floorFromCode(); }
+  else if (isLoveit) {
+    project = "Project LOVEIT";
+    if (["A", "B", "C", "D"].includes(roomPrefix)) buildingCode = roomPrefix;
+    const m = roomCode.match(/^([A-D])(\d{1,2})(\d{2})$/);
+    if (m) floor = m[2];
+  }
+
+  const priceTC = parseNum(get("PriceTC", "priceTC", "price_tc", "TC"));
+  const priceFQ = parseNum(get("PriceFQ", "priceFQ", "price_fq", "FQ"));
+  const priceTQ = parseNum(get("PriceTQ", "priceTQ", "price_tq", "TQ"));
+  const price = parseNum(get("Price", "price")) || priceTC || priceFQ || priceTQ || 0;
+  const size = String(get("Size", "size"));
+  const sizeValue = parseNum(size) || parseNum(get("SizeValue", "sizeValue", "size_value")) || 0;
+
+  const bookingTimeRaw = String(get("BookingTime", "bookingTime", "booking_time"));
+  const lastUpdateRaw = String(get("LastUpdate", "lastUpdate", "last_update", "timestamp"));
+
+  return {
+    project,
+    building: buildingCode || (roomPrefix.match(/[A-D]/) ? roomPrefix : ""),
+    floor,
+    room: roomCode,
+    status: normalizeStatus(get("Status", "status")),
+    size,
+    sizeValue,
+    view: String(get("View", "view")),
+    price,
+    priceTC: priceTC || price,
+    priceFQ: priceFQ || price,
+    priceTQ: priceTQ || price,
+    type: String(get("Type", "type")),
+    quota: String(get("Quota", "quota")).toUpperCase(),
+    payment: String(get("Payment", "payment")),
+    customer: String(get("Customer", "customer", "Customer Name")),
+    mobile: String(get("Mobile", "mobile")),
+    sale: String(get("Sale", "sale", "Sale Name")),
+    agency: String(get("Agency", "agency", "Agency Name")),
+    note: String(get("Note", "note")),
+    bookingId: String(get("BookingID", "Booking ID", "bookingId", "booking_id")),
+    bookingTime: bookingTimeRaw && !isNaN(new Date(bookingTimeRaw).getTime()) ? new Date(bookingTimeRaw) : null,
+    lastUpdate: lastUpdateRaw && !isNaN(new Date(lastUpdateRaw).getTime()) ? new Date(lastUpdateRaw) : new Date(),
+  };
+}
+
+/** โครงการ LOVEIT (ตึก A–D) ที่ต้องคุมโควตาต่างชาติ 49% ตามพื้นที่ */
+export function isQuotaControlled(project: string, building: string): boolean {
+  const p = project.toUpperCase();
+  const b = building.toUpperCase();
+  return p.includes("LOVEIT") || p.includes("LOVE IT") || ["A", "B", "C", "D"].includes(b);
+}
+
+export const FQ_LIMIT_PERCENT = 49;

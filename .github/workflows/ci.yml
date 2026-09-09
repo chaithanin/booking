@@ -1,0 +1,85 @@
+# CI: ทุก pull request และทุก push ไป main
+#   typecheck -> build -> migrate + seed บน PostgreSQL จริง -> start server -> smoke test
+# CD: เมื่อ merge เข้า main แล้ว Cloud Build trigger (booking-main, cloudbuild.yaml) จะ build image,
+#     migrate Cloud SQL และ deploy Cloud Run ให้อัตโนมัติ (ดู docs/deploy-gcp.md)
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: typecheck · build · smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: booking
+          POSTGRES_PASSWORD: booking
+          POSTGRES_DB: booking
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U booking"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql://booking:booking@localhost:5432/booking?schema=public
+      SESSION_SECRET: ci-only-session-secret-not-for-production
+      SEED_ADMIN_PASSWORD: ci-admin-pass
+      SEED_STAFF_PASSWORD: ci-staff-pass
+      PORT: 3000
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Build (Vite + server bundle)
+        run: npm run build
+
+      - name: Migrate database
+        run: npm run db:migrate
+
+      - name: Seed database
+        run: npm run db:seed
+
+      - name: Start server
+        run: |
+          NODE_ENV=production node dist/server.cjs > server.log 2>&1 &
+          echo $! > server.pid
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:3000/api/health && break
+            sleep 1
+          done
+
+      - name: Smoke test
+        run: node scripts/smoke-test.mjs --url http://localhost:3000 --user admin --password "$SEED_ADMIN_PASSWORD"
+
+      - name: Server log (on failure)
+        if: failure()
+        run: cat server.log || true
+
+      - name: Docker image builds
+        if: github.event_name == 'pull_request'
+        run: docker build -t booking-ci:${{ github.sha }} .

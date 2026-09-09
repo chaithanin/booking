@@ -58,6 +58,8 @@ npm run dev               # เปิด http://localhost:3000 (Vite dev server 
 
 ## Deploy บน Google Cloud
 
+โปรดักชัน: **https://booking.chaithanin.com**
+
 ```bash
 gcloud auth login && gcloud config set project ctn-booking
 ./deploy/setup-gcp.sh        # ตั้งค่าครั้งแรก + build + migrate + deploy + seed

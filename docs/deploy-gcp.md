@@ -11,6 +11,11 @@
 | ความลับ | **Secret Manager** `booking-database-url`, `booking-session-secret` | ฉีดเข้า Cloud Run เป็น env var |
 | CI/CD | **Cloud Build** (`cloudbuild.yaml`) | build → push → migrate → deploy |
 
+## โดเมน
+
+โปรดักชันใช้โดเมน **https://booking.chaithanin.com** (Cloud Run domain mapping / DNS ชี้ไปที่ service `booking`)
+ตรวจสถานะใบรับรอง SSL ได้ด้วย `gcloud beta run domain-mappings describe --domain=booking.chaithanin.com --region=asia-southeast1`
+
 ## ตั้งค่าครั้งแรก
 
 ต้องมี [gcloud CLI](https://cloud.google.com/sdk/docs/install) ที่ล็อกอินด้วยบัญชีที่เป็น Owner/Editor ของโปรเจค และเปิด billing แล้ว

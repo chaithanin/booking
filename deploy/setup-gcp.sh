@@ -87,11 +87,14 @@ for s in booking-database-url booking-session-secret; do
   gcloud secrets add-iam-policy-binding "$s" --member="serviceAccount:${RUN_SA_EMAIL}" \
     --role=roles/secretmanager.secretAccessor >/dev/null
 done
-# Cloud Build ต้อง deploy Cloud Run, รัน job และใช้ service account ด้านบนได้
-CB_SA="${PROJECT_NUMBER}@cloudbuild.gserviceaccount.com"
-for role in roles/run.admin roles/iam.serviceAccountUser roles/artifactregistry.writer; do
-  gcloud projects add-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:${CB_SA}" \
-    --role="$role" --condition=None >/dev/null
+# Cloud Build ต้อง อ่าน source จาก GCS, เขียน log, push image, deploy Cloud Run, รัน job และใช้ service account ด้านบนได้
+# โปรเจคใหม่ Cloud Build ใช้ Compute Engine default SA; โปรเจคเก่าใช้ *@cloudbuild.gserviceaccount.com — ให้สิทธิ์ทั้งคู่
+CB_ROLES=(roles/storage.objectViewer roles/logging.logWriter roles/artifactregistry.writer roles/run.admin roles/iam.serviceAccountUser)
+for sa in "${PROJECT_NUMBER}-compute@developer.gserviceaccount.com" "${PROJECT_NUMBER}@cloudbuild.gserviceaccount.com"; do
+  for role in "${CB_ROLES[@]}"; do
+    gcloud projects add-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:${sa}" \
+      --role="$role" --condition=None >/dev/null 2>&1 || true
+  done
 done
 
 log "6/7 Cloud Run Jobs (migrate / seed) — สร้างด้วย image ชั่วคราว จะถูกอัปเดตตอน build"

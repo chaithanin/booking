@@ -1,5 +1,6 @@
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
+import { getMarinaPlanUrl } from '../marina';
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -83,6 +84,11 @@ export function getFloorPlanUrl(room: any) {
 
   if (projName.includes('LUMINA')) {
     return `/LUMINA/Lumina.jpg?v=${APP_CACHE_BUSTER}`;
+  }
+
+  if (projName.includes('MARINA')) {
+    const url = getMarinaPlanUrl(parseRoomCode(room).floor, [String(room.Room || '').replace(/[^0-9]/g, '').slice(-2).padStart(2, '0')]);
+    return url ? `${url}?v=${APP_CACHE_BUSTER}` : undefined;
   }
 
   if (projName.includes('LOVEIT') || projName.includes('LOVE IT') || ['A', 'B', 'C', 'D'].includes(b)) {

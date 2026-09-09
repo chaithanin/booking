@@ -5,6 +5,7 @@ import { X, MapPin, Ruler, Eye, Tag, Calendar, User, Phone, CheckCircle2, Clock,
 import { motion, AnimatePresence } from 'motion/react';
 import { OtherProjectEditModal } from './OtherProjectEditModal';
 import { apiFetch } from '../lib/apiClient';
+import { getMarinaRoomTypeImage } from '../marina';
 import { QuotationModal } from './QuotationModal';
 
 interface RoomDetailsModalProps {
@@ -101,6 +102,11 @@ export const getRoomPreview = (room: Room, extraImages: string[] = []) => {
     }
     
     const projName = String((room as any).Project || '').toUpperCase().trim();
+
+    if (projName.includes('MARINA')) {
+      const marinaImg = getMarinaRoomTypeImage(room.Type);
+      if (marinaImg) return marinaImg;
+    }
 
     const roomType = String(room.Type || '').trim();
     const b = String(room.Building || '').toUpperCase().trim();

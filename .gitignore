@@ -47,3 +47,7 @@ next-env.d.ts
 
 # build output
 dist/
+
+# ข้อมูลห้องที่ดึง/ดาวน์โหลดมาเพื่อนำเข้า (มีข้อมูลลูกค้า ห้าม commit)
+rooms.json
+rooms.csv

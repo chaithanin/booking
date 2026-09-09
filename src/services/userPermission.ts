@@ -34,6 +34,7 @@ export const filterRoomsByUserPermission = (rooms: Room[], userConfig: UserPermi
       else if (p.includes("OLYMPUS") || p.includes("OPL")) roomProj = 'olympus';
       else if (p.includes("HARMONIA") || p.includes("HAR")) roomProj = 'harmonia';
       else if (p.includes("TOWER") || p.includes("CGT")) roomProj = 'cgt';
+      else if (p.includes("MARINA")) roomProj = 'marina';
       
       const projectConfig = userConfig.projects[roomProj];
       if (projectConfig && projectConfig.enabled === false) return false;

@@ -817,6 +817,50 @@ const SuccessView: React.FC<{
   );
 };
 
+/** โครงการที่แสดงเป็นแท็บแบบ "other" (จัดกลุ่มตามชื่อ Project ในข้อมูลห้อง) */
+type OtherProjectTabConfig = { label: string; name: string; img: string; slot: "afterLumina" | "end" };
+export const OTHER_PROJECT_TABS: OtherProjectTabConfig[] = [
+  { label: "Marina", name: "MARINA GOLDEN BAY VICTORIA", img: "/MGB.png", slot: "afterLumina" },
+  { label: "Pattaya", name: "CITY GARDEN PATTAYA", img: "/CGT.jpg", slot: "end" },
+  { label: "Pratumnak", name: "CITY GARDEN PRATUMNAK", img: "/CGP.jpg", slot: "end" },
+  { label: "Paradise", name: "PARADISE OCEAN VIEW", img: "/Paradise.svg", slot: "end" },
+  { label: "The Cloud", name: "THE CLOUD PATTAYA", img: "/TC.jpg", slot: "end" },
+  { label: "Tropicana", name: "CITY GARDEN TROPICANA", img: "/Tropicana.svg", slot: "end" },
+];
+
+const OtherProjectTab: React.FC<{ proj: OtherProjectTabConfig; active: boolean; onSelect: () => void }> = ({ proj, active, onSelect }) => (
+  <div
+    className="flex flex-col items-center justify-center shrink-0 group cursor-pointer"
+    onClick={onSelect}
+    title={proj.name}
+  >
+    <div
+      className={cn(
+        "flex items-center justify-center rounded-xl border-2 w-[68px] h-[52px] shrink-0 bg-white p-1 shadow-sm transition-all duration-300",
+        active
+          ? "opacity-100 scale-105 border-slate-900 shadow-md bg-slate-900/5 ring-1 ring-slate-900/15"
+          : "opacity-75 group-hover:opacity-100 border-slate-200 group-hover:border-slate-400"
+      )}
+    >
+      <img
+        src={proj.img}
+        alt={proj.label}
+        className="max-w-full max-h-full object-contain rounded-lg"
+        referrerPolicy="no-referrer"
+        onError={(e) => {
+          (e.target as HTMLImageElement).src = `https://placehold.co/68x52/FFF/000?text=${encodeURIComponent(proj.label)}`;
+        }}
+      />
+    </div>
+    <span className={cn(
+      "text-[10px] font-bold tracking-tight leading-tight mt-1 text-center whitespace-nowrap transition-colors",
+      active ? "text-slate-950 font-black" : "text-slate-500 group-hover:text-slate-800"
+    )}>
+      {proj.label}
+    </span>
+  </div>
+);
+
 export const getProjectType = (r: any): "lumina" | "loveit" | "olympus" | "harmonia" | "cgt" | "other" => {
   const p = String(r.Project || "").toUpperCase().trim();
   const b = String(r.Building || "").toUpperCase().trim();
@@ -2040,6 +2084,21 @@ export default function App() {
                 </span>
               </div>
 
+              {/* MARINA GOLDEN BAY VICTORIA (แสดงต่อจาก Lumina) */}
+              {OTHER_PROJECT_TABS.filter((proj) => proj.slot === "afterLumina").map((proj) => (
+                <OtherProjectTab
+                  key={proj.name}
+                  proj={proj}
+                  active={activeProject === "other" && selectedFloor === proj.name}
+                  onSelect={() => {
+                    setActiveProject("other");
+                    setSelectedBuilding("ALL");
+                    setSelectedFloor(proj.name);
+                    setViewMode("seller");
+                  }}
+                />
+              ))}
+
               {/* Project OLYMPUS */}
               <div
                 className="flex flex-col items-center justify-center shrink-0 group cursor-pointer"
@@ -2155,51 +2214,18 @@ export default function App() {
               </div>
 
               {/* Other Projects: PATTAYA, PRATUMNAK, PARADISE, THE CLOUD, TROPICANA */}
-              {[
-                { label: "Pattaya", name: "CITY GARDEN PATTAYA", img: "/CGT.jpg" },
-                { label: "Pratumnak", name: "CITY GARDEN PRATUMNAK", img: "/CGP.jpg" },
-                { label: "Paradise", name: "PARADISE OCEAN VIEW", img: "/Paradise.svg" },
-                { label: "The Cloud", name: "THE CLOUD PATTAYA", img: "/TC.jpg" },
-                { label: "Tropicana", name: "CITY GARDEN TROPICANA", img: "/Tropicana.svg" },
-              ].map((proj) => (
-                <div
+              {OTHER_PROJECT_TABS.filter((proj) => proj.slot === "end").map((proj) => (
+                <OtherProjectTab
                   key={proj.name}
-                  className="flex flex-col items-center justify-center shrink-0 group cursor-pointer"
-                  onClick={() => {
+                  proj={proj}
+                  active={activeProject === "other" && selectedFloor === proj.name}
+                  onSelect={() => {
                     setActiveProject("other");
                     setSelectedBuilding("ALL");
                     setSelectedFloor(proj.name);
                     setViewMode("seller");
                   }}
-                  title={proj.name}
-                >
-                  <div
-                    className={cn(
-                      "flex items-center justify-center rounded-xl border-2 w-[68px] h-[52px] shrink-0 bg-white p-1 shadow-sm transition-all duration-300",
-                      activeProject === "other" && selectedFloor === proj.name
-                        ? "opacity-100 scale-105 border-slate-900 shadow-md bg-slate-900/5 ring-1 ring-slate-900/15"
-                        : "opacity-75 group-hover:opacity-100 border-slate-200 group-hover:border-slate-400"
-                    )}
-                  >
-                    <img
-                      src={proj.img}
-                      alt={proj.label}
-                      className="max-w-full max-h-full object-contain rounded-lg"
-                      referrerPolicy="no-referrer"
-                      onError={(e) => {
-                        (e.target as HTMLImageElement).src = `https://placehold.co/68x52/FFF/000?text=${encodeURIComponent(proj.label)}`;
-                      }}
-                    />
-                  </div>
-                  <span className={cn(
-                    "text-[10px] font-bold tracking-tight leading-tight mt-1 text-center whitespace-nowrap transition-colors",
-                    activeProject === "other" && selectedFloor === proj.name
-                      ? "text-slate-950 font-black"
-                      : "text-slate-500 group-hover:text-slate-800"
-                  )}>
-                    {proj.label}
-                  </span>
-                </div>
+                />
               ))}
             </div>
 

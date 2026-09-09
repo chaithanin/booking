@@ -257,6 +257,7 @@ export const filterUnitsByAgencyPermission = (
       else if (p.includes("OLYMPUS") || p.includes("OPL")) roomProj = 'olympus';
       else if (p.includes("HARMONIA") || p.includes("HAR")) roomProj = 'harmonia';
       else if (p.includes("TOWER") || p.includes("CGT")) roomProj = 'cgt';
+      else if (p.includes("MARINA")) roomProj = 'marina';
       
       const perms = getAssignedProjectsForAgency(agencyId);
       const matched = perms.find((p) => p.project_id === roomProj);
@@ -332,6 +333,7 @@ export const getProjectSummaryData = (projectId: string, rooms: Room[]): Project
     if (projectId === 'olympus') return p.includes('olympus') || p.includes('opl');
     if (projectId === 'harmonia') return p.includes('harmonia') || p.includes('har');
     if (projectId === 'cgt') return p.includes('tower') || p.includes('cgt');
+    if (projectId === 'marina') return p.includes('marina');
     return true;
   });
 
@@ -357,6 +359,9 @@ export const getProjectSummaryData = (projectId: string, rooms: Room[]): Project
   } else if (projectId === 'cgt') {
     image = '/CGT.jpg';
     promo = 'City Center High-Rise • Prime Investment';
+  } else if (projectId === 'marina') {
+    image = '/MGB.png';
+    promo = 'Marina Golden Bay Pattaya • Sea View Residences';
   }
 
   return {

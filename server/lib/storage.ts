@@ -19,7 +19,7 @@ export function isDataUri(s: string): boolean {
 
 /** ชื่อไฟล์ใน bucket: room-details/<key>/<sha1>.<ext> — เนื้อหาเดิมได้ชื่อเดิม (idempotent) */
 export function objectPathFor(key: string, mime: string, bytes: Buffer): string {
-  const safeKey = key.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 120);
+  const safeKey = key.replace(/[^A-Za-z0-9_-]+/g, "_").slice(0, 120); // ตัดจุด/สแลชออก กัน path traversal
   const hash = createHash("sha1").update(bytes).digest("hex").slice(0, 20);
   return `room-details/${safeKey}/${hash}.${EXT[mime.toLowerCase()] ?? "bin"}`;
 }

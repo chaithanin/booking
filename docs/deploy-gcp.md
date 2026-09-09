@@ -75,6 +75,16 @@ gcloud builds submit --config=cloudbuild.yaml --substitutions=_TAG=$(git rev-par
    ```
 3. commit โฟลเดอร์ `prisma/migrations/` แล้ว push — Cloud Build จะ apply ให้บน Cloud SQL
 
+## ล้างฐานข้อมูลแล้วเริ่มใหม่ (ข้อมูลหายทั้งหมด)
+
+ใช้เมื่อ migration ล้มเพราะมีตารางเก่าค้างอยู่ หรือต้องการเริ่มจากศูนย์ระหว่างทดสอบ:
+
+```bash
+gcloud run jobs execute booking-migrate --region=asia-southeast1 --wait --args=reset
+gcloud builds submit --config=cloudbuild.yaml --substitutions=_TAG=$(git rev-parse --short HEAD)   # migrate + deploy ใหม่
+gcloud run jobs execute booking-seed --region=asia-southeast1 --wait
+```
+
 ## ดู log / แก้ปัญหา
 
 ```bash

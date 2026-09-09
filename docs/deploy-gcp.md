@@ -50,6 +50,20 @@ npm run import:rooms -- rooms.csv --url https://booking-xxxxx-as.a.run.app --use
 - เพิ่ม `--replace` ถ้าต้องการลบห้องที่ไม่อยู่ในไฟล์ (เฉพาะโครงการที่ปรากฏในไฟล์)
 - ก่อนนำเข้าครั้งแรกบน production ควรลบห้องตัวอย่างด้วย `--replace` หรือ seed ด้วย `SEED_SAMPLE_DATA=false`
 
+### รวมชื่อโครงการที่สะกดต่างกัน
+
+ตัวนำเข้ารวมชื่อโครงการที่ต่างกันแค่ช่องว่าง/ขีด และตัดคำต่อท้าย `NO ACTIVE` / `NO ACTVE` ให้อัตโนมัติ
+(เช่น `MARINA GOLDEN BAY VICTORIA- NO ACTIVE` → `MARINA GOLDEN BAY VICTORIA` และบันทึก `NO ACTIVE` ไว้ในช่อง Note)
+ถ้าต้องการรวมชื่อของข้อมูลที่อยู่ในฐานข้อมูลแล้วโดยไม่นำเข้าใหม่:
+
+```bash
+TOKEN=$(curl -s -X POST https://booking.chaithanin.com/api/auth/login -H 'Content-Type: application/json' \
+  -d '{"username":"admin","password":"<รหัส admin>"}' | python3 -c 'import sys,json;print(json.load(sys.stdin)["token"])')
+curl -s -X POST https://booking.chaithanin.com/api/admin/rooms/normalize-projects -H "Authorization: Bearer $TOKEN"
+```
+
+ผลลัพธ์แสดงจำนวนที่เปลี่ยนชื่อ (`renamed`) / รวมห้องซ้ำ (`merged`) และจำนวนห้องต่อโครงการ
+
 ## Deploy ครั้งถัดไป
 
 **อัตโนมัติ (แนะนำ):** เชื่อม GitHub กับ Cloud Build แล้วสร้าง trigger ที่ branch `main`

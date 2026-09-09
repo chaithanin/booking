@@ -30,6 +30,23 @@ export interface ClientRoom {
 }
 
 export const ROOM_STATUSES = ["Available", "Pending", "Waiting Payment", "Booked"] as const;
+
+const INACTIVE_SUFFIX = /[\s\-–—]*\(?\b(?:NO\s*ACTIVE|NO\s*ACTVE|NOT\s*ACTIVE|INACTIVE|IN\s*ACTIVE)\b\)?\s*$/i;
+
+/**
+ * รวมชื่อโครงการที่สะกดต่างกันให้เป็นชื่อเดียว เช่น
+ * "MARINA GOLDEN BAY VICTORIA NO ACTIVE", "MARINA GOLDEN BAY VICTORIA- NO ACTVE" → "MARINA GOLDEN BAY VICTORIA"
+ * คืนค่า inactive = true ถ้าชื่อเดิมมีคำว่า NO ACTIVE
+ */
+export function canonicalProjectName(raw: unknown): { name: string; inactive: boolean } {
+  let name = String(raw ?? "").replace(/\s+/g, " ").trim();
+  const inactive = INACTIVE_SUFFIX.test(name);
+  if (inactive) name = name.replace(INACTIVE_SUFFIX, "");
+  name = name.replace(/[\s\-–—]+$/g, "").replace(/\s+/g, " ").trim();
+  return { name, inactive };
+}
+
+export const INACTIVE_NOTE = "NO ACTIVE";
 export type RoomStatus = (typeof ROOM_STATUSES)[number];
 
 export function toClientRoom(r: DbRoom): ClientRoom {
@@ -85,16 +102,20 @@ export function normalizeStatus(raw: unknown): RoomStatus {
  * ตรรกะเดียวกับ fetchRooms() ฝั่ง client เดิม เพื่อให้ตรวจจับโครงการ/ตึก/ชั้นได้เหมือนกัน
  */
 export function normalizeImportRow(item: Record<string, unknown>) {
+  // ชื่อคอลัมน์จาก CSV อาจมีช่องว่างหน้า/หลัง (เช่น "Customer ") จึงเทียบแบบตัดช่องว่างและไม่สนตัวพิมพ์
+  const normalizedItem: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(item)) normalizedItem[k.trim().toLowerCase()] = v;
   const get = (...keys: string[]) => {
     for (const k of keys) {
-      if (item[k] !== undefined && item[k] !== null && String(item[k]).trim() !== "") return item[k];
+      const v = normalizedItem[k.trim().toLowerCase()];
+      if (v !== undefined && v !== null && String(v).trim() !== "") return v;
     }
     return "";
   };
 
   const roomCode = String(get("Room", "room", "Unit", "unit")).trim().toUpperCase();
   let buildingCode = String(get("Building", "building")).trim().toUpperCase();
-  const rawProject = String(get("Project", "project", "A")).trim();
+  const { name: rawProject, inactive } = canonicalProjectName(get("Project", "project", "A"));
   const p = rawProject.toUpperCase();
   if (buildingCode.startsWith("BUILDING ")) buildingCode = buildingCode.replace("BUILDING ", "").trim();
   const roomPrefix = roomCode.charAt(0);
@@ -149,9 +170,9 @@ export function normalizeImportRow(item: Record<string, unknown>) {
     if (m) floor = m[2];
   }
 
-  const priceTC = parseNum(get("PriceTC", "priceTC", "price_tc", "TC"));
-  const priceFQ = parseNum(get("PriceFQ", "priceFQ", "price_fq", "FQ"));
-  const priceTQ = parseNum(get("PriceTQ", "priceTQ", "price_tq", "TQ"));
+  const priceTC = parseNum(get("PriceTC", "Price TC", "priceTC", "price_tc", "TC"));
+  const priceFQ = parseNum(get("PriceFQ", "Price FQ", "priceFQ", "price_fq", "FQ"));
+  const priceTQ = parseNum(get("PriceTQ", "Price TQ", "priceTQ", "price_tq", "TQ"));
   const price = parseNum(get("Price", "price")) || priceTC || priceFQ || priceTQ || 0;
   const size = String(get("Size", "size"));
   const sizeValue = parseNum(size) || parseNum(get("SizeValue", "sizeValue", "size_value")) || 0;
@@ -179,7 +200,11 @@ export function normalizeImportRow(item: Record<string, unknown>) {
     mobile: String(get("Mobile", "mobile")),
     sale: String(get("Sale", "sale", "Sale Name")),
     agency: String(get("Agency", "agency", "Agency Name")),
-    note: String(get("Note", "note")),
+    note: (() => {
+      const note = String(get("Note", "note")).trim();
+      if (!inactive || note.toUpperCase().includes(INACTIVE_NOTE)) return note;
+      return note ? `${note} | ${INACTIVE_NOTE}` : INACTIVE_NOTE;
+    })(),
     bookingId: String(get("BookingID", "Booking ID", "bookingId", "booking_id")),
     bookingTime: bookingTimeRaw && !isNaN(new Date(bookingTimeRaw).getTime()) ? new Date(bookingTimeRaw) : null,
     lastUpdate: lastUpdateRaw && !isNaN(new Date(lastUpdateRaw).getTime()) ? new Date(lastUpdateRaw) : new Date(),

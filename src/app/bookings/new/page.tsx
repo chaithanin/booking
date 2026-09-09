@@ -10,6 +10,7 @@ import { UnitPicker } from "./unit-picker";
 export default async function NewBookingPage(props: PageProps<"/bookings/new">) {
   const sp = await props.searchParams;
   const preselectedUnitId = typeof sp.unitId === "string" ? sp.unitId : "";
+  const preselectedCustomerId = typeof sp.customerId === "string" ? sp.customerId : "";
 
   const [units, customers, agencies] = await Promise.all([
     prisma.unit.findMany({
@@ -43,7 +44,7 @@ export default async function NewBookingPage(props: PageProps<"/bookings/new">) 
           <ActionForm action={createBooking} submitLabel="บันทึกการจอง">
             <UnitPicker units={unitOptions} defaultUnitId={preselectedUnitId} />
             <Field label="ลูกค้า">
-              <select name="customerId" required className={inputClass}>
+              <select name="customerId" required defaultValue={preselectedCustomerId} className={inputClass}>
                 <option value="">— เลือกลูกค้า —</option>
                 {customers.map((c) => <option key={c.id} value={c.id}>{c.name}{c.nationality ? ` (${c.nationality})` : ""}</option>)}
               </select>

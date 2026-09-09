@@ -99,3 +99,20 @@ export function Alert({ state }: { state: { error?: string; success?: string } |
     </p>
   );
 }
+
+export const dangerButtonClass =
+  "rounded-lg border border-rose-300 px-3 py-1.5 text-sm text-rose-700 hover:bg-rose-50 dark:border-rose-800 dark:text-rose-300 dark:hover:bg-rose-900/30";
+export const secondaryButtonClass =
+  "rounded-lg border border-zinc-300 px-3 py-1.5 text-sm hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800";
+export const primaryButtonClass =
+  "rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-700 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300";
+
+const errorMessages: Record<string, string> = {
+  "has-bookings": "ลบไม่ได้ เนื่องจากมีการจองที่เกี่ยวข้องอยู่",
+  "unit-has-bookings": "ลบยูนิตไม่ได้ เนื่องจากมีการจองที่เกี่ยวข้องอยู่",
+};
+
+export function UrlError({ code }: { code: string | string[] | undefined }) {
+  if (typeof code !== "string") return null;
+  return <div className="mb-4"><Alert state={{ error: errorMessages[code] ?? "เกิดข้อผิดพลาด" }} /></div>;
+}

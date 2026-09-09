@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { createCustomer } from "@/lib/actions";
 import { formatBaht } from "@/lib/format";
@@ -12,14 +13,14 @@ export default async function CustomersPage() {
 
   return (
     <>
-      <PageHeader title="ลูกค้า" subtitle="ข้อมูลลูกค้าที่รวบรวมจากการสอบถาม (งบ, ประเภทห้อง, สัญชาติ, เคยซื้อหรือไม่)" />
+      <PageHeader title="ลูกค้า" subtitle="คลิกชื่อลูกค้าเพื่อดูรายละเอียด แก้ไข และบันทึกการติดตาม/นัดหมาย" />
       <div className="grid gap-6 lg:grid-cols-[2fr_1fr]">
         <Table headers={["ชื่อ", "ติดต่อ", "สัญชาติ / อายุ", "งบประมาณ", "อยู่ในไทย", "ซื้อครั้งแรก", "จอง"]}>
           {customers.length === 0 && <EmptyRow colSpan={7} />}
           {customers.map((c) => (
             <tr key={c.id}>
               <td className="px-4 py-2.5">
-                <div className="font-medium">{c.name}</div>
+                <Link href={`/customers/${c.id}`} className="font-medium hover:underline">{c.name}</Link>
                 {c.note && <div className="text-xs text-zinc-500">{c.note}</div>}
               </td>
               <td className="px-4 py-2.5 text-zinc-600 dark:text-zinc-300">

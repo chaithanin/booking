@@ -59,3 +59,17 @@ export const UNIT_STATUS_FOR_BOOKING: Record<BookingStatus, UnitStatus> = {
   COMPLETED: "SOLD",
   CANCELLED: "AVAILABLE",
 };
+
+export const ROLES = {
+  ADMIN: "ผู้ดูแลระบบ",
+  CLOSER: "Closer / ผู้จัดการ",
+  SALES: "Sales Rep",
+} as const;
+
+export const FOLLOWUP_TYPES = {
+  CALL: "โทรติดตาม",
+  VIDEO_CALL: "วิดีโอคอล",
+  APPOINTMENT: "นัดเข้าออฟฟิศ",
+  VISIT: "พาชมโครงการ",
+  NOTE: "บันทึก",
+} as const;

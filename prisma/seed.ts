@@ -1,11 +1,31 @@
 import { PrismaClient } from "@prisma/client";
+import { randomBytes, scryptSync } from "crypto";
+
+function hashPassword(password: string): string {
+  const salt = randomBytes(16).toString("hex");
+  return `${salt}:${scryptSync(password, salt, 64).toString("hex")}`;
+}
 
 const prisma = new PrismaClient();
 
 async function main() {
+  // ผู้ใช้เริ่มต้น (เปลี่ยนรหัสผ่านหลังล็อกอินครั้งแรก)
+  const users = [
+    { username: "admin", name: "ผู้ดูแลระบบ", role: "ADMIN", password: "admin1234" },
+    { username: "closer", name: "Manager A", role: "CLOSER", password: "closer1234" },
+    { username: "sales", name: "Ploy", role: "SALES", password: "sales1234" },
+  ];
+  for (const u of users) {
+    await prisma.user.upsert({
+      where: { username: u.username },
+      update: {},
+      create: { username: u.username, name: u.name, role: u.role, passwordHash: hashPassword(u.password) },
+    });
+  }
+
   const existing = await prisma.project.count();
   if (existing > 0) {
-    console.log("มีข้อมูลอยู่แล้ว ข้ามการ seed");
+    console.log("มีข้อมูลโครงการอยู่แล้ว ข้ามการ seed ข้อมูลตัวอย่าง (ผู้ใช้เริ่มต้นถูกสร้าง/คงไว้)");
     return;
   }
 
@@ -44,7 +64,7 @@ async function main() {
   });
 
   const agency = await prisma.agency.create({
-    data: { name: "Pattaya Prime Property", contact: "Khun Nok", phone: "081-000-0000", isVip: true },
+    data: { name: "Pattaya Prime Property", contact: "Khun Nok", phone: "081-000-0000", isVip: true, commissionRate: 3 },
   });
 
   const customer = await prisma.customer.create({
@@ -71,6 +91,7 @@ async function main() {
         agencyId: agency.id,
         agreedPrice: 2790000,
         deposit: 100000,
+        commissionRate: 3,
         status: "CONFIRMED",
         salesRep: "Ploy",
         closer: "Manager A",
@@ -80,7 +101,14 @@ async function main() {
     prisma.unit.update({ where: { id: unit.id }, data: { status: "RESERVED" } }),
   ]);
 
-  console.log("Seed เสร็จสิ้น: 2 โครงการ, 7 ยูนิต, 1 เอเจนซี่, 1 ลูกค้า, 1 การจอง");
+  await prisma.followUp.createMany({
+    data: [
+      { customerId: customer.id, agencyId: agency.id, type: "CALL", note: "โทรสอบถามงบและประเภทห้อง ส่งต่อ Closer แล้ว", doneAt: new Date(), createdBy: "Ploy" },
+      { customerId: customer.id, agencyId: agency.id, type: "APPOINTMENT", note: "นัดเอเจนซี่พาลูกค้าเข้าออฟฟิศดูห้อง 1202", dueAt: new Date(Date.now() + 2 * 24 * 3600 * 1000), createdBy: "Ploy" },
+    ],
+  });
+
+  console.log("Seed เสร็จสิ้น: 3 ผู้ใช้ (admin/closer/sales), 2 โครงการ, 7 ยูนิต, 1 เอเจนซี่, 1 ลูกค้า, 1 การจอง, 2 การติดตาม");
 }
 
 main()

@@ -49,9 +49,12 @@ model Agency {
   contact   String?
   phone     String?
   email     String?
-  isVip     Boolean   @default(false)
-  createdAt DateTime  @default(now())
-  bookings  Booking[]
+  isVip          Boolean   @default(false)
+  commissionRate Float     @default(3) // % ของราคาที่ตกลง
+  note           String?
+  createdAt      DateTime  @default(now())
+  bookings       Booking[]
+  followUps      FollowUp[]
 }
 
 /// ลูกค้า
@@ -68,6 +71,7 @@ model Customer {
   note           String?
   createdAt      DateTime  @default(now())
   bookings       Booking[]
+  followUps      FollowUp[]
 }
 
 /// การจองยูนิต
@@ -83,6 +87,7 @@ model Booking {
   agreedPrice  Int       // ราคาที่ตกลง
   deposit      Int       @default(0) // เงินจอง
   status       String    @default("PENDING") // PENDING | CONFIRMED | COMPLETED | CANCELLED
+  commissionRate Float?  // % คอมมิชชั่นเอเจนซี่ ณ วันที่จอง
   salesRep     String?
   closer       String?
   note         String?
@@ -91,4 +96,32 @@ model Booking {
 
   @@index([status])
   @@index([unitId])
+}
+
+/// ผู้ใช้งานระบบ
+model User {
+  id           String   @id @default(cuid())
+  username     String   @unique
+  name         String
+  passwordHash String
+  role         String   @default("SALES") // ADMIN | CLOSER | SALES
+  createdAt    DateTime @default(now())
+}
+
+/// การติดตามลูกค้า / นัดหมาย
+model FollowUp {
+  id         String    @id @default(cuid())
+  customerId String
+  customer   Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  agencyId   String?
+  agency     Agency?   @relation(fields: [agencyId], references: [id], onDelete: SetNull)
+  type       String    // CALL | VIDEO_CALL | APPOINTMENT | VISIT | NOTE
+  note       String?
+  dueAt      DateTime? // กำหนดติดตาม / วันนัด
+  doneAt     DateTime?
+  createdBy  String?
+  createdAt  DateTime  @default(now())
+
+  @@index([dueAt])
+  @@index([customerId])
 }

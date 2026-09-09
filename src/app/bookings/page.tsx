@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
+import { can, getCurrentUser } from "@/lib/auth";
 import { updateBookingStatus } from "@/lib/actions";
 import { BOOKING_STATUS, BOOKING_TRANSITIONS, type BookingStatus } from "@/lib/constants";
 import { formatBaht, formatDate, label } from "@/lib/format";
@@ -13,7 +14,8 @@ const transitionLabel: Record<BookingStatus, string> = {
 };
 
 export default async function BookingsPage(props: PageProps<"/bookings">) {
-  const sp = await props.searchParams;
+  const [sp, user] = await Promise.all([props.searchParams, getCurrentUser()]);
+  const canChange = can.changeBookingStatus(user);
   const status = typeof sp.status === "string" && sp.status in BOOKING_STATUS ? sp.status : "";
   const created = typeof sp.created === "string" ? sp.created : "";
 
@@ -27,7 +29,7 @@ export default async function BookingsPage(props: PageProps<"/bookings">) {
     <>
       <PageHeader
         title="การจอง"
-        subtitle={`พบ ${bookings.length} รายการ`}
+        subtitle={`พบ ${bookings.length} รายการ${canChange ? "" : " · เฉพาะ Closer/ผู้ดูแลระบบเปลี่ยนสถานะได้"}`}
         action={
           <Link href="/bookings/new" className="rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-700 dark:bg-zinc-100 dark:text-zinc-900">
             + จองยูนิต
@@ -50,7 +52,7 @@ export default async function BookingsPage(props: PageProps<"/bookings">) {
       <Table headers={["วันที่จอง", "โครงการ / ห้อง", "ลูกค้า", "เอเจนซี่", "ราคาตกลง", "เงินจอง", "ทีมขาย", "สถานะ", "ดำเนินการ"]}>
         {bookings.length === 0 && <EmptyRow colSpan={9} />}
         {bookings.map((b) => {
-          const next = BOOKING_TRANSITIONS[b.status as BookingStatus] ?? [];
+          const next = canChange ? (BOOKING_TRANSITIONS[b.status as BookingStatus] ?? []) : [];
           return (
             <tr key={b.id} className={b.id === created ? "bg-emerald-50/60 dark:bg-emerald-900/10" : ""}>
               <td className="px-4 py-2.5 whitespace-nowrap">{formatDate(b.bookingDate)}</td>
@@ -58,8 +60,8 @@ export default async function BookingsPage(props: PageProps<"/bookings">) {
                 <Link href={`/projects/${b.unit.projectId}`} className="font-medium hover:underline">{b.unit.project.name}</Link>
                 <span className="text-zinc-500"> · {b.unit.unitNo}</span>
               </td>
-              <td className="px-4 py-2.5">{b.customer.name}</td>
-              <td className="px-4 py-2.5">{b.agency?.name ?? "-"}</td>
+              <td className="px-4 py-2.5"><Link href={`/customers/${b.customerId}`} className="hover:underline">{b.customer.name}</Link></td>
+              <td className="px-4 py-2.5">{b.agency ? <Link href={`/agencies/${b.agencyId}`} className="hover:underline">{b.agency.name}</Link> : "-"}</td>
               <td className="px-4 py-2.5 whitespace-nowrap">{formatBaht(b.agreedPrice)}</td>
               <td className="px-4 py-2.5 whitespace-nowrap">{formatBaht(b.deposit)}</td>
               <td className="px-4 py-2.5 text-xs text-zinc-600 dark:text-zinc-300">

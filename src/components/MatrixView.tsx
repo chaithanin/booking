@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Room } from '../types';
 import { formatCurrency, formatDisplayPrice, cn, getStatusColor, getRoomPrice, formatRoomType, APP_CACHE_BUSTER, compareRoomCodes } from '../lib/utils';
+import { useT } from '../i18n';
 import { LayoutGrid, Building2, Layers, Printer } from 'lucide-react';
 import { MatrixReport } from './MatrixReport';
 
@@ -16,6 +17,7 @@ interface MatrixViewProps {
 }
 
 export const MatrixView: React.FC<MatrixViewProps> = ({ rooms, onRoomClick, onBuildingLocked, selectedRooms, hideHeader, isOtherProject, isLoveitProject, showProjectName }) => {
+  const { t } = useT();
   const displayRooms = useMemo(() => {
     return rooms;
   }, [rooms]);
@@ -215,7 +217,7 @@ export const MatrixView: React.FC<MatrixViewProps> = ({ rooms, onRoomClick, onBu
                                 </span>
                                 {room.Status === 'Booked' ? (
                                   <span className="text-[10px] md:text-[12px] font-black text-white mt-1 tracking-widest">
-                                    SOLD
+                                    {t('SOLD')}
                                   </span>
                                 ) : (
                                   <>

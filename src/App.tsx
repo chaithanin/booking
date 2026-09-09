@@ -20,6 +20,8 @@ import { PROJECTS, LOVEIT_MAP, LUMINA_MAP } from "./constants";
 import { getSalesUsers } from "./constants/sales";
 import { formatCurrency, formatDisplayPrice, cn, getRoomPrice, getBookingFee, formatRoomType, APP_CACHE_BUSTER, parseRoomCode } from "./lib/utils";
 import { getMarinaFloorMap, getMarinaPlanUrl, isMarinaRoom } from "./marina";
+import { useT } from "./i18n";
+import { ChangePasswordModal } from "./components/ChangePasswordModal";
 import {
   Search,
   Filter,
@@ -933,6 +935,16 @@ export const getProjectType = (r: any): "lumina" | "loveit" | "olympus" | "harmo
 
 export default function App() {
 
+  const { t, lang, setLang } = useT();
+  const [showChangePassword, setShowChangePassword] = useState(false);
+  const [isOnline, setIsOnline] = useState(typeof navigator === "undefined" ? true : navigator.onLine);
+  useEffect(() => {
+    const on = () => setIsOnline(true);
+    const off = () => setIsOnline(false);
+    window.addEventListener("online", on);
+    window.addEventListener("offline", off);
+    return () => { window.removeEventListener("online", on); window.removeEventListener("offline", off); };
+  }, []);
   const [rooms, setRooms] = useState<Room[]>([]);
   const [activeProject, setActiveProject] = useState<string>('ALL');
   const [selectedBuilding, setSelectedBuilding] = useState("A");
@@ -1675,7 +1687,7 @@ export default function App() {
                 onChange={(e) => setFilterPriceRange(e.target.value)}
                 className="pl-3 pr-8 py-1.5 bg-slate-50 border border-slate-200 rounded-xl h-9 text-xs font-bold text-slate-700 outline-none cursor-pointer focus:border-[#c9a84c] focus:bg-white focus:ring-1 focus:ring-[#c9a84c] transition-colors"
               >
-                <option value="All">All Prices</option>
+                <option value="All">{t("All Prices")}</option>
                 <option value="< 2.5M">&lt; 2,500,000</option>
                 <option value="2.5M - 3M">2,500,000 - 2,999,999</option>
                 <option value="3M - 4M">3,000,000 - 3,999,999</option>
@@ -1687,7 +1699,7 @@ export default function App() {
                 onChange={(e) => setFilterType(e.target.value)}
                 className="pl-3 pr-8 py-1.5 bg-slate-50 border border-slate-200 rounded-xl h-9 text-xs font-bold text-slate-700 outline-none cursor-pointer focus:border-[#c9a84c] focus:bg-white focus:ring-1 focus:ring-[#c9a84c] transition-colors"
               >
-                <option value="All">All Types</option>
+                <option value="All">{t("All Types")}</option>
                 <option value="Studio">Studio</option>
                 <option value="1 Bed">1 Bedroom</option>
                 <option value="2 Beds">2 Bedroom</option>
@@ -1697,7 +1709,7 @@ export default function App() {
                 onChange={(e) => setFilterQuota(e.target.value)}
                 className="pl-3 pr-8 py-1.5 bg-slate-50 border border-slate-200 rounded-xl h-9 text-xs font-bold text-slate-700 outline-none cursor-pointer focus:border-[#c9a84c] focus:bg-white focus:ring-1 focus:ring-[#c9a84c] transition-colors"
               >
-                <option value="All">All Quotas</option>
+                <option value="All">{t("All Quotas")}</option>
                 <option value="Thai">Thai</option>
                 <option value="Foreign">Foreign</option>
               </select>
@@ -1706,11 +1718,11 @@ export default function App() {
                 onChange={(e) => setFilterStatus(e.target.value)}
                 className="pl-3 pr-8 py-1.5 bg-slate-50 border border-slate-200 rounded-xl h-9 text-xs font-bold text-slate-700 outline-none cursor-pointer focus:border-[#c9a84c] focus:bg-white focus:ring-1 focus:ring-[#c9a84c] transition-colors"
               >
-                <option value="All">All Status</option>
-                <option value="Available">Available Only</option>
-                <option value="Reserved">Reserved</option>
-                <option value="Pending">Pending</option>
-                <option value="Sold">Sold</option>
+                <option value="All">{t("All Status")}</option>
+                <option value="Available">{t("Available Only")}</option>
+                <option value="Reserved">{t("Reserved")}</option>
+                <option value="Pending">{t("Pending")}</option>
+                <option value="Sold">{t("Sold")}</option>
               </select>
               
               <select
@@ -1747,7 +1759,7 @@ export default function App() {
               {/* Sync Status Indicator */}
               <div className="hidden lg:flex items-center gap-2 mr-2 border-r border-slate-200 pr-4">
                 <span className="text-[10px] text-slate-400 font-medium">
-                  Last sync: {lastSync.toLocaleTimeString([])}
+                  {t("Last sync")}: {lastSync.toLocaleTimeString([])}
                 </span>
                 <button
                   onClick={loadData}
@@ -1756,7 +1768,7 @@ export default function App() {
                   title="Refresh Now"
                 >
                   <RefreshCcw size={12} className={isLoading ? "animate-spin" : ""} />
-                  <span className="text-[10px] font-bold">Refresh</span>
+                  <span className="text-[10px] font-bold">{t("Refresh")}</span>
                 </button>
               </div>
 
@@ -1782,7 +1794,7 @@ export default function App() {
                   className="px-4 py-1.5 rounded-lg font-display font-black text-xs bg-[#c9a84c] text-slate-900 hover:bg-[#b0923e] transition-colors flex items-center gap-2 shadow-sm"
                 >
                   <span className="w-2 h-2 rounded-full bg-slate-900 animate-pulse" />
-                  STATUS
+                  {t("Status")}
                   <ChevronDown size={14} className={cn("transition-transform", showStatusLegend && "rotate-180")} />
                 </button>
                 
@@ -1796,11 +1808,11 @@ export default function App() {
                       className="absolute right-0 top-full mt-2 flex flex-col gap-1.5 min-w-[140px]"
                     >
                       {[
-                        { color: "bg-[#00e676]", label: "Available" },
-                        { color: "bg-[#ff7a1a]", label: "Reserved" },
-                        { color: "bg-[#ffab40]", label: "Pending" },
-                        { color: "bg-[#ffd740]", label: "Waiting Payment" },
-                        { color: "bg-[#ff5252]", label: "Booked" },
+                        { color: "bg-[#00e676]", label: t("Available") },
+                        { color: "bg-[#ff7a1a]", label: t("Reserved") },
+                        { color: "bg-[#ffab40]", label: t("Pending") },
+                        { color: "bg-[#ffd740]", label: t("Waiting Payment") },
+                        { color: "bg-[#ff5252]", label: t("Booked") },
                       ].map((item) => (
                         <div
                           key={`legend-item-${item.label}`}
@@ -1833,7 +1845,7 @@ export default function App() {
                   className="px-3 py-1.5 rounded-lg font-display font-bold text-xs bg-slate-900 text-white hover:bg-slate-800 transition-colors flex items-center gap-2"
                 >
                   <Menu size={14} />
-                  Menu
+                  {t("Menu")}
                   <ChevronDown size={14} className={cn("transition-transform", isHeaderMenuOpen && "rotate-180")} />
                 </button>
 
@@ -1867,8 +1879,33 @@ export default function App() {
                           size={14}
                           className={cn(saleUser ? "text-emerald-500" : "text-slate-400")}
                         />
-                        {saleUser ? saleUser.name + " (Logout)" : "Login"}
+                        {saleUser ? `${saleUser.name} (${t("Logout")})` : t("Login")}
                       </button>
+                      {saleUser && (
+                        <button
+                          onClick={() => { setShowChangePassword(true); setIsHeaderMenuOpen(false); }}
+                          className="px-4 py-2 text-left text-xs font-bold font-display hover:bg-slate-50 flex items-center gap-2 text-slate-700 w-full"
+                        >
+                          <Key size={14} className="text-slate-400" />
+                          {t("Change Password")}
+                        </button>
+                      )}
+                      <div className="px-4 py-2 flex items-center gap-2 text-xs font-bold font-display text-slate-700">
+                        <span className="text-slate-400 text-[10px] uppercase tracking-wider mr-1">{t("Language")}</span>
+                        {(["en", "th"] as const).map((l) => (
+                          <button
+                            key={l}
+                            onClick={() => setLang(l)}
+                            className={cn(
+                              "px-2.5 py-1 rounded-lg border text-[10px] font-black uppercase",
+                              lang === l ? "bg-slate-900 text-white border-slate-900" : "bg-white text-slate-500 border-slate-200 hover:border-slate-400",
+                            )}
+                            aria-pressed={lang === l}
+                          >
+                            {l === "en" ? "EN" : "ไทย"}
+                          </button>
+                        ))}
+                      </div>
 
                       <div className="h-px bg-slate-100 my-1 w-full" />
 
@@ -1881,7 +1918,7 @@ export default function App() {
                               viewMode === "seller" ? "bg-slate-50 text-slate-900" : "text-slate-700"
                             )}
                           >
-                            🏠 Dashboard
+                            🏠 {t("Dashboard")}
                           </button>
 
                           {hasPermission("inventory.view") && (
@@ -1926,7 +1963,7 @@ export default function App() {
                                     viewMode === "manager" ? "bg-slate-50 text-slate-900" : "text-slate-700"
                                   )}
                                 >
-                                  📊 Executive
+                                  📊 {t("Executive")}
                                 </button>
                               )}
 
@@ -1939,7 +1976,7 @@ export default function App() {
                                   )}
                                 >
                                   <Users size={14} className={viewMode === "user-manager" ? "text-emerald-500" : "text-slate-400"} />
-                                  Users
+                                  {t("Users")}
                                 </button>
                               )}
 
@@ -1952,7 +1989,7 @@ export default function App() {
                                   )}
                                 >
                                   <ClipboardList size={14} className={viewMode === "room-manager" ? "text-[#c9a84c]" : "text-slate-400"} />
-                                  Room Management
+                                  {t("Room Management")}
                                 </button>
                               )}
 
@@ -1965,7 +2002,7 @@ export default function App() {
                                   )}
                                 >
                                   <ShieldCheck size={14} className={viewMode === "agency-permissions" ? "text-[#c9a84c]" : "text-slate-400"} />
-                                  Permission Settings
+                                  {t("Permission Settings")}
                                 </button>
                               )}
 
@@ -2020,7 +2057,7 @@ export default function App() {
                               className="px-4 py-2 text-left text-xs font-bold font-display hover:bg-slate-50 flex items-center gap-2 w-full text-slate-700"
                             >
                               <FileText size={14} className="text-[#c9a84c]" />
-                              Quotation
+                              {t("Quotation")}
                             </button>
                           )}
                         </>
@@ -2031,6 +2068,12 @@ export default function App() {
               </div>
             </div>
           </header>
+
+          {!isOnline && (
+            <div className="bg-amber-500 text-black text-[11px] font-black text-center py-1 px-3 print:hidden" role="status">
+              {t("You are offline — showing the last loaded data")}
+            </div>
+          )}
 
           {/* MOBILE: search + status (the full filter bar is hidden below the sm breakpoint) */}
           {(viewMode === "seller" || viewMode === "matrix") && (
@@ -2052,11 +2095,11 @@ export default function App() {
               className="pl-3 pr-7 h-10 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none"
               aria-label="Status filter"
             >
-              <option value="All">All Status</option>
-              <option value="Available">Available</option>
-              <option value="Reserved">Reserved</option>
-              <option value="Pending">Pending</option>
-              <option value="Sold">Sold</option>
+              <option value="All">{t("All Status")}</option>
+              <option value="Available">{t("Available")}</option>
+              <option value="Reserved">{t("Reserved")}</option>
+              <option value="Pending">{t("Pending")}</option>
+              <option value="Sold">{t("Sold")}</option>
             </select>
           </div>
           )}
@@ -2094,7 +2137,7 @@ export default function App() {
                     ? "text-[#c9a84c] font-black"
                     : "text-slate-400 group-hover:text-slate-700"
                 )}>
-                  Home
+                  {t("Home")}
                 </span>
               </div>
 
@@ -2345,7 +2388,7 @@ export default function App() {
                       }
                     </span>
                     <span className="text-[6px] font-black text-slate-400 uppercase tracking-widest mt-0.5">
-                      Available
+                      {t("Available")}
                     </span>
                   </div>
                   <div className="w-[1px] h-6 bg-slate-200 rounded-full" />
@@ -2354,7 +2397,7 @@ export default function App() {
                       {activeProject === "lumina" ? 253 : filteredRooms.length}
                     </span>
                     <span className="text-[6px] font-black text-slate-400 uppercase tracking-widest mt-0.5">
-                      Total Units
+                      {t("Total Units")}
                     </span>
                   </div>
                 </div>
@@ -2544,7 +2587,7 @@ export default function App() {
                           : "bg-slate-50 border-slate-200 text-slate-400 hover:text-slate-900",
                       )}
                     >
-                      ALL
+                      {t("ALL")}
                     </button>
                     <div className="w-8 border-t border-slate-200 my-1 shrink-0" />
                     {MARINA_FLOOR_RANGES.map((range) => {
@@ -2591,7 +2634,7 @@ export default function App() {
                           : "bg-slate-50 border-slate-200 text-slate-400 hover:text-slate-900",
                       )}
                     >
-                      ALL
+                      {t("ALL")}
                     </button>
                     <div className="w-8 border-t border-slate-200 my-1 shrink-0" />
                     {dynamicFloors.map((f, idx) => (
@@ -2675,7 +2718,7 @@ export default function App() {
                             })}
                           </div>
                           <div className="text-xs font-bold text-slate-500">
-                            Floor <span className="text-slate-900 font-black">{selectedMarinaFloor}</span> Plan View
+                            {t("Floor")} <span className="text-slate-900 font-black">{selectedMarinaFloor}</span> {t("Plan View")}
                           </div>
                         </div>
 
@@ -2712,7 +2755,7 @@ export default function App() {
                           <div className="flex items-center gap-2 flex-wrap">
                             <span className="text-[11px] font-black uppercase tracking-wider text-slate-400 mr-1 flex items-center gap-1">
                               <Building2 size={13} className="text-[#c9a84c]" />
-                              Building:
+                              {t("Building:")}
                             </span>
                             {dynamicBuildings.map((b) => {
                               const isActive = selectedBuilding.toUpperCase() === b.toUpperCase();
@@ -2733,7 +2776,7 @@ export default function App() {
                             })}
                           </div>
                           <div className="text-xs font-bold text-slate-500">
-                            Floor <span className="text-slate-900 font-black">{selectedFloor}</span> Plan View
+                            {t("Floor")} <span className="text-slate-900 font-black">{selectedFloor}</span> {t("Plan View")}
                           </div>
                         </div>
 
@@ -2830,7 +2873,7 @@ export default function App() {
 
                         <div className="p-12 border-t border-slate-200 bg-white flex flex-col items-center gap-6">
                           <h3 className="text-xl font-black uppercase tracking-widest text-slate-400">
-                            Layout Reference
+                            {t("Layout Reference")}
                           </h3>
                           <div className="max-w-5xl w-full rounded-3xl overflow-hidden shadow-[0_30px_60px_-12px_rgba(0,0,0,0.15)] border border-slate-100">
                             <img
@@ -2895,7 +2938,7 @@ export default function App() {
                                 <p className="text-xs font-medium text-slate-500 mt-0.5">
                                   {selectedBuilding === "ALL"
                                     ? "Showing all buildings unit inventory matrix"
-                                    : `Filtering room units in Building ${selectedBuilding}`}
+                                    : `${t("Filtering room units in")} ${t("Building")} ${selectedBuilding}`}
                                 </p>
                               </div>
                             </div>
@@ -3002,18 +3045,18 @@ export default function App() {
                                   title="Print Matrix to PDF"
                                 >
                                   <Printer size={13} />
-                                  <span>Print Matrix</span>
+                                  <span>{t("Print Matrix")}</span>
                                 </button>
                                 <div className="w-px h-4 bg-slate-700" />
                                 <div className="flex items-baseline gap-1.5 px-1">
-                                  <span className="text-[10px] font-bold text-slate-400 uppercase">Total:</span>
+                                  <span className="text-[10px] font-bold text-slate-400 uppercase">{t("Total:")}</span>
                                   <span className="text-xs sm:text-sm font-black text-white">
                                     {filteredRooms.length}
                                   </span>
                                 </div>
                                 <div className="w-px h-4 bg-slate-700" />
                                 <div className="flex items-baseline gap-1.5 px-1">
-                                  <span className="text-[10px] font-bold text-emerald-400 uppercase">Available:</span>
+                                  <span className="text-[10px] font-bold text-emerald-400 uppercase">{t("Available:")}</span>
                                   <span className="text-xs sm:text-sm font-black text-emerald-400">
                                     {filteredRooms.filter((r) => r.Status === "Available").length}
                                   </span>
@@ -3027,7 +3070,7 @@ export default function App() {
                             <div className="pt-3.5 flex items-center gap-2 flex-wrap">
                               <span className="text-[11px] font-black uppercase tracking-wider text-slate-400 mr-1 flex items-center gap-1">
                                 <Building2 size={13} className="text-[#c9a84c]" />
-                                Building:
+                                {t("Building:")}
                               </span>
 
                               {/* ALL BUILDINGS BUTTON */}
@@ -3043,7 +3086,7 @@ export default function App() {
                                     : "bg-slate-50 text-slate-600 hover:text-slate-900 hover:bg-slate-100 border-slate-200"
                                 )}
                               >
-                                <span>All Buildings</span>
+                                <span>{t("All Buildings")}</span>
                                 <span
                                   className={cn(
                                     "text-[10px] font-black px-1.5 py-0.5 rounded-full",
@@ -3443,6 +3486,7 @@ export default function App() {
         isOtherProject={activeProject === "other"}
       />
       <AnimatePresence>
+        {showChangePassword && <ChangePasswordModal onClose={() => setShowChangePassword(false)} />}
         {showLoginModal && (
           <LoginModal
             key="login-modal"
@@ -3636,6 +3680,7 @@ const LoginModal: React.FC<{
   onClose: () => void;
   onLogin: (user: SaleUser) => void;
 }> = ({ onClose, onLogin }) => {
+  const { t } = useT();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -3688,10 +3733,10 @@ const LoginModal: React.FC<{
               <Key size={32} className="text-[#c9a84c]" />
             </div>
             <h2 className="text-xl font-display font-black text-slate-900 uppercase">
-              Sales Login
+              {t("Sales Login")}
             </h2>
             <p className="text-[10px] font-bold text-slate-400 mt-1 uppercase tracking-widest">
-              Access Private Dashboard
+              {t("Access Private Dashboard")}
             </p>
           </div>
 
@@ -3732,7 +3777,7 @@ const LoginModal: React.FC<{
               type="submit"
               className="w-full bg-slate-900 text-white font-display font-black py-4 rounded-xl shadow-lg hover:shadow-xl hover:translate-y-[-2px] active:translate-y-0 transition-all uppercase tracking-widest text-xs mt-2"
             >
-              Authenticate
+              {t("Authenticate")}
             </button>
           </form>
         </div>

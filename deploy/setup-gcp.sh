@@ -90,12 +90,21 @@ done
 # Cloud Build ต้อง อ่าน source จาก GCS, เขียน log, push image, deploy Cloud Run, รัน job และใช้ service account ด้านบนได้
 # โปรเจคใหม่ Cloud Build ใช้ Compute Engine default SA; โปรเจคเก่าใช้ *@cloudbuild.gserviceaccount.com — ให้สิทธิ์ทั้งคู่
 CB_ROLES=(roles/storage.objectViewer roles/logging.logWriter roles/artifactregistry.writer roles/run.admin roles/iam.serviceAccountUser)
-for sa in "${PROJECT_NUMBER}-compute@developer.gserviceaccount.com" "${PROJECT_NUMBER}@cloudbuild.gserviceaccount.com"; do
-  for role in "${CB_ROLES[@]}"; do
-    gcloud projects add-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:${sa}" \
-      --role="$role" --condition=None >/dev/null 2>&1 || true
-  done
+COMPUTE_SA="${PROJECT_NUMBER}-compute@developer.gserviceaccount.com"
+for role in "${CB_ROLES[@]}"; do
+  echo "   ให้สิทธิ์ ${role} แก่ ${COMPUTE_SA}"
+  gcloud projects add-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:${COMPUTE_SA}" \
+    --role="$role" --condition=None >/dev/null
 done
+# โปรเจคเก่าอาจยังใช้ legacy Cloud Build SA (ถ้าไม่มีให้ข้าม)
+LEGACY_CB_SA="${PROJECT_NUMBER}@cloudbuild.gserviceaccount.com"
+for role in "${CB_ROLES[@]}"; do
+  gcloud projects add-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:${LEGACY_CB_SA}" \
+    --role="$role" --condition=None >/dev/null 2>&1 || true
+done
+echo "   สิทธิ์ของ ${COMPUTE_SA} ตอนนี้:"
+gcloud projects get-iam-policy "$PROJECT_ID" --flatten="bindings[].members" \
+  --filter="bindings.members:${COMPUTE_SA}" --format="value(bindings.role)" | sed 's/^/     - /'
 
 log "6/7 Cloud Run Jobs (migrate / seed) — สร้างด้วย image ชั่วคราว จะถูกอัปเดตตอน build"
 for job in migrate seed; do
@@ -109,8 +118,21 @@ for job in migrate seed; do
 done
 
 log "7/7 Build + migrate + deploy ครั้งแรก (ใช้เวลาประมาณ 5–10 นาที)"
-gcloud builds submit --config=cloudbuild.yaml \
-  --substitutions="_REGION=${REGION},_SERVICE=${SERVICE},_REPO=${REPO},_SQL_INSTANCE=${SQL_INSTANCE},_SERVICE_ACCOUNT=${RUN_SA}"
+# สิทธิ์ IAM ที่เพิ่งให้ อาจใช้เวลา 1–2 นาทีกว่าจะมีผล จึงลองซ้ำได้สูงสุด 4 ครั้ง
+for attempt in 1 2 3 4; do
+  if gcloud builds submit --config=cloudbuild.yaml \
+    --substitutions="_REGION=${REGION},_SERVICE=${SERVICE},_REPO=${REPO},_SQL_INSTANCE=${SQL_INSTANCE},_SERVICE_ACCOUNT=${RUN_SA}" \
+    2> >(tee /tmp/booking-build.err >&2); then
+    break
+  fi
+  if grep -q "storage.objects.get" /tmp/booking-build.err && [ "$attempt" -lt 4 ]; then
+    echo "   สิทธิ์ยังไม่มีผล รอ 45 วินาทีแล้วลองใหม่ (ครั้งที่ $((attempt + 1))/4)..."
+    sleep 45
+  else
+    echo "Build ล้มเหลว ดู log ด้านบน" >&2
+    exit 1
+  fi
+done
 
 log "seed ผู้ใช้เริ่มต้นและข้อมูลตัวอย่าง"
 gcloud run jobs update "${SERVICE}-seed" --region="$REGION" --image="${IMAGE}:latest" --args=seed \

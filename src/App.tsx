@@ -17,7 +17,7 @@ import { QuotationApprovals } from "./components/QuotationApprovals";
 import { QuotationListModal } from "./components/QuotationListModal";
 import { PROJECTS, LOVEIT_MAP, LUMINA_MAP } from "./constants";
 import { getSalesUsers } from "./constants/sales";
-import { formatCurrency, formatDisplayPrice, cn, getRoomPrice, getBookingFee, formatRoomType, APP_CACHE_BUSTER } from "./lib/utils";
+import { formatCurrency, formatDisplayPrice, cn, getRoomPrice, getBookingFee, formatRoomType, APP_CACHE_BUSTER, parseRoomCode } from "./lib/utils";
 import {
   Search,
   Filter,
@@ -840,14 +840,10 @@ export const MARINA_FLOOR_RANGES: { label: string; from: number; to: number }[] 
 
 /** เลขชั้นของห้อง (จากคอลัมน์ Floor ถ้าไม่มีให้ถอดจากเลขห้อง เช่น MGB1205 → 12) */
 export const getRoomFloorNumber = (r: any): number | null => {
-  const f = parseInt(String(r?.Floor ?? "").replace(/[^0-9]/g, ""), 10);
-  if (!isNaN(f)) return f;
   const digits = String(r?.Room ?? "").replace(/[^0-9]/g, "");
-  if (digits.length >= 3) {
-    const n = parseInt(digits.slice(0, -2), 10);
-    return isNaN(n) ? null : n;
-  }
-  return null;
+  const hasFloorCol = /[0-9]/.test(String(r?.Floor ?? ""));
+  if (!hasFloorCol && digits.length < 3) return null;
+  return parseRoomCode(r).floor;
 };
 
 export const isInFloorRange = (r: any, rangeLabel: string): boolean => {

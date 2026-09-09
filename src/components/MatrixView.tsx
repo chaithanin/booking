@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Room } from '../types';
-import { formatCurrency, formatDisplayPrice, cn, getStatusColor, getRoomPrice, formatRoomType, APP_CACHE_BUSTER } from '../lib/utils';
+import { formatCurrency, formatDisplayPrice, cn, getStatusColor, getRoomPrice, formatRoomType, APP_CACHE_BUSTER, compareRoomCodes } from '../lib/utils';
 import { LayoutGrid, Building2, Layers, Printer } from 'lucide-react';
 import { MatrixReport } from './MatrixReport';
 
@@ -169,7 +169,7 @@ export const MatrixView: React.FC<MatrixViewProps> = ({ rooms, onRoomClick, onBu
               <div className="p-1">
                 <div className="space-y-0.5">
                   {floors.map((floor, fIdx) => {
-                    const floorRooms = isOther ? [...buildingRooms].sort((a, b) => a.Room.localeCompare(b.Room)) : buildingRooms.filter(r => String(r.Floor) === floor).sort((a, b) => a.Room.localeCompare(b.Room));
+                    const floorRooms = isOther ? [...buildingRooms].sort(compareRoomCodes) : buildingRooms.filter(r => String(r.Floor) === floor).sort(compareRoomCodes);
                     return (
                       <div key={`matrix-floor-${buildingId}-${floor}-${fIdx}`} className="flex gap-1 group items-center">
                         <div className={cn("shrink-0 flex flex-col justify-center items-center py-0.5 rounded bg-slate-50 border border-slate-200 transition-colors group-hover:border-[#c9a84c]/30 p-2", isOther ? "w-40 px-2" : "w-9")}>

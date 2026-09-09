@@ -16,7 +16,7 @@ import { canonicalProjectName, normalizeStatus, toClientRoom } from "../lib/room
  */
 export const roomAdminRouter = Router();
 
-export const ROOM_STATUSES = ["Available", "Pending", "Waiting Payment", "Booked"] as const;
+export const ROOM_STATUSES = ["Available", "Reserved", "Pending", "Waiting Payment", "Booked"] as const;
 export const ROOM_QUOTAS = ["", "TC", "TQ", "FQ"] as const;
 
 const SORTABLE: Record<string, keyof Prisma.RoomOrderByWithRelationInput> = {
@@ -168,7 +168,7 @@ const patchSchema = z.object({
   Quota: z.string().trim().toUpperCase().refine((v) => (ROOM_QUOTAS as readonly string[]).includes(v), "Quota must be TC, TQ, FQ or empty").optional(),
   Status: z.string().trim().transform((v, ctx) => {
     const hit = ROOM_STATUSES.find((s) => s.toLowerCase() === v.toLowerCase());
-    if (!hit) { ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Status must be Available, Pending, Waiting Payment or Booked" }); return z.NEVER; }
+    if (!hit) { ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Status must be Available, Reserved, Pending, Waiting Payment or Booked" }); return z.NEVER; }
     return normalizeStatus(hit);
   }).optional(),
 }).strict();

@@ -1409,7 +1409,7 @@ export default function App() {
       result = result.filter((r) => {
         if (filterStatus === "Available") return r.Status === "Available";
         if (filterStatus === "Reserved") return (r.Status as string) === "Reserved";
-        if (filterStatus === "Pending") return r.Status === "Pending" || r.Status === "Waiting Payment";
+        if (filterStatus === "Pending") return r.Status === "Pending" || r.Status === "Reserved" || r.Status === "Waiting Payment";
         if (filterStatus === "Sold") return (r.Status as string) === "Sold" || (r.Status as string) === "Sale";
         return true;
       });
@@ -1499,6 +1499,7 @@ export default function App() {
       },
       {
         Available: 0,
+        Reserved: 0,
         Pending: 0,
         "Waiting Payment": 0,
         Booked: 0,
@@ -1796,7 +1797,8 @@ export default function App() {
                     >
                       {[
                         { color: "bg-[#00e676]", label: "Available" },
-                        { color: "bg-[#ffab40]", label: "Reserved" },
+                        { color: "bg-[#ff7a1a]", label: "Reserved" },
+                        { color: "bg-[#ffab40]", label: "Pending" },
                         { color: "bg-[#ffd740]", label: "Waiting Payment" },
                         { color: "bg-[#ff5252]", label: "Booked" },
                       ].map((item) => (

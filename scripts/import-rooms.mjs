@@ -4,6 +4,7 @@
 // ใช้งาน:
 //   node scripts/import-rooms.mjs rooms.csv --url https://booking-xxxx.run.app --user admin --password '...'
 //   node scripts/import-rooms.mjs rooms.json --url http://localhost:3000 --user admin --password admin1234 --replace
+//   --update-only = อัปเดตเฉพาะห้องที่มีอยู่แล้ว (ไม่สร้างห้องใหม่จากไฟล์)
 //
 // คอลัมน์ที่รองรับ (ชื่อเดียวกับ Google Sheet): Project, Building, Floor, Room, Status, Size, View, Price, PriceTC,
 //   PriceFQ, PriceTQ, Type, Quota, Customer, Mobile, Sale, Agency, Note, BookingID, LastUpdate
@@ -25,7 +26,7 @@ if (!file) {
 const url = opt("url", process.env.BOOKING_URL || "http://localhost:3000").replace(/\/$/, "");
 const user = opt("user", process.env.BOOKING_USER || "admin");
 const password = opt("password", process.env.BOOKING_PASSWORD || "");
-const mode = flag("replace") ? "replace" : "upsert";
+const mode = flag("replace") ? "replace" : flag("update-only") ? "update" : "upsert";
 
 function parseCsv(text) {
   const rows = [];

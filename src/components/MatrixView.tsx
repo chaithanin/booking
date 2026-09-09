@@ -196,6 +196,7 @@ export const MatrixView: React.FC<MatrixViewProps> = ({ rooms, onRoomClick, onBu
                                   isSelected ? "bg-[#c9a84c]/20 border-[#c9a84c] scale-105 shadow-md z-10" :
                                   (String(room.Type || '').toLowerCase().trim() === 'robby' || String(room.Type || '').toLowerCase().trim() === 'lobby') ? "bg-slate-100 border-slate-200" :
                                   room.Status === 'Available' ? "bg-emerald-50 border-emerald-100/50 shadow-sm hover:border-emerald-300" :
+                                  room.Status === 'Reserved' ? "bg-orange-100 border-orange-200" :
                                   room.Status === 'Pending' ? "bg-amber-50 border-amber-100/50" :
                                   room.Status === 'Booked' ? "bg-red-600 border-red-700" : "bg-yellow-50 border-yellow-100/50"
                                 )}

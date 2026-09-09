@@ -33,12 +33,13 @@ export interface RoomManagerProps {
   onRoomsChanged?: () => void;
 }
 
-const STATUSES = ['Available', 'Pending', 'Waiting Payment', 'Booked'] as const;
+const STATUSES = ['Available', 'Reserved', 'Pending', 'Waiting Payment', 'Booked'] as const;
 const QUOTAS = ['', 'TC', 'TQ', 'FQ'] as const;
 const PAGE_SIZES = [25, 50, 100, 200] as const;
 
 const STATUS_BADGE: Record<string, string> = {
   Available: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  Reserved: 'bg-orange-50 text-orange-700 border-orange-200',
   Pending: 'bg-amber-50 text-amber-700 border-amber-200',
   'Waiting Payment': 'bg-orange-50 text-orange-700 border-orange-200',
   Booked: 'bg-rose-50 text-rose-700 border-rose-200',
@@ -173,7 +174,7 @@ export const RoomManager: React.FC<RoomManagerProps> = ({ currentUser, can, onRo
   const [historyOpen, setHistoryOpen] = useState(false);
   const [inline, setInline] = useState<{ id: string; field: string; value: string } | null>(null);
   const [importPreview, setImportPreview] = useState<{ fileName: string; rows: Record<string, unknown>[] } | null>(null);
-  const [importMode, setImportMode] = useState<'upsert' | 'replace'>('upsert');
+  const [importMode, setImportMode] = useState<'update' | 'upsert' | 'replace'>('update');
   const [importing, setImporting] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const requestId = useRef(0);
@@ -410,10 +411,10 @@ export const RoomManager: React.FC<RoomManagerProps> = ({ currentUser, can, onRo
     if (importMode === 'replace' && !window.confirm('Replace mode deletes rooms of the projects in this file that are not listed in the file. Continue?')) return;
     setImporting(true);
     try {
-      const res = await apiFetch<{ created: number; updated: number; deleted: number; total: number }>('/api/admin/rooms/import', {
+      const res = await apiFetch<{ created: number; updated: number; deleted: number; skipped: number; total: number }>('/api/admin/rooms/import', {
         method: 'POST', body: JSON.stringify({ rooms: importPreview.rows, mode: importMode }),
       });
-      showToast('ok', `Imported ${res.total} rows — ${res.created} added, ${res.updated} updated${res.deleted ? `, ${res.deleted} deleted` : ''}.`);
+      showToast('ok', `Imported ${res.total} rows — ${res.created} added, ${res.updated} updated${res.skipped ? `, ${res.skipped} not found (skipped)` : ''}${res.deleted ? `, ${res.deleted} deleted` : ''}.`);
       setImportPreview(null);
       if (fileInput.current) fileInput.current.value = '';
       await Promise.all([load(), loadFacets()]);
@@ -757,7 +758,8 @@ export const RoomManager: React.FC<RoomManagerProps> = ({ currentUser, can, onRo
               <button onClick={() => setImportPreview(null)} className="p-2 rounded-lg hover:bg-slate-100 text-slate-500" aria-label="Close"><X size={16} /></button>
             </div>
             <div className="px-5 py-3 flex flex-wrap items-center gap-4 border-b border-slate-100 text-xs font-bold">
-              <label className="flex items-center gap-2 cursor-pointer"><input type="radio" name="import-mode" checked={importMode === 'upsert'} onChange={() => setImportMode('upsert')} /> Update / add (only columns present in the file are updated)</label>
+              <label className="flex items-center gap-2 cursor-pointer"><input type="radio" name="import-mode" checked={importMode === 'update'} onChange={() => setImportMode('update')} /> Update only (existing rooms; only columns in the file)</label>
+              <label className="flex items-center gap-2 cursor-pointer"><input type="radio" name="import-mode" checked={importMode === 'upsert'} onChange={() => setImportMode('upsert')} /> Update / add new rooms</label>
               <label className="flex items-center gap-2 cursor-pointer text-rose-700"><input type="radio" name="import-mode" checked={importMode === 'replace'} onChange={() => setImportMode('replace')} /> Replace (also delete rooms missing from the file)</label>
               <span className="ml-auto text-[10px] text-slate-400 flex items-center gap-1"><AlertTriangle size={11} /> Columns: {Object.keys(importPreview.rows[0]).slice(0, 8).join(', ')}{Object.keys(importPreview.rows[0]).length > 8 ? '…' : ''}</span>
             </div>

@@ -29,7 +29,7 @@ export interface ClientRoom {
   lock_expires_at?: number;
 }
 
-export const ROOM_STATUSES = ["Available", "Pending", "Waiting Payment", "Booked"] as const;
+export const ROOM_STATUSES = ["Available", "Reserved", "Pending", "Waiting Payment", "Booked"] as const;
 
 const INACTIVE_SUFFIX = /[\s\-–—]*\(?\b(?:NO\s*ACTIVE|NO\s*ACTVE|NOT\s*ACTIVE|INACTIVE|IN\s*ACTIVE)\b\)?\s*$/i;
 
@@ -92,7 +92,8 @@ export function normalizeStatus(raw: unknown): RoomStatus {
   const s = String(raw ?? "").trim();
   const u = s.toUpperCase();
   if (u === "SOLD" || u === "BOOKED") return "Booked";
-  if (u === "PENDING" || u === "RESERVED" || s === "จองแล้ว") return "Pending";
+  if (u === "RESERVED" || s === "จองแล้ว") return "Reserved";
+  if (u === "PENDING") return "Pending";
   if (u === "WAITING PAYMENT" || u === "WAITING" || s === "รอชำระเงิน") return "Waiting Payment";
   return "Available";
 }

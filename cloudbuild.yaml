@@ -1,6 +1,7 @@
 # Cloud Build: build image -> push Artifact Registry -> migrate DB (Cloud Run Job) -> deploy Cloud Run
-# ใช้กับ trigger (push ไป main) หรือรันเอง: gcloud builds submit --config cloudbuild.yaml --substitutions=_REGION=asia-southeast1
+# ใช้กับ trigger (push ไป main, ตั้ง _TAG=$SHORT_SHA) หรือรันเอง: gcloud builds submit --config cloudbuild.yaml --substitutions=_TAG=$(git rev-parse --short HEAD)
 substitutions:
+  _TAG: manual            # tag ของ image: สคริปต์ส่ง git short sha, trigger ส่ง $SHORT_SHA
   _REGION: asia-southeast1
   _SERVICE: booking
   _REPO: booking
@@ -16,7 +17,7 @@ steps:
     args:
       - build
       - -t
-      - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/${_SERVICE}:${SHORT_SHA}
+      - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/${_SERVICE}:${_TAG}
       - -t
       - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/${_SERVICE}:latest
       - .
@@ -35,7 +36,7 @@ steps:
         set -euo pipefail
         gcloud run jobs update ${_SERVICE}-migrate \
           --region=${_REGION} \
-          --image=${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/${_SERVICE}:${SHORT_SHA} \
+          --image=${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/${_SERVICE}:${_TAG} \
           --args=migrate \
           --set-cloudsql-instances=${PROJECT_ID}:${_REGION}:${_SQL_INSTANCE} \
           --set-secrets=DATABASE_URL=booking-database-url:latest \
@@ -50,7 +51,7 @@ steps:
       - deploy
       - ${_SERVICE}
       - --region=${_REGION}
-      - --image=${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/${_SERVICE}:${SHORT_SHA}
+      - --image=${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/${_SERVICE}:${_TAG}
       - --platform=managed
       - --allow-unauthenticated
       - --port=8080
@@ -63,5 +64,5 @@ steps:
       - --cpu=1
 
 images:
-  - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/${_SERVICE}:${SHORT_SHA}
+  - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/${_SERVICE}:${_TAG}
   - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/${_SERVICE}:latest

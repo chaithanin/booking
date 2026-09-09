@@ -15,12 +15,15 @@
     "db:seed": "node prisma/seed.mjs",
     "db:studio": "prisma studio",
     "import:rooms": "node scripts/import-rooms.mjs",
-    "smoke": "node scripts/smoke-test.mjs"
+    "smoke": "node scripts/smoke-test.mjs",
+    "test": "vitest run",
+    "test:watch": "vitest"
   },
   "prisma": {
     "seed": "node prisma/seed.mjs"
   },
   "dependencies": {
+    "@google-cloud/storage": "^7.22.0",
     "@prisma/client": "^6.19.3",
     "clsx": "^2.1.1",
     "dotenv": "^17.4.2",
@@ -53,6 +56,7 @@
     "tailwindcss": "^4.1.14",
     "tsx": "^4.21.0",
     "typescript": "~5.8.2",
-    "vite": "^6.4.3"
+    "vite": "^6.4.3",
+    "vitest": "^3.2.7"
   }
 }

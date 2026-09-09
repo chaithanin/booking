@@ -1,5 +1,5 @@
 # CI: ทุก pull request และทุก push ไป main
-#   typecheck -> build -> migrate + seed บน PostgreSQL จริง -> start server -> smoke test
+#   typecheck -> unit tests (vitest) -> build -> migrate + seed บน PostgreSQL จริง -> start server -> smoke test
 # CD: เมื่อ merge เข้า main แล้ว Cloud Build trigger (booking-main, cloudbuild.yaml) จะ build image,
 #     migrate Cloud SQL และ deploy Cloud Run ให้อัตโนมัติ (ดู docs/deploy-gcp.md)
 name: CI
@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   check:
-    name: typecheck · build · smoke test
+    name: typecheck · unit tests · build · smoke test
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -54,6 +54,9 @@ jobs:
 
       - name: Typecheck
         run: npm run typecheck
+
+      - name: Unit tests
+        run: npm test
 
       - name: Build (Vite + server bundle)
         run: npm run build

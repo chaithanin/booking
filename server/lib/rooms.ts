@@ -49,7 +49,21 @@ export function canonicalProjectName(raw: unknown): { name: string; inactive: bo
 export const INACTIVE_NOTE = "NO ACTIVE";
 export type RoomStatus = (typeof ROOM_STATUSES)[number];
 
-export function toClientRoom(r: DbRoom): ClientRoom {
+/** ฟิลด์ข้อมูลส่วนบุคคล/การขาย ที่ผู้ไม่ได้ล็อกอินต้องไม่เห็น (SEC-01) */
+export const PRIVATE_ROOM_FIELDS = ["Customer", "Mobile", "Sale", "Agency", "BookingID", "BookingTime", "Payment"] as const;
+
+/** ปกปิดข้อมูลลูกค้า/การขายสำหรับผู้ที่ไม่ได้ล็อกอิน — คงสถานะ ราคา โควตา แผนผังไว้ให้หน้าสาธารณะใช้ได้ */
+export function maskClientRoom(room: ClientRoom): ClientRoom {
+  const { locked_by: _lockedBy, lock_expires_at, ...rest } = room;
+  return { ...rest, Customer: "", Mobile: "", Sale: "", Agency: "", BookingID: "", BookingTime: "", Payment: "", ...(lock_expires_at ? { lock_expires_at } : {}) };
+}
+
+export function toClientRoom(r: DbRoom, opts: { public?: boolean } = {}): ClientRoom {
+  const full = toFullClientRoom(r);
+  return opts.public ? maskClientRoom(full) : full;
+}
+
+function toFullClientRoom(r: DbRoom): ClientRoom {
   const lockActive = !!r.lockedBy && !!r.lockExpires && r.lockExpires.getTime() > Date.now();
   return {
     Project: r.project,
@@ -164,6 +178,7 @@ export function normalizeImportRow(item: Record<string, unknown>) {
   else if (isPov) { project = "PARADISE OCEAN VIEW"; buildingCode = "POV"; floorFromCode(); }
   else if (isTcp) { project = "THE CLOUD PATTAYA"; buildingCode = "THE CLOUD"; floorFromCode(); }
   else if (isCgtr) { project = "CITY GARDEN TROPICANA"; buildingCode = "TROPICANA"; floorFromCode(); }
+  else if (p.includes("MARINA")) { floorFromCode(); } // 927 → ชั้น 9, 1004 → ชั้น 10 (ไม่มีตึกย่อย)
   else if (isLoveit) {
     project = "Project LOVEIT";
     if (["A", "B", "C", "D"].includes(roomPrefix)) buildingCode = roomPrefix;

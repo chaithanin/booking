@@ -101,6 +101,8 @@ server/                      # Backend (Express + Prisma)
   lib/rooms.ts               # normalize ข้อมูลห้อง, กติกาโควตา
 prisma/                      # schema, migrations, seed.mjs
 scripts/import-rooms.mjs     # นำเข้าห้องจาก CSV/JSON
+server/lib/rateLimit.ts, logging.ts, storage.ts  # จำกัดการเดารหัส, request/error log (JSON), Cloud Storage รูปห้อง
+deploy/ops-hardening.sh      # backup Cloud SQL + bucket รูป + uptime alert (รันใน Cloud Shell)
 scripts/build-marina-import.mjs   # รวมชีต rooms.csv + ไฟล์สถานะ Marina เป็นไฟล์นำเข้าครบทุกคอลัมน์
 scripts/data/marina-status-2026-09-09.csv  # สถานะห้อง Marina ล่าสุด (Sold/Reserved/Available)
 public/                      # รูปแผนผัง/โลโก้โครงการ (โลโก้ Marina: MGB.png แทนที่ด้วยไฟล์จริงได้)
@@ -112,9 +114,9 @@ legacy-nextjs/               # แอปเวอร์ชันแรก (Next.
 
 | Method | Path | สิทธิ์ | ใช้ทำอะไร |
 | --- | --- | --- | --- |
-| POST | `/api/auth/login` | – | ล็อกอิน รับ JWT |
+| POST | `/api/auth/login` | – | ล็อกอิน รับ JWT (ล็อกอินผิดเกิน 10 ครั้ง/บัญชี หรือ 20 ครั้ง/IP ใน 15 นาที → 429) |
 | POST | `/api/auth/change-password` | login | เปลี่ยนรหัสผ่านตัวเอง (ยืนยันรหัสเดิม, ใหม่ ≥ 8 ตัวอักษร) — เมนู → Change Password |
-| GET | `/api/rooms` | – | ห้องทั้งหมด (รูปแบบเดียวกับ Sheet เดิม) |
+| GET | `/api/rooms` | – / login | ห้องทั้งหมด (รูปแบบเดียวกับ Sheet เดิม) — ไม่ล็อกอินจะไม่เห็นชื่อลูกค้า/เบอร์โทร/Sale/Agency/Booking ID; รองรับ `If-None-Match` → 304 |
 | POST | `/api/rooms/update` | login | เปลี่ยนสถานะ/ข้อมูลจอง (ล็อก + โควตา) |
 | GET | `/api/rooms/logs` | login | ประวัติการเปลี่ยนสถานะ |
 | GET | `/api/admin/rooms/list` | room.view | รายการห้องแบ่งหน้า `?page&limit&search&project&building&floor&type&quota&status&sort&order` |
@@ -127,5 +129,7 @@ legacy-nextjs/               # แอปเวอร์ชันแรก (Next.
 | GET / PUT | `/api/users`, `/api/users/:id/permissions` | login / admin | ผู้ใช้และสิทธิ์ |
 | GET / POST | `/api/admin/agency-permissions` | login / admin | สิทธิ์เอเจนซี่ |
 | GET / POST | `/api/quotations`, `/api/quotation-requests` | login | ใบเสนอราคาและคำขออนุมัติ |
-| GET / POST / DELETE | `/api/queue` | รหัสคิว | เรียกคิวหน้าจอ TV |
+| GET / POST / DELETE | `/api/queue` | รหัสคิว (`x-queue-key`) หรือ login | เรียกคิวหน้าจอ TV |
+| PUT | `/api/room-details/:key` | admin | คำอธิบาย/รูปห้อง — ถ้าตั้ง `GCS_BUCKET` รูปจะถูกอัปโหลดขึ้น Cloud Storage แทน base64 ใน DB |
+| POST | `/api/admin/room-details/migrate-images` | admin | ย้ายรูป base64 เดิมทั้งหมดขึ้น Cloud Storage (รันครั้งเดียว, รันซ้ำได้) |
 | GET / PUT | `/api/room-details/:key` | – / admin | รายละเอียดและรูปห้อง |

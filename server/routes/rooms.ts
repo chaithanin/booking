@@ -1,7 +1,8 @@
 import { Router } from "express";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db";
-import { requireAdmin, requireAuth, requireFunction, type AuthedRequest } from "../auth";
+import { optionalAuth, requireAdmin, requireAuth, requireFunction, type AuthedRequest } from "../auth";
+import { createHash } from "node:crypto";
 import { FQ_LIMIT_PERCENT, INACTIVE_NOTE, canonicalProjectName, isQuotaControlled, normalizeImportRow, normalizeStatus, pickProvided, providedFields, toClientRoom } from "../lib/rooms";
 
 export const roomsRouter = Router();
@@ -52,14 +53,27 @@ async function expireStaleHolds() {
   });
 }
 
-roomsRouter.get("/api/rooms", async (_req, res) => {
+/**
+ * GET /api/rooms — รายการห้องทั้งหมด (หน้าสาธารณะใช้ได้)
+ * - ไม่ได้ล็อกอิน: ปกปิดชื่อลูกค้า เบอร์โทร Sale Agency Booking ID (SEC-01)
+ * - ETag: client ส่ง If-None-Match แล้วข้อมูลไม่เปลี่ยน → 304 ไม่ต้องส่ง 500 KB ทุก 15 วินาที
+ */
+roomsRouter.get("/api/rooms", optionalAuth, async (req: AuthedRequest, res) => {
   try {
     await expireStaleHolds();
   } catch (e) {
     console.warn("expireStaleHolds failed", e);
   }
   const rooms = await prisma.room.findMany({ orderBy: [{ project: "asc" }, { building: "asc" }, { sortOrder: "asc" }, { room: "asc" }] });
-  res.json({ status: "success", data: rooms.map(toClientRoom) });
+  const isPublic = !req.user;
+  const body = JSON.stringify({ status: "success", data: rooms.map((r) => toClientRoom(r, { public: isPublic })) });
+  const etag = `W/"${createHash("sha1").update(body).digest("base64url")}${isPublic ? "-p" : ""}"`;
+  res.setHeader("ETag", etag);
+  res.setHeader("Cache-Control", "private, no-cache");
+  res.setHeader("Vary", "Authorization");
+  const inm = req.headers["if-none-match"];
+  if (inm && inm.split(",").map((s) => s.trim()).includes(etag)) return res.status(304).end();
+  res.type("application/json").send(body);
 });
 
 roomsRouter.get("/api/rooms/logs", requireAuth, async (req, res) => {

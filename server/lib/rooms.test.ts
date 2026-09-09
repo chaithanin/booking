@@ -1,0 +1,94 @@
+import { describe, expect, it } from "vitest";
+import type { Room as DbRoom } from "@prisma/client";
+import { canonicalProjectName, maskClientRoom, normalizeImportRow, normalizeStatus, pickProvided, providedFields, toClientRoom } from "./rooms";
+
+const dbRoom = (over: Partial<DbRoom> = {}): DbRoom => ({
+  id: "r1", project: "Project LOVEIT", building: "A", floor: "1", room: "A101", status: "Booked", size: "26", sizeValue: 26, view: "",
+  price: 2574000, priceTC: 2574000, priceFQ: 2886000, priceTQ: 2574000, type: "Studio", lastUpdate: new Date("2026-09-09T00:00:00Z"), note: "",
+  customer: "สมชาย ใจดี", mobile: "0812345678", sale: "Anna", agency: "ABC", quota: "FQ", payment: "CASH", bookingId: "BK-1", bookingTime: new Date("2026-09-08T00:00:00Z"),
+  lockedBy: "anna", lockExpires: new Date(Date.now() + 60_000), sortOrder: 0, version: 1, updatedBy: "anna",
+  ...over,
+} as DbRoom);
+
+describe("canonicalProjectName", () => {
+  it("merges NO ACTIVE spellings into one project name", () => {
+    for (const raw of ["MARINA GOLDEN BAY VICTORIA", "MARINA GOLDEN BAY VICTORIA NO ACTIVE", "MARINA GOLDEN BAY VICTORIA- NO ACTIVE", "MARINA GOLDEN BAY VICTORIA-NO ACTVE"]) {
+      expect(canonicalProjectName(raw).name).toBe("MARINA GOLDEN BAY VICTORIA");
+    }
+    expect(canonicalProjectName("MARINA GOLDEN BAY VICTORIA NO ACTIVE").inactive).toBe(true);
+    expect(canonicalProjectName("MARINA GOLDEN BAY VICTORIA").inactive).toBe(false);
+  });
+});
+
+describe("normalizeStatus", () => {
+  it("maps sheet wording to system statuses", () => {
+    expect(normalizeStatus("Sold")).toBe("Booked");
+    expect(normalizeStatus("SOLD")).toBe("Booked");
+    expect(normalizeStatus("reserved")).toBe("Reserved");
+    expect(normalizeStatus("")).toBe("Available");
+    expect(normalizeStatus("Waiting Payment")).toBe("Waiting Payment");
+  });
+});
+
+describe("normalizeImportRow", () => {
+  it("parses prices with thousands separators and derives floor from Marina room codes", () => {
+    const row = normalizeImportRow({ A: "MARINA GOLDEN BAY VICTORIA NO ACTIVE", Room: "927", Status: "Sold", "Price TC": "3,200,000.00", "Price FQ": "3,500,000.00", Type: "1Bed" });
+    expect(row.project).toBe("MARINA GOLDEN BAY VICTORIA");
+    expect(row.room).toBe("927");
+    expect(row.floor).toBe("9");
+    expect(row.status).toBe("Booked");
+    expect(row.priceTC).toBe(3200000);
+    expect(row.priceFQ).toBe(3500000);
+    expect(row.priceTQ).toBe(3200000); // เติมจากราคาที่มี
+    expect(row.note).toContain("NO ACTIVE");
+  });
+
+  it("recognises LOVEIT building/floor from the room code", () => {
+    const row = normalizeImportRow({ Room: "B305", Status: "Available", "Price TC": "2,000,000" });
+    expect(row.project).toBe("Project LOVEIT");
+    expect(row.building).toBe("B");
+    expect(row.floor).toBe("3");
+  });
+});
+
+describe("providedFields / pickProvided", () => {
+  it("only updates columns present in the file (partial update)", () => {
+    const provided = providedFields({ Room: "927", Status: "Sold", "Price TC": "1" });
+    expect(provided.has("status")).toBe(true);
+    expect(provided.has("priceTC")).toBe(true);
+    expect(provided.has("price")).toBe(true); // ราคาหลักตามราคาโควตา
+    expect(provided.has("customer")).toBe(false);
+    const picked = pickProvided({ status: "Booked", priceTC: 1, customer: "x", room: "927" }, provided, ["room"]);
+    expect(picked).toEqual({ status: "Booked", priceTC: 1, room: "927" });
+  });
+});
+
+describe("toClientRoom / maskClientRoom (SEC-01)", () => {
+  it("returns full customer data for logged-in users", () => {
+    const full = toClientRoom(dbRoom());
+    expect(full.Customer).toBe("สมชาย ใจดี");
+    expect(full.Mobile).toBe("0812345678");
+    expect(full.locked_by).toBe("anna");
+  });
+
+  it("strips personal and sales data for anonymous callers but keeps status/price/quota", () => {
+    const pub = toClientRoom(dbRoom(), { public: true });
+    expect(pub.Customer).toBe("");
+    expect(pub.Mobile).toBe("");
+    expect(pub.Sale).toBe("");
+    expect(pub.Agency).toBe("");
+    expect(pub.BookingID).toBe("");
+    expect(pub.BookingTime).toBe("");
+    expect(pub.Payment).toBe("");
+    expect(pub.locked_by).toBeUndefined();
+    expect(pub.Status).toBe("Booked");
+    expect(pub.PriceFQ).toBe(2886000);
+    expect(pub.Quota).toBe("FQ");
+    expect(pub.Room).toBe("A101");
+  });
+
+  it("maskClientRoom is idempotent", () => {
+    const once = maskClientRoom(toClientRoom(dbRoom()));
+    expect(maskClientRoom(once)).toEqual(once);
+  });
+});

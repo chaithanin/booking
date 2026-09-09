@@ -1,0 +1,50 @@
+import { describe, expect, it } from "vitest";
+import { RateLimiter } from "./rateLimit";
+
+describe("RateLimiter", () => {
+  it("allows up to max failures then blocks with a retry-after", () => {
+    const rl = new RateLimiter({ max: 3, windowMs: 60_000 });
+    const t0 = 1_000_000;
+    expect(rl.check("ip", t0).limited).toBe(false);
+    rl.hit("ip", t0);
+    rl.hit("ip", t0 + 1000);
+    expect(rl.check("ip", t0 + 2000)).toMatchObject({ limited: false, remaining: 1 });
+    rl.hit("ip", t0 + 2000);
+    const blocked = rl.check("ip", t0 + 3000);
+    expect(blocked.limited).toBe(true);
+    expect(blocked.retryAfterSec).toBe(57); // หน้าต่าง 60 วิ นับจากครั้งแรก
+  });
+
+  it("forgets hits once the window has passed (sliding window)", () => {
+    const rl = new RateLimiter({ max: 2, windowMs: 10_000 });
+    rl.hit("k", 0);
+    rl.hit("k", 5_000);
+    expect(rl.check("k", 6_000).limited).toBe(true);
+    expect(rl.check("k", 10_001).limited).toBe(false); // ครั้งแรกหลุดหน้าต่างแล้ว
+    expect(rl.count("k", 10_001)).toBe(1);
+  });
+
+  it("reset clears the counter and keys are independent", () => {
+    const rl = new RateLimiter({ max: 1, windowMs: 10_000 });
+    rl.hit("a", 0);
+    expect(rl.check("a", 1).limited).toBe(true);
+    expect(rl.check("b", 1).limited).toBe(false);
+    rl.reset("a");
+    expect(rl.check("a", 2).limited).toBe(false);
+  });
+
+  it("guard middleware answers 429 with Retry-After when limited", () => {
+    const rl = new RateLimiter({ max: 1, windowMs: 10_000, message: "slow down" });
+    rl.hit("1.2.3.4");
+    const headers: Record<string, string> = {};
+    let status = 0;
+    let body: unknown = null;
+    let nextCalled = false;
+    const res = { setHeader: (k: string, v: string) => { headers[k] = v; }, status: (s: number) => { status = s; return res; }, json: (b: unknown) => { body = b; return res; } };
+    rl.guard(() => "1.2.3.4")({} as never, res as never, () => { nextCalled = true; });
+    expect(nextCalled).toBe(false);
+    expect(status).toBe(429);
+    expect(headers["Retry-After"]).toMatch(/^\d+$/);
+    expect(body).toMatchObject({ error: "slow down" });
+  });
+});

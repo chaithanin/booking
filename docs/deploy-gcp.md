@@ -163,3 +163,29 @@ gcloud run services update booking --region=asia-southeast1 \
   --update-secrets=LINE_CHANNEL_ACCESS_TOKEN=booking-line-token:latest
 ```
 ดูรายการทั้งหมดใน `.env.example`
+
+## ความปลอดภัยและความพร้อมใช้งาน (ตามผล Audit)
+
+สิ่งที่โค้ดทำให้อัตโนมัติ (ไม่ต้องตั้งค่า):
+
+- **ข้อมูลลูกค้าไม่หลุดสาธารณะ** — `GET /api/rooms` โดยไม่ล็อกอินจะได้ Customer/Mobile/Sale/Agency/Booking ID เป็นค่าว่าง (สถานะ ราคา โควตา แผนผังยังใช้ได้ตามปกติ) ล็อกอินแล้วหน้าเว็บโหลดข้อมูลเต็มทันที
+- **จำกัดการเดารหัสผ่าน** — ล็อกอินผิด 10 ครั้ง/บัญชี หรือ 20 ครั้ง/IP ภายใน 15 นาที → ตอบ `429` พร้อม `Retry-After` (ปรับด้วย `LOGIN_RATE_LIMIT_USER`, `LOGIN_RATE_LIMIT_IP`, `LOGIN_RATE_WINDOW_MINUTES`) ใช้กับรหัสคิวและการเปลี่ยนรหัสผ่านด้วย ตัวนับแยกต่อ instance ของ Cloud Run
+- **ETag** — หน้าเว็บ poll `/api/rooms` ทุก 15 วินาที ถ้าข้อมูลไม่เปลี่ยนเซิร์ฟเวอร์ตอบ `304` (0 byte แทน ~550 KB)
+- **หน้าจอคิว** — `GET /api/queue` ต้องมีรหัสคิว (`x-queue-key`) หรือล็อกอิน
+- **Log** — request ที่ตอบ 4xx/5xx หรือช้ากว่า 2 วินาที และ error ทุกตัว ถูกบันทึกเป็น JSON (`severity`, `httpRequest`, `user`, `remoteIp`) ดูใน Logs Explorer ด้วย `resource.labels.service_name="booking" AND severity>=WARNING`
+
+สิ่งที่ต้องรันครั้งเดียวใน Cloud Shell (ใช้สคริปต์ `deploy/ops-hardening.sh`):
+
+```bash
+cd ~/booking && git pull
+ALERT_EMAIL=it@example.com ADMIN_PASSWORD='<รหัส admin>' bash deploy/ops-hardening.sh
+```
+
+สคริปต์ทำ 4 อย่าง (ข้ามได้ด้วย `--skip-backup` `--skip-storage` `--skip-alerts`):
+
+1. **Backup Cloud SQL** — automated backup ทุกวัน 19:00 UTC (02:00 น. ไทย) เก็บ 14 ชุด + point-in-time recovery 7 วัน กู้คืนด้วย `gcloud sql backups list --instance=booking-db` แล้ว `gcloud sql backups restore <ID> --restore-instance=booking-db`
+2. **Bucket รูปห้อง** — สร้าง `gs://<project>-booking-media` (อ่านสาธารณะ, service account เขียนได้) แล้วตั้ง env `GCS_BUCKET` ให้ Cloud Run
+3. **ย้ายรูปเดิม** — เรียก `POST /api/admin/room-details/migrate-images` ย้าย base64 ที่ค้างใน DB ขึ้น bucket (ดูสถานะที่ `GET /api/admin/storage/status`)
+4. **Uptime check + alert** — ตรวจ `/api/health` ทุก 5 นาทีทั้งโดเมนจริงและ URL ของ Cloud Run แจ้งเตือนทางอีเมลเมื่อล้มเกิน 5 นาที
+
+ตรวจผลหลัง deploy: `node scripts/smoke-test.mjs --url https://booking.chaithanin.com --no-rate-limit-test` (ใส่ `--user/--password` เพื่อตรวจข้อมูลเต็มหลังล็อกอิน)

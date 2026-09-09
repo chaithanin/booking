@@ -85,9 +85,13 @@ export function normalizeStatus(raw: unknown): RoomStatus {
  * ตรรกะเดียวกับ fetchRooms() ฝั่ง client เดิม เพื่อให้ตรวจจับโครงการ/ตึก/ชั้นได้เหมือนกัน
  */
 export function normalizeImportRow(item: Record<string, unknown>) {
+  // ชื่อคอลัมน์จาก CSV อาจมีช่องว่างหน้า/หลัง (เช่น "Customer ") จึงเทียบแบบตัดช่องว่างและไม่สนตัวพิมพ์
+  const normalizedItem: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(item)) normalizedItem[k.trim().toLowerCase()] = v;
   const get = (...keys: string[]) => {
     for (const k of keys) {
-      if (item[k] !== undefined && item[k] !== null && String(item[k]).trim() !== "") return item[k];
+      const v = normalizedItem[k.trim().toLowerCase()];
+      if (v !== undefined && v !== null && String(v).trim() !== "") return v;
     }
     return "";
   };
@@ -149,9 +153,9 @@ export function normalizeImportRow(item: Record<string, unknown>) {
     if (m) floor = m[2];
   }
 
-  const priceTC = parseNum(get("PriceTC", "priceTC", "price_tc", "TC"));
-  const priceFQ = parseNum(get("PriceFQ", "priceFQ", "price_fq", "FQ"));
-  const priceTQ = parseNum(get("PriceTQ", "priceTQ", "price_tq", "TQ"));
+  const priceTC = parseNum(get("PriceTC", "Price TC", "priceTC", "price_tc", "TC"));
+  const priceFQ = parseNum(get("PriceFQ", "Price FQ", "priceFQ", "price_fq", "FQ"));
+  const priceTQ = parseNum(get("PriceTQ", "Price TQ", "priceTQ", "price_tq", "TQ"));
   const price = parseNum(get("Price", "price")) || priceTC || priceFQ || priceTQ || 0;
   const size = String(get("Size", "size"));
   const sizeValue = parseNum(size) || parseNum(get("SizeValue", "sizeValue", "size_value")) || 0;

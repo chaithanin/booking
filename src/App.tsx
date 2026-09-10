@@ -72,6 +72,8 @@ import {
 import { Compass, ShieldCheck, FolderKanban } from "lucide-react";
 import { ProjectManagement } from "./components/projects/ProjectManagement";
 import { ProjectPlanView } from "./components/projects/ProjectPlanView";
+import { IntegrationKeys } from "./components/IntegrationKeys";
+import { KeyRound } from "lucide-react";
 import { listPublicProjects, type ProjectSummary } from "./services/projects";
 import { motion, AnimatePresence } from "motion/react";
 import { COUNTRIES } from "./constants/countries";
@@ -2119,6 +2121,19 @@ export default function App() {
 
                               {saleUser?.isAdmin && (
                                 <button
+                                  onClick={() => { setViewMode("integrations"); setIsHeaderMenuOpen(false); }}
+                                  className={cn(
+                                    "px-4 py-2 text-left text-xs font-bold font-display hover:bg-slate-50 flex items-center gap-2 w-full",
+                                    viewMode === "integrations" ? "bg-slate-50 text-slate-900" : "text-slate-700"
+                                  )}
+                                >
+                                  <KeyRound size={14} className={viewMode === "integrations" ? "text-[#c9a84c]" : "text-slate-400"} />
+                                  {t("Integrations")}
+                                </button>
+                              )}
+
+                              {saleUser?.isAdmin && (
+                                <button
                                   onClick={() => { setViewMode("agency-permissions"); setIsHeaderMenuOpen(false); }}
                                   className={cn(
                                     "px-4 py-2 text-left text-xs font-bold font-display hover:bg-slate-50 flex items-center gap-2 w-full",
@@ -2610,6 +2625,17 @@ export default function App() {
                   onOpenFloorPlan={openProjectPlan}
                   onRoomsChanged={() => { loadData(); }}
                 />
+              </motion.div>
+            ) : viewMode === "integrations" ? (
+              <motion.div
+                key="integrations"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.3, ease: "easeInOut" }}
+                className="h-full w-full bg-slate-50 overflow-hidden"
+              >
+                <IntegrationKeys />
               </motion.div>
             ) : viewMode === "project-plan" ? (
               <motion.div

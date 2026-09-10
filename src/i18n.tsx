@@ -15,6 +15,7 @@ const TH: Record<string, string> = {
   'Change Password': 'เปลี่ยนรหัสผ่าน',
   'Room Management': 'จัดการห้อง',
   'Project Management': 'จัดการโครงการ',
+  'Integrations': 'เชื่อมต่อระบบภายนอก',
   'Users': 'ผู้ใช้',
   'Permission Settings': 'ตั้งค่าสิทธิ์',
   'Executive': 'รายงานผู้บริหาร',

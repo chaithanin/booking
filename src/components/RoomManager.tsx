@@ -5,7 +5,7 @@ import {
   ChevronUp, ChevronDown, ChevronsUpDown, ChevronLeft, ChevronRight, History, Clock, Save, Merge,
 } from 'lucide-react';
 import { Room } from '../types';
-import { apiFetch } from '../lib/apiClient';
+import { apiFetch, ApiError, SESSION_EXPIRED_MESSAGE } from '../lib/apiClient';
 import { cn, formatDisplayPrice } from '../lib/utils';
 
 /* ------------------------------------------------------------------ */
@@ -216,7 +216,7 @@ export const RoomManager: React.FC<RoomManagerProps> = ({ currentUser, can, onRo
       if (page > (res.pages || 1)) setPage(res.pages || 1);
     } catch (e) {
       if (id !== requestId.current) return;
-      setError(e instanceof Error ? e.message : 'Unable to load rooms. Please try again.');
+      setError(e instanceof ApiError && e.status === 401 ? SESSION_EXPIRED_MESSAGE : e instanceof Error ? e.message : 'Unable to load rooms. Please try again.');
     } finally {
       if (id === requestId.current) setLoading(false);
     }

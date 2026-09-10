@@ -85,6 +85,7 @@ const TH: Record<string, string> = {
   'Password': 'รหัสผ่าน',
   'Authenticate': 'เข้าสู่ระบบ',
   'Invalid username or password': 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง',
+  'Your session has expired. Please log in again.': 'เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่',
 
   // change password
   'Current password': 'รหัสผ่านปัจจุบัน',

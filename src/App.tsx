@@ -1,6 +1,6 @@
 import { toCanvas } from 'html-to-image';
 import { syncMyAgencyPermissions } from './services/agencyPermission';
-import { getToken, setToken } from './lib/apiClient';
+import { getToken, setToken, AUTH_EXPIRED_EVENT, SESSION_EXPIRED_MESSAGE, apiFetch } from './lib/apiClient';
 import { useSearchParams } from 'react-router-dom';
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { Room, Project, RoomStatus, SaleUser } from "./types";
@@ -1112,6 +1112,23 @@ export default function App() {
   };
   const openProjectPlan = (p: { name: string }) => { setPlanProjectName(p.name); setViewMode("project-plan"); };
   const [showLoginModal, setShowLoginModal] = useState(false);
+  const [sessionExpired, setSessionExpired] = useState(false);
+  // โทเค็นหมดอายุ (7 วัน) / ไม่ถูกต้อง → เซิร์ฟเวอร์ตอบ 401: ออกจากระบบฝั่ง client แล้วเปิดหน้าล็อกอินพร้อมข้อความ
+  React.useEffect(() => {
+    const onExpired = () => {
+      setSaleUser(null);
+      setSessionExpired(true);
+      setShowLoginModal(true);
+      resetRoomsCache();
+      loadData();
+    };
+    window.addEventListener(AUTH_EXPIRED_EVENT, onExpired);
+    return () => window.removeEventListener(AUTH_EXPIRED_EVENT, onExpired);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // ตอนเปิดแอปพร้อมผู้ใช้ที่จำไว้ ตรวจโทเค็นกับเซิร์ฟเวอร์ครั้งเดียว (401 → เหตุการณ์ด้านบนจัดการ)
+  React.useEffect(() => {
+    if (saleUser && getToken()) apiFetch("/api/auth/me").catch(() => {});
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [showProjectDashboardModal, setShowProjectDashboardModal] = useState(false);
   const [agencyAssignedProjects, setAgencyAssignedProjects] = useState<AgencyProjectPermission[]>([]);
   const [userPermissions, setUserPermissions] = useState<UserPermissionConfig | null>(null);
@@ -3579,9 +3596,11 @@ export default function App() {
         {showLoginModal && (
           <LoginModal
             key="login-modal"
-            onClose={() => setShowLoginModal(false)}
+            notice={sessionExpired ? t(SESSION_EXPIRED_MESSAGE) : undefined}
+            onClose={() => { setShowLoginModal(false); setSessionExpired(false); }}
             onLogin={(user) => {
               setSaleUser(user);
+              setSessionExpired(false);
               setShowLoginModal(false);
               resetRoomsCache();
               loadData(); // ล็อกอินแล้วดึงข้อมูลเต็ม (ชื่อลูกค้า/เบอร์โทร) ทันที
@@ -3770,7 +3789,9 @@ export default function App() {
 const LoginModal: React.FC<{
   onClose: () => void;
   onLogin: (user: SaleUser) => void;
-}> = ({ onClose, onLogin }) => {
+  /** ข้อความแจ้งเหตุที่ต้องล็อกอินใหม่ (เช่น เซสชันหมดอายุ) */
+  notice?: string;
+}> = ({ onClose, onLogin, notice }) => {
   const { t } = useT();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -3832,6 +3853,11 @@ const LoginModal: React.FC<{
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-4">
+            {notice && (
+              <p className="text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 text-center" role="alert">
+                {notice}
+              </p>
+            )}
             <div>
               <label className="block text-[10px] font-black text-slate-400 uppercase mb-1.5 ml-1">
                 User name

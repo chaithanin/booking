@@ -1,6 +1,9 @@
 /** ตัวช่วยเรียก API ของระบบ (แทน Firebase / Google Sheets เดิม) */
 
 export const TOKEN_KEY = "app_token";
+/** ยิงเมื่อเซิร์ฟเวอร์ตอบ 401 ทั้งที่มีโทเค็น (หมดอายุ / secret เปลี่ยน) */
+export const AUTH_EXPIRED_EVENT = "booking:auth-expired";
+export const SESSION_EXPIRED_MESSAGE = "Your session has expired. Please log in again.";
 
 export const getToken = (): string => {
   try {
@@ -49,6 +52,8 @@ export async function apiFetch<T = any>(path: string, options: RequestInit = {})
       // โทเค็นหมดอายุ / ไม่ถูกต้อง — ล้าง session ฝั่ง client
       setToken(null);
       try { localStorage.removeItem("current_sale_user"); } catch { /* ignore */ }
+      // แจ้งแอปให้ออกจากระบบทันที (state ผู้ใช้ยังค้างอยู่) และเปิดหน้าล็อกอิน
+      try { window.dispatchEvent(new CustomEvent(AUTH_EXPIRED_EVENT)); } catch { /* ignore */ }
     }
     throw new ApiError(res.status, json?.error || json?.message || `Request failed (${res.status})`);
   }

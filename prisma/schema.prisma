@@ -80,6 +80,9 @@ model Room {
   version     Int       @default(1)
   /// ผู้แก้ไขล่าสุด (ชื่อผู้ใช้)
   updatedBy   String    @default("")
+  /// ทิศ (North / South / ...) และรูปห้อง — ข้อมูลห้องแบบมีโครงสร้าง (Project Management)
+  direction   String    @default("")
+  imageUrl    String    @default("")
 
   logs   BookingLog[]
   audits RoomAudit[]
@@ -200,4 +203,126 @@ model WebhookDelivery {
 
   @@index([status, nextAttemptAt])
   @@index([createdAt])
+}
+
+// ---------- Project Management (โครงการ / ตึก / ชั้น / แปลน / แบบห้อง) ----------
+
+/// โครงการ — ผูกกับห้องด้วยชื่อ (Room.project = Project.name) เพื่อไม่กระทบ Matrix/Booking เดิม
+model Project {
+  id             String   @id @default(cuid())
+  name           String   @unique
+  code           String   @unique
+  type           String   @default("Condo") // Condo | Villa | Hotel | Apartment
+  developer      String   @default("")
+  location       String   @default("")
+  address        String   @default("")
+  description    String   @default("")
+  logoUrl        String   @default("")
+  logoThumbUrl   String   @default("")
+  status         String   @default("active") // active | inactive
+  /// การตั้งค่าเฉพาะโครงการ (enableBooking, currency, taxPercent, quotationValidityDays, ...)
+  settings       Json     @default("{}")
+  sitePlanUrl    String   @default("")
+  /// พื้นที่ตึกบนแปลนโครงการ [{ buildingId, label, type: "rect"|"polygon", points: [{x,y}] (เปอร์เซ็นต์) }]
+  sitePlanShapes Json     @default("[]")
+  sortOrder      Int      @default(0)
+  createdBy      String   @default("")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  buildings  Building[]
+  roomTypes  RoomType[]
+  floorPlans FloorPlan[]
+
+  @@index([status, sortOrder])
+}
+
+/// อาคารในโครงการ — ห้องอ้างอิงด้วยชื่อ (Room.building = Building.name)
+model Building {
+  id           String   @id @default(cuid())
+  projectId    String
+  project      Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name         String
+  code         String   @default("")
+  type         String   @default("")
+  floorsCount  Int      @default(0)
+  unitsPerFloor Int     @default(0)
+  imageUrl     String   @default("")
+  /// แปลนตึก (ภาพรวมทั้งตึก)
+  planUrl      String   @default("")
+  status       String   @default("active")
+  sortOrder    Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  floors     Floor[]
+  floorPlans FloorPlan[]
+
+  @@unique([projectId, name])
+  @@index([projectId, sortOrder])
+}
+
+/// ชั้นในอาคาร — ห้องอ้างอิงด้วย label (Room.floor = Floor.label)
+model Floor {
+  id         String   @id @default(cuid())
+  buildingId String
+  building   Building @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  number     Int
+  label      String
+  /// คำนำหน้าเลขห้อง เช่น "01" → 0101, 0102, ...
+  prefix     String   @default("")
+  unitsCount Int      @default(0)
+  sortOrder  Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  floorPlans FloorPlan[]
+
+  @@unique([buildingId, label])
+  @@index([buildingId, sortOrder])
+}
+
+/// แปลนชั้น (เก็บเป็นเวอร์ชัน) พร้อมพิกัด/รูปหลายเหลี่ยมของแต่ละห้อง — คลิกห้องจากแปลนได้จริง
+model FloorPlan {
+  id         String    @id @default(cuid())
+  projectId  String
+  project    Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  buildingId String?
+  building   Building? @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  floorId    String?
+  floor      Floor?    @relation(fields: [floorId], references: [id], onDelete: Cascade)
+  version    Int       @default(1)
+  fileUrl    String
+  mime       String    @default("image/png")
+  /// ไฟล์ต้นฉบับ (เช่น PDF) ถ้าอัปโหลดมาเป็น PDF แล้วระบบแปลงหน้าแรกเป็นรูป
+  sourceUrl  String    @default("")
+  width      Int       @default(0)
+  height     Int       @default(0)
+  /// [{ id, room, type: "rect"|"polygon", points: [{x,y}] (เปอร์เซ็นต์ 0-100), label?: {x,y} }]
+  shapes     Json      @default("[]")
+  createdBy  String    @default("")
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@unique([floorId, version])
+  @@index([projectId, buildingId, floorId])
+}
+
+/// แบบห้อง (Room Template) ต่อโครงการ — ใช้ตอนสร้างห้อง
+model RoomType {
+  id            String   @id @default(cuid())
+  projectId     String
+  project       Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name          String
+  sqm           Float    @default(0)
+  bedrooms      Int      @default(0)
+  bathrooms     Int      @default(0)
+  standardPrice Float    @default(0)
+  imageUrl      String   @default("")
+  description   String   @default("")
+  sortOrder     Int      @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([projectId, name])
 }

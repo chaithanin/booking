@@ -35,6 +35,8 @@ export interface Room {
   BookingID?: string;
   BookingTime?: string;
   SizeValue?: number; // Numeric value for quota calculation
+  Direction?: string; // ทิศ (North / South / ...)
+  ImageUrl?: string; // รูปห้อง (Project Management)
   locked_by?: string;
   lock_expires_at?: number; // Internal addition for 10-min countdown
 }

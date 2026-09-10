@@ -134,3 +134,7 @@ legacy-nextjs/               # แอปเวอร์ชันแรก (Next.
 | PUT | `/api/room-details/:key` | admin | คำอธิบาย/รูปห้อง — ถ้าตั้ง `GCS_BUCKET` รูปจะถูกอัปโหลดขึ้น Cloud Storage แทน base64 ใน DB |
 | POST | `/api/admin/room-details/migrate-images` | admin | ย้ายรูป base64 เดิมทั้งหมดขึ้น Cloud Storage (รันครั้งเดียว, รันซ้ำได้) |
 | GET / PUT | `/api/room-details/:key` | – / admin | รายละเอียดและรูปห้อง |
+
+## Project Management
+
+เมนู Project Management: โครงการ → อาคาร → ชั้น → ห้อง, โลโก้, แปลนชั้นแบบคลิกได้ (พิกัดห้อง), Site Plan, Room Types, Import Excel พร้อม preview, Clone, Dashboard — ดู [docs/project-management.md](docs/project-management.md)

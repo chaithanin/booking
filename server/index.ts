@@ -12,6 +12,7 @@ import { quotationsRouter } from "./routes/quotations";
 import { miscRouter } from "./routes/misc";
 import { errorHandler, requestLogger } from "./lib/logging";
 import { webhooksRouter } from "./routes/webhooks";
+import { projectsRouter } from "./routes/projects";
 import { startWebhookWorker, stopWebhookWorker } from "./lib/webhooks";
 
 process.on("uncaughtException", (err) => console.error("Uncaught Exception:", err));
@@ -46,6 +47,7 @@ async function startServer() {
   app.use(quotationsRouter);
   app.use(miscRouter);
   app.use(webhooksRouter);
+  app.use(projectsRouter);
 
   app.use("/api", (_req, res) => res.status(404).json({ error: "Not found" }));
   app.use(errorHandler);

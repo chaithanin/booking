@@ -5,6 +5,7 @@ import { optionalAuth, requireAdmin, requireAuth, requireFunction, type AuthedRe
 import { createHash } from "node:crypto";
 import { buildBookingEvent, enqueueBookingEvent, scheduleDelivery } from "../lib/webhooks";
 import { FQ_LIMIT_PERCENT, INACTIVE_NOTE, canonicalProjectName, isQuotaControlled, normalizeImportRow, normalizeStatus, pickProvided, providedFields, toClientRoom } from "../lib/rooms";
+import { buildingResolver } from "../lib/projects";
 
 export const roomsRouter = Router();
 
@@ -318,11 +319,14 @@ roomsRouter.post("/api/admin/rooms/import", requireAdmin, async (req: AuthedRequ
   // ชื่อโครงการในไฟล์อาจสะกดต่างจากฐานข้อมูล (ตัวพิมพ์ใหญ่/เล็ก) → ใช้การสะกดที่มีอยู่แล้ว ไม่สร้างโครงการซ้ำ
   const existingProjects = await prisma.room.groupBy({ by: ["project"] });
   const projectSpelling = new Map(existingProjects.map((p) => [p.project.trim().toLowerCase(), p.project]));
+  // ชื่อตึกให้ตรงกับที่ตั้งไว้ใน Project Management (A / BUILDING A → "Building A")
+  const resolveBuilding = buildingResolver((await prisma.building.findMany({ select: { name: true, code: true, project: { select: { name: true } } } })).map((b) => ({ projectName: b.project.name, name: b.name, code: b.code })));
   const normalized = rows
     .map((row) => {
       const n = normalizeImportRow(row);
       const spelled = projectSpelling.get(n.project.trim().toLowerCase());
-      return { ...n, project: spelled ?? n.project, provided: providedFields(row) };
+      const project = spelled ?? n.project;
+      return { ...n, project, building: resolveBuilding(project, n.building), provided: providedFields(row) };
     })
     .filter((r) => r.room);
   let created = 0;

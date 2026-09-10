@@ -69,7 +69,10 @@ import {
   filterUnitsByAgencyPermission,
   AgencyProjectPermission
 } from "./services/agencyPermission";
-import { Compass, ShieldCheck } from "lucide-react";
+import { Compass, ShieldCheck, FolderKanban } from "lucide-react";
+import { ProjectManagement } from "./components/projects/ProjectManagement";
+import { ProjectPlanView } from "./components/projects/ProjectPlanView";
+import { listPublicProjects, type ProjectSummary } from "./services/projects";
 import { motion, AnimatePresence } from "motion/react";
 import { COUNTRIES } from "./constants/countries";
 
@@ -1085,6 +1088,29 @@ export default function App() {
   }, [saleUser]);
   const [showGlobalQuotation, setShowGlobalQuotation] = useState(false);
   const [showQuotationList, setShowQuotationList] = useState(false);
+  // Project Management: โครงการจากฐานข้อมูล (แท็บโครงการใหม่ + หน้าแปลนคลิกได้)
+  const [apiProjects, setApiProjects] = useState<Pick<ProjectSummary, "id" | "name" | "code" | "type" | "logoThumbUrl" | "logoUrl" | "status" | "settings">[]>([]);
+  const [planProjectName, setPlanProjectName] = useState<string>("");
+  useEffect(() => {
+    if (viewMode === "project-manager") return; // โหลดใหม่เมื่อออกจากหน้าจัดการ (อาจมีการเพิ่ม/แก้โครงการ)
+    listPublicProjects().then(setApiProjects).catch(() => {});
+  }, [viewMode]);
+  /** แท็บโครงการที่สร้างจาก Project Management และยังไม่มีแท็บตายตัวในแอป (จัดกลุ่มแบบ "other" ตามชื่อโครงการ) */
+  const dynamicProjectTabs = useMemo(() => {
+    const fixed = new Set([...OTHER_PROJECT_TABS.map((t) => t.name.toLowerCase()), ...PROJECTS.map((p) => p.name.toLowerCase())]);
+    return apiProjects
+      .filter((p) => p.status === "active" && !fixed.has(p.name.toLowerCase()) && getProjectType({ Project: p.name }) === "other")
+      .map((p) => ({ label: p.name.length > 14 ? p.code : p.name, name: p.name, img: p.logoThumbUrl || p.logoUrl || "", slot: "end" as const }));
+  }, [apiProjects]);
+  /** เปิด Room Matrix ของโครงการ (แท็บตายตัวใช้ id เดิม, โครงการอื่นจัดกลุ่มแบบ "other") */
+  const openProjectMatrix = (p: { name: string }) => {
+    const fixed = PROJECTS.find((x) => x.name.toLowerCase() === p.name.toLowerCase());
+    const otherTab = OTHER_PROJECT_TABS.find((x) => x.name.toLowerCase() === p.name.toLowerCase());
+    if (fixed && fixed.id !== "other") { setActiveProject(fixed.id); setSelectedBuilding("ALL"); }
+    else { setActiveProject("other"); setSelectedBuilding("ALL"); setSelectedFloor(otherTab?.name ?? p.name); }
+    setViewMode("seller");
+  };
+  const openProjectPlan = (p: { name: string }) => { setPlanProjectName(p.name); setViewMode("project-plan"); };
   const [showLoginModal, setShowLoginModal] = useState(false);
   const [showProjectDashboardModal, setShowProjectDashboardModal] = useState(false);
   const [agencyAssignedProjects, setAgencyAssignedProjects] = useState<AgencyProjectPermission[]>([]);
@@ -2061,6 +2087,19 @@ export default function App() {
                                 </button>
                               )}
 
+                              {saleUser && (saleUser.isAdmin || !!userPermissions?.functions?.["project.view"] || !!userPermissions?.functions?.["project.manage"]) && (
+                                <button
+                                  onClick={() => { setViewMode("project-manager"); setIsHeaderMenuOpen(false); }}
+                                  className={cn(
+                                    "px-4 py-2 text-left text-xs font-bold font-display hover:bg-slate-50 flex items-center gap-2 w-full",
+                                    viewMode === "project-manager" ? "bg-slate-50 text-slate-900" : "text-slate-700"
+                                  )}
+                                >
+                                  <FolderKanban size={14} className={viewMode === "project-manager" ? "text-[#c9a84c]" : "text-slate-400"} />
+                                  {t("Project Management")}
+                                </button>
+                              )}
+
                               {saleUser?.isAdmin && (
                                 <button
                                   onClick={() => { setViewMode("agency-permissions"); setIsHeaderMenuOpen(false); }}
@@ -2410,8 +2449,8 @@ export default function App() {
                 </span>
               </div>
 
-              {/* Other Projects: PATTAYA, PRATUMNAK, PARADISE, THE CLOUD, TROPICANA */}
-              {OTHER_PROJECT_TABS.filter((proj) => proj.slot === "end").map((proj) => (
+              {/* Other Projects: PATTAYA, PRATUMNAK, PARADISE, THE CLOUD, TROPICANA + โครงการที่สร้างใน Project Management */}
+              {[...OTHER_PROJECT_TABS.filter((proj) => proj.slot === "end"), ...dynamicProjectTabs].map((proj) => (
                 <OtherProjectTab
                   key={proj.name}
                   proj={proj}
@@ -2537,6 +2576,41 @@ export default function App() {
                     importExport: !!saleUser?.isAdmin,
                   }}
                   onRoomsChanged={() => { loadData(); }}
+                />
+              </motion.div>
+            ) : viewMode === "project-manager" ? (
+              <motion.div
+                key="project-manager"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.3, ease: "easeInOut" }}
+                className="h-full w-full bg-slate-50 overflow-hidden"
+              >
+                <ProjectManagement
+                  canManage={!!saleUser?.isAdmin || !!userPermissions?.functions?.["project.manage"]}
+                  onOpenMatrix={openProjectMatrix}
+                  onOpenFloorPlan={openProjectPlan}
+                  onRoomsChanged={() => { loadData(); }}
+                />
+              </motion.div>
+            ) : viewMode === "project-plan" ? (
+              <motion.div
+                key="project-plan"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.3, ease: "easeInOut" }}
+                className="h-full w-full bg-slate-50 overflow-hidden"
+              >
+                <ProjectPlanView
+                  projectName={planProjectName}
+                  rooms={visibleRooms}
+                  isLoggedIn={!!saleUser}
+                  selectedRooms={selectedRooms}
+                  onBack={() => openProjectMatrix({ name: planProjectName })}
+                  onRoomDetail={(room) => setSelectedRoom(room)}
+                  onBook={saleUser ? (room) => toggleRoomSelection(room) : undefined}
                 />
               </motion.div>
             ) : viewMode === "user-manager" ? (

@@ -1,0 +1,114 @@
+import { apiFetch } from '../lib/apiClient';
+
+/** Project Management — client API */
+
+export type UnitCounts = { total: number; available: number; holding: number; reserved: number; booked: number; sold: number; blocked: number; inactive: number; maintenance: number };
+
+export interface ProjectSettings {
+  enableBooking: boolean; enableHolding: boolean; enableReservation: boolean; enableQuotation: boolean; enableAgency: boolean;
+  enableFloorPlan: boolean; enableRoomMatrix: boolean; enablePayment: boolean; currency: string; taxPercent: number; quotationValidityDays: number;
+}
+
+export interface ProjectSummary {
+  id: string; name: string; code: string; type: string; developer: string; location: string; address: string; description: string;
+  logoUrl: string; logoThumbUrl: string; status: 'active' | 'inactive'; settings: ProjectSettings; sitePlanUrl: string; sitePlanShapes: SitePlanShape[];
+  sortOrder: number; createdBy: string; createdAt: string; updatedAt: string;
+  buildingsCount: number; floorsCount: number; floorPlansCount: number; units: UnitCounts;
+}
+
+export interface PlanPoint { x: number; y: number }
+export interface PlanShape { id: string; room: string; type: 'rect' | 'polygon'; points: PlanPoint[]; label?: PlanPoint }
+export interface SitePlanShape { id: string; buildingId: string; label: string; type: 'rect' | 'polygon'; points: PlanPoint[] }
+
+export interface FloorPlanRef { id: string; version: number; fileUrl: string; mime: string; width: number; height: number; shapesCount: number; updatedAt: string }
+export interface FloorInfo { id: string; number: number; label: string; prefix: string; unitsCount: number; sortOrder: number; units: UnitCounts; plan: FloorPlanRef | null }
+export interface BuildingInfo { id: string; name: string; code: string; type: string; floorsCount: number; unitsPerFloor: number; imageUrl: string; planUrl: string; status: string; sortOrder: number; units: UnitCounts; floors: FloorInfo[] }
+export interface RoomTypeInfo { id: string; name: string; sqm: number; bedrooms: number; bathrooms: number; standardPrice: number; imageUrl: string; description: string; sortOrder: number }
+export interface ProjectDetail extends Omit<ProjectSummary, 'buildingsCount' | 'floorsCount' | 'floorPlansCount'> { buildings: BuildingInfo[]; roomTypes: RoomTypeInfo[] }
+
+export interface FloorPlanDetail {
+  id: string; projectId: string; buildingId: string | null; floorId: string | null; version: number; fileUrl: string; sourceUrl: string; mime: string; width: number; height: number; shapes: PlanShape[];
+  project: { name: string; code: string }; building: { name: string } | null; floor: { label: string; number: number } | null;
+  rooms: { room: string; status: string; note: string; type: string; size: string; price: number; priceTC: number; priceFQ: number; priceTQ: number; quota: string; unified: string }[];
+  versions: { id: string; version: number; createdAt: string; createdBy: string }[];
+}
+
+export interface PublicFloorPlans {
+  project: { id: string; name: string; code: string; logoThumbUrl: string; sitePlanUrl: string; sitePlanShapes: SitePlanShape[] } | null;
+  buildings: { id: string; name: string; code: string; planUrl: string; imageUrl: string; floors: { id: string; number: number; label: string; unitsCount: number }[] }[];
+  plans: { id: string; buildingId: string | null; floorId: string | null; version: number; fileUrl: string; mime: string; width: number; height: number; shapes: PlanShape[]; updatedAt: string }[];
+}
+
+export interface ProjectDashboard {
+  project: ProjectSummary; units: UnitCounts; salesValue: number; averagePrice: number; occupancy: number; inventoryValue: number;
+  salesByMonth: { month: string; units: number; value: number }[];
+  unitsByStatus: { name: string; value: number }[];
+  salesByBuilding: { name: string; total: number; sold: number; available: number; value: number }[];
+  salesByFloor: { name: string; total: number; sold: number; available: number; value: number }[];
+  priceRange: { name: string; total: number; sold: number }[];
+  roomTypePerformance: { name: string; total: number; sold: number; available: number; value: number }[];
+}
+
+export interface ImportPreviewRow { line: number; project: string; building: string; floor: string; room: string; type: string; size: string; price: number; quota: string; status: string; result: 'valid' | 'existing' | 'duplicate' | 'invalid'; note: string }
+export interface ImportPreview { summary: { total: number; valid: number; existing: number; duplicate: number; invalid: number }; rows: ImportPreviewRow[]; projects: string[] }
+
+const j = (body: unknown) => JSON.stringify(body);
+
+export const listProjects = () => apiFetch<{ data: ProjectSummary[] }>('/api/admin/projects').then((r) => r.data);
+export const listPublicProjects = () => apiFetch<{ data: Pick<ProjectSummary, 'id' | 'name' | 'code' | 'type' | 'logoThumbUrl' | 'logoUrl' | 'status' | 'settings'>[] }>('/api/projects').then((r) => r.data);
+export const getProject = (id: string) => apiFetch<{ data: ProjectDetail }>(`/api/admin/projects/${encodeURIComponent(id)}`).then((r) => r.data);
+export const createProject = (body: Record<string, unknown>) => apiFetch<{ data: ProjectSummary }>('/api/admin/projects', { method: 'POST', body: j(body) }).then((r) => r.data);
+export const updateProject = (id: string, body: Record<string, unknown>) => apiFetch<{ data: ProjectSummary }>(`/api/admin/projects/${encodeURIComponent(id)}`, { method: 'PATCH', body: j(body) }).then((r) => r.data);
+export const deleteProject = (id: string, confirm: string, deleteRooms: boolean) => apiFetch<{ deletedRooms: number }>(`/api/admin/projects/${encodeURIComponent(id)}`, { method: 'DELETE', body: j({ confirm, deleteRooms }) });
+export const cloneProject = (id: string, body: { name: string; code: string; copyUnits: boolean; copyFloorPlans: boolean; copyRoomTypes: boolean }) => apiFetch<{ data: ProjectSummary; units: number }>(`/api/admin/projects/${encodeURIComponent(id)}/clone`, { method: 'POST', body: j(body) });
+export const getProjectDashboard = (id: string) => apiFetch<{ data: ProjectDashboard }>(`/api/admin/projects/${encodeURIComponent(id)}/dashboard`).then((r) => r.data);
+export const syncProjectsFromRooms = () => apiFetch<{ projects: number; buildings: number; floors: number }>('/api/admin/projects/sync-from-rooms', { method: 'POST', body: '{}' });
+
+export const createBuilding = (projectId: string, body: Record<string, unknown>) => apiFetch<{ data: BuildingInfo; floorsCreated: number }>(`/api/admin/projects/${encodeURIComponent(projectId)}/buildings`, { method: 'POST', body: j(body) });
+export const updateBuilding = (id: string, body: Record<string, unknown>) => apiFetch<{ data: BuildingInfo }>(`/api/admin/buildings/${encodeURIComponent(id)}`, { method: 'PATCH', body: j(body) });
+export const deleteBuilding = (id: string, deleteRooms: boolean) => apiFetch<{ deletedRooms: number }>(`/api/admin/buildings/${encodeURIComponent(id)}`, { method: 'DELETE', body: j({ deleteRooms }) });
+
+export const addFloors = (buildingId: string, body: Record<string, unknown>) => apiFetch<{ created?: number; skipped?: number; data?: FloorInfo }>(`/api/admin/buildings/${encodeURIComponent(buildingId)}/floors`, { method: 'POST', body: j(body) });
+export const updateFloor = (id: string, body: Record<string, unknown>) => apiFetch<{ data: FloorInfo }>(`/api/admin/floors/${encodeURIComponent(id)}`, { method: 'PATCH', body: j(body) });
+export const deleteFloor = (id: string, deleteRooms: boolean) => apiFetch<{ deletedRooms: number }>(`/api/admin/floors/${encodeURIComponent(id)}`, { method: 'DELETE', body: j({ deleteRooms }) });
+export const generateUnits = (floorId: string, body: Record<string, unknown>) => apiFetch<{ created?: number; skipped: number; codes?: string[]; create?: string[]; dryRun?: boolean }>(`/api/admin/floors/${encodeURIComponent(floorId)}/units`, { method: 'POST', body: j(body) });
+
+export const uploadFloorPlan = (floorId: string, body: { file: string; source?: string; width: number; height: number }) => apiFetch<{ data: { id: string; version: number; fileUrl: string; shapes: PlanShape[] } }>(`/api/admin/floors/${encodeURIComponent(floorId)}/plan`, { method: 'POST', body: j(body) }).then((r) => r.data);
+export const getFloorPlan = (id: string) => apiFetch<{ data: FloorPlanDetail }>(`/api/admin/floor-plans/${encodeURIComponent(id)}`).then((r) => r.data);
+export const saveFloorPlanShapes = (id: string, shapes: PlanShape[], size?: { width: number; height: number }) => apiFetch<{ data: { id: string; version: number; shapes: PlanShape[] } }>(`/api/admin/floor-plans/${encodeURIComponent(id)}`, { method: 'PATCH', body: j({ shapes, ...(size || {}) }) }).then((r) => r.data);
+export const deleteFloorPlan = (id: string) => apiFetch(`/api/admin/floor-plans/${encodeURIComponent(id)}`, { method: 'DELETE' });
+export const fetchPublicFloorPlans = (projectName: string) => apiFetch<{ data: PublicFloorPlans }>(`/api/floor-plans?project=${encodeURIComponent(projectName)}`).then((r) => r.data);
+
+export const createRoomType = (projectId: string, body: Record<string, unknown>) => apiFetch<{ data: RoomTypeInfo }>(`/api/admin/projects/${encodeURIComponent(projectId)}/room-types`, { method: 'POST', body: j(body) });
+export const updateRoomType = (id: string, body: Record<string, unknown>) => apiFetch<{ data: RoomTypeInfo; applied: number }>(`/api/admin/room-types/${encodeURIComponent(id)}`, { method: 'PATCH', body: j(body) });
+export const deleteRoomType = (id: string) => apiFetch(`/api/admin/room-types/${encodeURIComponent(id)}`, { method: 'DELETE' });
+
+export const previewImport = (rows: Record<string, unknown>[], project?: string) => apiFetch<ImportPreview>('/api/admin/projects/import-preview', { method: 'POST', body: j({ rows, project }) });
+export const importRooms = (rows: Record<string, unknown>[], mode: 'upsert' | 'update' | 'replace') => apiFetch<{ created: number; updated: number; deleted: number; skipped: number; total: number }>('/api/admin/rooms/import', { method: 'POST', body: j({ rooms: rows, mode }) });
+
+/** สี/ป้ายของสถานะกลาง (ใช้ในการ์ด แปลน แดชบอร์ด) */
+export const STATUS_COLORS: Record<string, { fill: string; text: string; label: string }> = {
+  AVAILABLE: { fill: '#10b981', text: '#065f46', label: 'Available' },
+  HOLDING: { fill: '#f59e0b', text: '#78350f', label: 'Holding' },
+  RESERVED: { fill: '#f97316', text: '#7c2d12', label: 'Reserved' },
+  BOOKED: { fill: '#3b82f6', text: '#1e3a8a', label: 'Booked' },
+  SOLD: { fill: '#ef4444', text: '#7f1d1d', label: 'Sold' },
+  BLOCKED: { fill: '#64748b', text: '#0f172a', label: 'Blocked' },
+  NO_ACTIVE: { fill: '#94a3b8', text: '#1e293b', label: 'Inactive' },
+  MAINTENANCE: { fill: '#a855f7', text: '#581c87', label: 'Maintenance' },
+};
+
+/** สถานะห้องในระบบ → สถานะกลาง (ตรรกะเดียวกับ server/lib/projects.ts) */
+export function unifiedStatusOf(room: { Status?: string; Note?: string }): keyof typeof STATUS_COLORS {
+  const note = String(room.Note || '').toUpperCase();
+  if (/\bMAINTENANCE\b/.test(note)) return 'MAINTENANCE';
+  if (/\bBLOCKED\b/.test(note)) return 'BLOCKED';
+  if (/\bNO\s*ACTIVE\b|\bINACTIVE\b/.test(note)) return 'NO_ACTIVE';
+  switch (room.Status) {
+    case 'Booked': return 'SOLD';
+    case 'Waiting Payment': return 'BOOKED';
+    case 'Reserved': return 'RESERVED';
+    case 'Pending': return 'HOLDING';
+    default: return 'AVAILABLE';
+  }
+}

@@ -1,0 +1,205 @@
+import type { Room as DbRoom } from "@prisma/client";
+
+/**
+ * Project Management — ตัวช่วยฝั่งเซิร์ฟเวอร์
+ * - สถานะกลาง (unified status) ที่ทุกระบบใช้ร่วมกัน: CTN Booking → Agency Care → Deal D → CollectPro
+ * - สร้างรหัสห้องอัตโนมัติจากชั้น (prefix + ลำดับ)
+ * - สรุปตัวเลขของโครงการจากตาราง Room
+ */
+
+export const PROJECT_TYPES = ["Condo", "Villa", "Hotel", "Apartment"] as const;
+export type ProjectType = (typeof PROJECT_TYPES)[number];
+
+/** สถานะกลางที่ใช้ร่วมกันทุกระบบ */
+export const UNIFIED_STATUSES = ["AVAILABLE", "HOLDING", "RESERVED", "BOOKED", "SOLD", "BLOCKED", "NO_ACTIVE", "MAINTENANCE"] as const;
+export type UnifiedStatus = (typeof UNIFIED_STATUSES)[number];
+
+/**
+ * สถานะห้องในระบบ Booking → สถานะกลาง
+ *   Available → AVAILABLE, Pending (ล็อก 10 นาที) → HOLDING, Reserved → RESERVED,
+ *   Waiting Payment → BOOKED (จองแล้วรอชำระ), Booked → SOLD (ขายแล้ว)
+ * หมายเหตุในห้องที่มีคำว่า NO ACTIVE / BLOCKED / MAINTENANCE จะทับสถานะเหล่านี้
+ */
+export function unifiedStatus(room: Pick<DbRoom, "status" | "note">): UnifiedStatus {
+  const note = String(room.note || "").toUpperCase();
+  if (/\bMAINTENANCE\b/.test(note)) return "MAINTENANCE";
+  if (/\bBLOCKED\b/.test(note)) return "BLOCKED";
+  if (/\bNO\s*ACTIVE\b|\bINACTIVE\b/.test(note)) return "NO_ACTIVE";
+  switch (room.status) {
+    case "Booked": return "SOLD";
+    case "Waiting Payment": return "BOOKED";
+    case "Reserved": return "RESERVED";
+    case "Pending": return "HOLDING";
+    default: return "AVAILABLE";
+  }
+}
+
+/** สถานะกลาง → สถานะที่ตาราง Room ใช้ (สำหรับ import ที่ส่งรหัสกลางมา) */
+export function bookingStatusFromUnified(code: string): DbRoom["status"] | null {
+  switch (String(code || "").trim().toUpperCase()) {
+    case "AVAILABLE": return "Available";
+    case "HOLDING": return "Pending";
+    case "RESERVED": return "Reserved";
+    case "BOOKED": return "Waiting Payment";
+    case "SOLD": return "Booked";
+    default: return null;
+  }
+}
+
+export interface UnitCounts {
+  total: number;
+  available: number;
+  holding: number;
+  reserved: number;
+  booked: number;
+  sold: number;
+  blocked: number;
+  inactive: number;
+  maintenance: number;
+}
+
+export function countUnits(rooms: Pick<DbRoom, "status" | "note">[]): UnitCounts {
+  const c: UnitCounts = { total: rooms.length, available: 0, holding: 0, reserved: 0, booked: 0, sold: 0, blocked: 0, inactive: 0, maintenance: 0 };
+  for (const r of rooms) {
+    switch (unifiedStatus(r)) {
+      case "AVAILABLE": c.available++; break;
+      case "HOLDING": c.holding++; break;
+      case "RESERVED": c.reserved++; break;
+      case "BOOKED": c.booked++; break;
+      case "SOLD": c.sold++; break;
+      case "BLOCKED": c.blocked++; break;
+      case "NO_ACTIVE": c.inactive++; break;
+      case "MAINTENANCE": c.maintenance++; break;
+    }
+  }
+  return c;
+}
+
+export interface UnitCodeSpec {
+  /** คำนำหน้า เช่น "01" (ชั้น 1) หรือ "A12" */
+  prefix: string;
+  /** จำนวนห้อง */
+  units: number;
+  /** เลขเริ่มต้น (ค่าเริ่มต้น 1) */
+  start?: number;
+  /** จำนวนหลักของเลขลำดับ (ค่าเริ่มต้น 2 → 01, 02, ...) */
+  pad?: number;
+  /** ตัวคั่นระหว่าง prefix กับลำดับ (ค่าเริ่มต้นไม่มี) */
+  separator?: string;
+}
+
+/** สร้างรหัสห้องของชั้น: prefix "01", units 12 → 0101 … 0112 */
+export function generateUnitCodes(spec: UnitCodeSpec): string[] {
+  const units = Math.max(0, Math.min(500, Math.floor(spec.units || 0)));
+  const start = Math.max(0, Math.floor(spec.start ?? 1));
+  const pad = Math.max(0, Math.min(6, Math.floor(spec.pad ?? 2)));
+  const prefix = String(spec.prefix ?? "").trim().toUpperCase();
+  const sep = String(spec.separator ?? "");
+  const out: string[] = [];
+  for (let i = 0; i < units; i++) out.push(`${prefix}${sep}${String(start + i).padStart(pad, "0")}`);
+  return out;
+}
+
+/** ค่าเริ่มต้นของ prefix ตามเลขชั้น: 1 → "01", 12 → "12", 100 → "100" */
+export const defaultFloorPrefix = (floorNumber: number) => String(Math.max(0, Math.floor(floorNumber))).padStart(2, "0");
+
+/** label ของชั้นที่ตาราง Room ใช้ (Room.floor) — เก็บเป็นตัวเลขไม่เติมศูนย์ให้ตรงกับข้อมูลเดิม */
+export const floorLabel = (floorNumber: number) => String(Math.floor(floorNumber));
+
+/** รหัสโครงการจากชื่อ: "Marina Golden Bay Victoria" → "MARINA-GOLDEN-BAY-VICTORIA" (ตัดให้สั้นเมื่อยาวเกิน) */
+export function suggestProjectCode(name: string): string {
+  const words = String(name || "").toUpperCase().replace(/[^A-Z0-9\s]+/g, " ").trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return "";
+  const joined = words.join("-");
+  return joined.length <= 20 ? joined : words.map((w) => w.slice(0, 3)).join("").slice(0, 20);
+}
+
+export interface PlanShape {
+  id: string;
+  room: string;
+  type: "rect" | "polygon";
+  /** พิกัดเป็นเปอร์เซ็นต์ของความกว้าง/สูงของรูป (0-100) — rect เก็บ 2 จุด (มุมซ้ายบน, ขวาล่าง) */
+  points: { x: number; y: number }[];
+  label?: { x: number; y: number };
+}
+
+/** ตรวจ/ทำความสะอาดรูปหลายเหลี่ยมของห้องบนแปลนก่อนบันทึก */
+export function sanitizeShapes(raw: unknown): PlanShape[] {
+  if (!Array.isArray(raw)) return [];
+  const out: PlanShape[] = [];
+  const seen = new Set<string>();
+  for (const item of raw.slice(0, 2000)) {
+    if (!item || typeof item !== "object") continue;
+    const s = item as Record<string, unknown>;
+    const type = s.type === "polygon" ? "polygon" : "rect";
+    const room = String(s.room ?? "").trim().toUpperCase();
+    const pts = Array.isArray(s.points) ? s.points : [];
+    const points = pts
+      .map((p) => (p && typeof p === "object" ? { x: Number((p as { x?: unknown }).x), y: Number((p as { y?: unknown }).y) } : null))
+      .filter((p): p is { x: number; y: number } => !!p && Number.isFinite(p.x) && Number.isFinite(p.y))
+      .map((p) => ({ x: Math.min(100, Math.max(0, Math.round(p.x * 100) / 100)), y: Math.min(100, Math.max(0, Math.round(p.y * 100) / 100)) }))
+      .slice(0, 64);
+    if (type === "rect" && points.length !== 2) continue;
+    if (type === "polygon" && points.length < 3) continue;
+    let id = String(s.id ?? "").trim().slice(0, 40);
+    if (!id || seen.has(id)) id = `${type}-${out.length + 1}-${Math.random().toString(36).slice(2, 8)}`;
+    seen.add(id);
+    const label = s.label && typeof s.label === "object" ? { x: Number((s.label as { x?: unknown }).x), y: Number((s.label as { y?: unknown }).y) } : undefined;
+    out.push({ id, room, type, points, ...(label && Number.isFinite(label.x) && Number.isFinite(label.y) ? { label } : {}) });
+  }
+  return out;
+}
+
+export interface ProjectSettings {
+  enableBooking: boolean;
+  enableHolding: boolean;
+  enableReservation: boolean;
+  enableQuotation: boolean;
+  enableAgency: boolean;
+  enableFloorPlan: boolean;
+  enableRoomMatrix: boolean;
+  enablePayment: boolean;
+  currency: string;
+  taxPercent: number;
+  quotationValidityDays: number;
+}
+
+export const DEFAULT_PROJECT_SETTINGS: ProjectSettings = {
+  enableBooking: true, enableHolding: true, enableReservation: true, enableQuotation: true, enableAgency: true,
+  enableFloorPlan: true, enableRoomMatrix: true, enablePayment: true, currency: "THB", taxPercent: 7, quotationValidityDays: 7,
+};
+
+export function normalizeSettings(raw: unknown): ProjectSettings {
+  const s = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const bool = (k: keyof ProjectSettings) => (typeof s[k] === "boolean" ? (s[k] as boolean) : DEFAULT_PROJECT_SETTINGS[k] as boolean);
+  const num = (k: "taxPercent" | "quotationValidityDays", min: number, max: number) => {
+    const n = Number(s[k]);
+    return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : DEFAULT_PROJECT_SETTINGS[k];
+  };
+  return {
+    enableBooking: bool("enableBooking"), enableHolding: bool("enableHolding"), enableReservation: bool("enableReservation"),
+    enableQuotation: bool("enableQuotation"), enableAgency: bool("enableAgency"), enableFloorPlan: bool("enableFloorPlan"),
+    enableRoomMatrix: bool("enableRoomMatrix"), enablePayment: bool("enablePayment"),
+    currency: String(s.currency || DEFAULT_PROJECT_SETTINGS.currency).toUpperCase().slice(0, 3) || "THB",
+    taxPercent: num("taxPercent", 0, 100),
+    quotationValidityDays: Math.round(num("quotationValidityDays", 1, 365)),
+  };
+}
+
+/**
+ * ชื่อตึกในไฟล์ import อาจสะกดต่างจากที่ตั้งไว้ใน Project Management ("A", "BUILDING A", "building a" ↔ "Building A")
+ * → คืนชื่อตึกตามที่ตั้งไว้ เพื่อให้ห้องที่นำเข้าอยู่ตึกเดียวกับห้องที่ระบบสร้าง (ไม่เกิดตึกซ้ำ)
+ */
+export function buildingResolver(buildings: { projectName: string; name: string; code: string }[]) {
+  const map = new Map<string, string>();
+  const variants = (v: string) => { const l = v.trim().toLowerCase(); return l ? [l, l.replace(/^building\s+/, "")] : []; };
+  for (const b of buildings) {
+    const p = b.projectName.trim().toLowerCase();
+    for (const v of [...variants(b.name), ...variants(b.code)]) if (v && !map.has(`${p}::${v}`)) map.set(`${p}::${v}`, b.name);
+  }
+  return (projectName: string, raw: string): string => {
+    const p = projectName.trim().toLowerCase();
+    for (const v of variants(raw)) { const hit = map.get(`${p}::${v}`); if (hit) return hit; }
+    return raw;
+  };
+}

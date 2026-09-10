@@ -103,6 +103,8 @@ export const ALL_FUNCTIONS = [
   { id: 'room.price_edit', label: 'Room Management — Edit Price', group: 'Room Management' },
   { id: 'room.status_edit', label: 'Room Management — Edit Status', group: 'Room Management' },
   { id: 'room.delete', label: 'Room Management — Delete Room', group: 'Room Management' },
+  { id: 'project.view', label: 'Project Management — View', group: 'Project Management' },
+  { id: 'project.manage', label: 'Project Management — Create / Edit / Delete', group: 'Project Management' },
 
   { id: 'admin.users', label: 'Manage Users', group: 'Administration' },
   { id: 'admin.permissions', label: 'Permission Settings', group: 'Administration' },

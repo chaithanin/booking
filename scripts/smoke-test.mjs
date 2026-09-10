@@ -89,8 +89,15 @@ if (user && password) {
     check("GET /api/queue (auth)", q.res.ok);
     const wh = await get("/api/admin/webhooks/status", { Authorization: `Bearer ${lb.token}` });
     check("GET /api/admin/webhooks/status (admin)", wh.res.ok && typeof wh.body?.enabled === "boolean", `enabled=${wh.body?.enabled}`);
+    const pm = await get("/api/admin/projects", { Authorization: `Bearer ${lb.token}` });
+    check("GET /api/admin/projects (project management)", pm.res.ok && Array.isArray(pm.body?.data) && pm.body.data.every((p) => p.name && p.code && p.units), `${pm.body?.data?.length ?? 0} projects`);
   }
 }
+
+const pub = await get("/api/projects");
+check("GET /api/projects (public directory)", pub.res.ok && Array.isArray(pub.body?.data), `${pub.body?.data?.length ?? 0} projects`);
+const plans = await get("/api/floor-plans?project=" + encodeURIComponent(pub.body?.data?.[0]?.name ?? "none"));
+check("GET /api/floor-plans (public)", plans.res.ok && "plans" in (plans.body?.data ?? {}));
 
 const noAuth = await get("/api/rooms/logs");
 check("protected route requires auth", noAuth.res.status === 401);

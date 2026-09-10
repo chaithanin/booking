@@ -154,6 +154,8 @@ const patchSchema = z.object({
   Type: text(100).optional(),
   Size: numberField.optional(),
   View: text(200).optional(),
+  Direction: text(50).optional(),
+  ImageUrl: text(2000).optional(),
   Note: text(2000).optional(),
   Customer: text(200).optional(),
   Mobile: text(50).optional(),
@@ -225,6 +227,8 @@ roomAdminRouter.patch("/api/admin/rooms/:id", requireFunction("room.view"), asyn
       if (changes.Type !== undefined) set("type", current.type, changes.Type, () => { data.type = changes.Type; });
       if (changes.Size !== undefined) set("size", current.size, String(changes.Size), () => { data.size = String(changes.Size); data.sizeValue = changes.Size; });
       if (changes.View !== undefined) set("view", current.view, changes.View, () => { data.view = changes.View; });
+      if (changes.Direction !== undefined) set("direction", current.direction, changes.Direction, () => { data.direction = changes.Direction; });
+      if (changes.ImageUrl !== undefined) set("imageUrl", current.imageUrl, changes.ImageUrl, () => { data.imageUrl = changes.ImageUrl; });
       if (changes.Note !== undefined) set("note", current.note, changes.Note, () => { data.note = changes.Note; });
       if (changes.Customer !== undefined) set("customer", current.customer, changes.Customer, () => { data.customer = changes.Customer; });
       if (changes.Mobile !== undefined) set("mobile", current.mobile, changes.Mobile, () => { data.mobile = changes.Mobile; });

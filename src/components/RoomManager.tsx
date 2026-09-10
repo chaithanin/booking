@@ -50,7 +50,7 @@ const QUOTA_LABEL: Record<string, string> = { TC: 'Thai Company', TQ: 'Thai Quot
 const TEMPLATE_COLUMNS = [
   'Project', 'Building', 'Floor', 'Room', 'Status', 'Size', 'View',
   'Price TC', 'Price FQ', 'Price TQ', 'Type', 'Quota', 'Note',
-  'Customer', 'Mobile', 'Sale', 'Agency', 'Payment', 'Booking ID',
+  'Customer', 'Mobile', 'Sale', 'Agency', 'Payment', 'Booking ID', 'Direction', 'Image',
 ] as const;
 
 type Column = { key: string; label: string; sort?: string; className?: string };
@@ -92,6 +92,7 @@ const FIELD_LABEL: Record<string, string> = {
   project: 'Project', building: 'Building', floor: 'Floor', room: 'Room', type: 'Room Type', size: 'Size', view: 'View',
   priceTC: 'Price TC', priceFQ: 'Price FQ', priceTQ: 'Price TQ', quota: 'Quota', status: 'Status', note: 'Note',
   customer: 'Customer', mobile: 'Mobile', sale: 'Sale', agency: 'Agency', payment: 'Payment', bookingId: 'Booking ID',
+  direction: 'Direction', imageUrl: 'Room Image',
 };
 
 const toRow = (r: Room): Record<string, string | number> => ({
@@ -99,7 +100,7 @@ const toRow = (r: Room): Record<string, string | number> => ({
   Size: r.Size || '', View: r.View || '',
   'Price TC': r.PriceTC ?? r.Price ?? 0, 'Price FQ': r.PriceFQ ?? r.Price ?? 0, 'Price TQ': r.PriceTQ ?? r.Price ?? 0,
   Type: r.Type || '', Quota: r.Quota || '', Note: r.Note || '', Customer: r.Customer || '', Mobile: r.Mobile || '',
-  Sale: r.Sale || '', Agency: r.Agency || '', Payment: r.Payment || '', 'Booking ID': r.BookingID || '',
+  Sale: r.Sale || '', Agency: r.Agency || '', Payment: r.Payment || '', 'Booking ID': r.BookingID || '', Direction: r.Direction || '', Image: r.ImageUrl || '',
 });
 
 const downloadWorkbook = (rows: Record<string, unknown>[], fileName: string, format: 'xlsx' | 'csv') => {
@@ -269,6 +270,7 @@ export const RoomManager: React.FC<RoomManagerProps> = ({ currentUser, can, onRo
       PriceTC: String(r.PriceTC ?? ''), PriceFQ: String(r.PriceFQ ?? ''), PriceTQ: String(r.PriceTQ ?? ''),
       Quota: r.Quota || '', Status: r.Status || 'Available', Note: r.Note || '',
       Customer: r.Customer || '', Mobile: r.Mobile || '', Sale: r.Sale || '', Agency: r.Agency || '', Payment: r.Payment || '', BookingID: r.BookingID || '',
+      Direction: r.Direction || '', ImageUrl: r.ImageUrl || '',
     });
   };
   const closeDrawer = () => { if (!saving) { setDrawer(null); setConflict(null); } };
@@ -293,6 +295,7 @@ export const RoomManager: React.FC<RoomManagerProps> = ({ currentUser, can, onRo
       Size: drawer.Size || '', View: drawer.View || '', PriceTC: String(drawer.PriceTC ?? ''), PriceFQ: String(drawer.PriceFQ ?? ''), PriceTQ: String(drawer.PriceTQ ?? ''),
       Quota: drawer.Quota || '', Status: drawer.Status || 'Available', Note: drawer.Note || '', Customer: drawer.Customer || '', Mobile: drawer.Mobile || '',
       Sale: drawer.Sale || '', Agency: drawer.Agency || '', Payment: drawer.Payment || '', BookingID: drawer.BookingID || '',
+      Direction: drawer.Direction || '', ImageUrl: drawer.ImageUrl || '',
     };
     const out: Record<string, string | number> = {};
     for (const k of Object.keys(form)) {
@@ -728,7 +731,9 @@ export const RoomManager: React.FC<RoomManagerProps> = ({ currentUser, can, onRo
                   <FieldInput name="Floor" label="Floor" disabled={!can.edit} value={form.Floor ?? ''} error={formErrors.Floor} onChange={setField} />
                   <FieldInput name="Type" label="Room Type" disabled={!can.edit} value={form.Type ?? ''} error={formErrors.Type} onChange={setField} />
                   <FieldInput name="Size" label="Size (sqm)" type="number" disabled={!can.edit} value={form.Size ?? ''} error={formErrors.Size} onChange={setField} />
-                  <FieldInput name="View" label="View" disabled={!can.edit} span={3} value={form.View ?? ''} error={formErrors.View} onChange={setField} />
+                  <FieldInput name="View" label="View" disabled={!can.edit} span={2} value={form.View ?? ''} error={formErrors.View} onChange={setField} />
+                  <FieldInput name="Direction" label="Direction" disabled={!can.edit} value={form.Direction ?? ''} error={formErrors.Direction} onChange={setField} />
+                  <FieldInput name="ImageUrl" label="Room Image URL" disabled={!can.edit} span={3} value={form.ImageUrl ?? ''} error={formErrors.ImageUrl} onChange={setField} />
                 </div>
               </section>
 

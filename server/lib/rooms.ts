@@ -25,6 +25,8 @@ export interface ClientRoom {
   Payment: string;
   BookingID: string;
   BookingTime: string;
+  Direction: string;
+  ImageUrl: string;
   locked_by?: string;
   lock_expires_at?: number;
 }
@@ -96,6 +98,8 @@ function toFullClientRoom(r: DbRoom): ClientRoom {
     Payment: r.payment,
     BookingID: r.bookingId,
     BookingTime: r.bookingTime ? r.bookingTime.toISOString() : "",
+    Direction: r.direction,
+    ImageUrl: r.imageUrl,
     ...(lockActive ? { locked_by: r.lockedBy!, lock_expires_at: r.lockExpires!.getTime() } : {}),
   };
 }
@@ -229,6 +233,8 @@ export function normalizeImportRow(item: Record<string, unknown>) {
       return note ? `${note} | ${INACTIVE_NOTE}` : INACTIVE_NOTE;
     })(),
     bookingId: String(get("BookingID", "Booking ID", "bookingId", "booking_id")),
+    direction: String(get("Direction", "direction", "Facing", "ทิศ")),
+    imageUrl: String(get("ImageUrl", "Image", "image", "Room Image", "room_image", "Image URL")).slice(0, 2000),
     bookingTime: bookingTimeRaw && !isNaN(new Date(bookingTimeRaw).getTime()) ? new Date(bookingTimeRaw) : null,
     lastUpdate: lastUpdateRaw && !isNaN(new Date(lastUpdateRaw).getTime()) ? new Date(lastUpdateRaw) : new Date(),
   };
@@ -256,6 +262,8 @@ const FIELD_ALIASES: Record<string, string[]> = {
   note: ["note"],
   bookingId: ["bookingid", "booking id", "booking_id"],
   bookingTime: ["bookingtime", "booking time", "booking_time"],
+  direction: ["direction", "facing", "ทิศ"],
+  imageUrl: ["imageurl", "image", "room image", "room_image", "image url"],
 };
 
 /** ฟิลด์ที่แถวดิบระบุมา (มีคอลัมน์นั้นอยู่ แม้ค่าจะว่าง) — ใช้ทำ partial update ตอน import/แก้ไข */

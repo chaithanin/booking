@@ -10,6 +10,7 @@ import { apiFetch } from '../lib/apiClient';
 import { submitQuotationApproval } from '../services/quotationApproval';
 import { toCanvas } from 'html-to-image';
 import { jsPDF } from 'jspdf';
+import { useT } from '../i18n';
 
 interface QuotationModalProps {
   initialData?: QuotationData;
@@ -22,7 +23,11 @@ interface QuotationModalProps {
 }
 
 /** ช่องค้นหาเอเจนซี่จากทะเบียน Agency Care (ผ่าน /api/agencies/search) — พิมพ์รหัสหรือชื่อแล้วเลือกจากรายการ */
+const PROMO_DEFAULT_TH = 'แถมฟรี เฟอร์นิเจอร์ตกแต่งครบชุด + เครื่องปรับอากาศ + ฟรีค่าใช้จ่ายวันโอน';
+const PROMO_DEFAULT_EN = 'Free full furniture package + air conditioning + free transfer-day fees';
+
 const AgencySearchInput: React.FC<{ value: string; onChange: (name: string, code: string) => void; disabled?: boolean }> = ({ value, onChange, disabled }) => {
+  const { bi } = useT();
   const [options, setOptions] = useState<{ code: string; name: string; status: string; province?: string | null; tier?: string | null }[]>([]);
   const [open, setOpen] = useState(false);
   const [source, setSource] = useState<string>('');
@@ -47,7 +52,7 @@ const AgencySearchInput: React.FC<{ value: string; onChange: (name: string, code
         className="w-full border p-2 rounded disabled:bg-slate-50 disabled:text-slate-500"
         value={value}
         disabled={disabled}
-        placeholder="พิมพ์รหัสหรือชื่อเอเจนซี่ เช่น AG-001"
+        placeholder={bi('พิมพ์รหัสหรือชื่อเอเจนซี่ เช่น AG-001', 'Type an agency code or name, e.g. AG-001')}
         onChange={e => { onChange(e.target.value, ''); search(e.target.value); }}
         onFocus={() => { if (!disabled) search(value); }}
         onBlur={() => window.setTimeout(() => setOpen(false), 150)}
@@ -64,7 +69,7 @@ const AgencySearchInput: React.FC<{ value: string; onChange: (name: string, code
               <span className="text-[10px] text-slate-500 shrink-0">{o.code}{o.province ? ` · ${o.province}` : ''}{o.status && o.status !== 'active' ? ` · ${o.status}` : ''}</span>
             </li>
           ))}
-          {source === 'local' && <li className="px-3 py-1 text-[10px] text-slate-400">รายชื่อจากระบบนี้ (ยังไม่ได้เชื่อม Agency Care)</li>}
+          {source === 'local' && <li className="px-3 py-1 text-[10px] text-slate-400">{bi('รายชื่อจากระบบนี้ (ยังไม่ได้เชื่อม Agency Care)', 'Names from this system (Agency Care not connected)')}</li>}
         </ul>
       )}
     </div>
@@ -72,6 +77,7 @@ const AgencySearchInput: React.FC<{ value: string; onChange: (name: string, code
 };
 
 export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSrc, allRooms, defaultSalesPerson, saleUser, initialData, onClose }) => {
+  const { bi, lang } = useT();
   const [customerName, setCustomerName] = useState(initialData?.ContactName || '');
   const [telNo, setTelNo] = useState(initialData?.Phone || '');
   const [email, setEmail] = useState(initialData?.Email || '');
@@ -90,7 +96,7 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
   // Template Customization Options
   const [includeFloorPlan, setIncludeFloorPlan] = useState(true);
   const [includePromotions, setIncludePromotions] = useState(true);
-  const [promoDetails, setPromoDetails] = useState('แถมฟรี เฟอร์นิเจอร์ตกแต่งครบชุด + เครื่องปรับอากาศ + ฟรีค่าใช้จ่ายวันโอน');
+  const [promoDetails, setPromoDetails] = useState(() => (lang === 'en' ? PROMO_DEFAULT_EN : PROMO_DEFAULT_TH));
   const [copiedLink, setCopiedLink] = useState(false);
 
   const [isSaving, setIsSaving] = useState(false);
@@ -353,19 +359,19 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
       if (f === '1') harmoniaImg = '/Hamo1.jpg';
       else if (f === '2') harmoniaImg = '/Hamo2.jpg';
       displayImages.push({
-        title: 'Floor Plan / ผังชั้น',
+        title: bi('Floor Plan / ผังชั้น'),
         src: harmoniaImg
       });
     } else {
       if (floorPlanImage) {
         displayImages.push({
-          title: 'Floor Plan / ผังชั้น',
+          title: bi('Floor Plan / ผังชั้น'),
           src: floorPlanImage
         });
       }
       if (roomPlanImage) {
         displayImages.push({
-          title: 'Room Plan / แปลนห้อง',
+          title: bi('Room Plan / แปลนห้อง'),
           src: roomPlanImage
         });
       }
@@ -501,11 +507,11 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
           {/* ราคา/ส่วนลด — แสดงทั้งตอนเปิดจากห้องและตอนเลือกห้องเอง */}
           <div className="grid grid-cols-2 gap-2 pb-4 border-b">
             <div>
-              <label className="block text-xs font-bold mb-1">Selling Price / ราคาขาย</label>
+              <label className="block text-xs font-bold mb-1">{bi("Selling Price / ราคาขาย")}</label>
               <input type="text" className="w-full border p-2 rounded bg-slate-50 text-slate-500" value={formatCurrency(sellingPrice)} disabled />
             </div>
             <div>
-              <label className="block text-xs font-bold mb-1">Discount / ส่วนลด <span className="font-normal text-slate-500">(max {formatCurrency(MAX_DISCOUNT)})</span></label>
+              <label className="block text-xs font-bold mb-1">{bi("Discount / ส่วนลด ")}<span className="font-normal text-slate-500">(max {formatCurrency(MAX_DISCOUNT)})</span></label>
               <input
                 type="number"
                 min={0}
@@ -519,11 +525,11 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
                 onChange={e => setDiscount(clampDiscount(Number(e.target.value)))}
               />
               {appliedDiscount < clampDiscount(discount) && (
-                <div className="text-[10px] text-red-600 mt-1">Discount cannot exceed selling price / ส่วนลดเกินราคาขาย</div>
+                <div className="text-[10px] text-red-600 mt-1">{bi("Discount cannot exceed selling price / ส่วนลดเกินราคาขาย")}</div>
               )}
             </div>
             <div className="col-span-2">
-              <label className="block text-xs font-bold mb-1">Special Price / ราคาพิเศษ (net)</label>
+              <label className="block text-xs font-bold mb-1">{bi("Special Price / ราคาพิเศษ (net)")}</label>
               <input type="text" className="w-full border p-2 rounded bg-emerald-50 font-bold text-emerald-800" value={formatCurrency(specialPrice)} disabled />
             </div>
           </div>
@@ -544,7 +550,7 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
             <input type="text" className="w-full border p-2 rounded" value={salesPerson} onChange={e => setSalesPerson(e.target.value)} />
           </div>
           <div className="col-span-2">
-            <label className="block text-xs font-bold mb-1">Agency <span className="text-[10px] font-normal text-slate-400">(ค้นหาจาก Agency Care)</span></label>
+            <label className="block text-xs font-bold mb-1">Agency <span className="text-[10px] font-normal text-slate-400">{bi('(ค้นหาจาก Agency Care)', '(search Agency Care)')}</span></label>
             <AgencySearchInput
               value={agencyName}
               onChange={(name, code) => { setAgencyName(name); setAgencyCode(code); }}
@@ -553,7 +559,7 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
           </div>
           <div className="grid grid-cols-2 gap-2 mt-4 pt-4 border-t">
             <div>
-              <label className="block text-xs font-bold mb-1">Deposit (฿) Min 100k</label>
+              <label className="block text-xs font-bold mb-1">{bi("Deposit (฿) Min 100k")}</label>
               <input type="number" className="w-full border p-2 rounded text-xs font-semibold" value={deposit} onChange={e => setDeposit(Number(e.target.value))} min={100000} />
             </div>
             <div>
@@ -574,25 +580,25 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
             <div className="space-y-1.5 text-xs text-slate-700">
               <label className="flex items-center gap-2 cursor-pointer font-medium">
                 <input type="checkbox" checked={includeFloorPlan} onChange={e => setIncludeFloorPlan(e.target.checked)} className="rounded text-slate-900" />
-                <span>แนบผังห้อง (Floor Plan)</span>
+                <span>{bi('แนบผังห้อง (Floor Plan)', 'Attach floor plan')}</span>
               </label>
               {!saleUser?.isAgency && (
               <label className="flex items-center gap-2 cursor-pointer font-medium">
                 <input type="checkbox" checked={includePromotions} onChange={e => setIncludePromotions(e.target.checked)} className="rounded text-slate-900" />
-                <span>แสดงโปรโมชันและของแถม</span>
+                <span>{bi('แสดงโปรโมชันและของแถม', 'Show promotions & gifts')}</span>
               </label>
             )}
             </div>
 
             {!saleUser?.isAgency && includePromotions && (
               <div>
-                <label className="block text-[10px] font-bold text-slate-500 mb-1">รายละเอียดโปรโมชัน</label>
+                <label className="block text-[10px] font-bold text-slate-500 mb-1">{bi('รายละเอียดโปรโมชัน', 'Promotion details')}</label>
                 <input
                   type="text"
                   className="w-full border p-1.5 rounded text-xs bg-white"
                   value={promoDetails}
                   onChange={e => setPromoDetails(e.target.value)}
-                  placeholder="เช่น แถมฟรีเฟอร์นิเจอร์ + ฟรีโอน"
+                  placeholder={bi('เช่น แถมฟรีเฟอร์นิเจอร์ + ฟรีโอน', 'e.g. free furniture + free transfer')}
                 />
               </div>
             )}
@@ -720,9 +726,9 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
               })()}
             </div>
             <div className="text-right">
-              <h1 className="text-2xl font-black mb-1">QUOTATION / ใบเสนอราคา</h1>
+              <h1 className="text-2xl font-black mb-1">{bi("QUOTATION / ใบเสนอราคา")}</h1>
               <div id="quotation-no-display" className="text-[13px] font-bold mb-0.5">No. {quotationNo}</div>
-              <div className="text-[11px] text-slate-500">(Actual Selling Price / ราคาเสนอขายจริง)</div>
+              <div className="text-[11px] text-slate-500">{bi("(Actual Selling Price / ราคาเสนอขายจริง)")}</div>
             </div>
           </div>
 
@@ -730,37 +736,37 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
             <div className="flex justify-between items-start">
               <div className="flex flex-col gap-1.5">
                 <div className="flex items-center gap-2">
-                  <span className="font-bold w-[185px] shrink-0">CUSTOMER / ชื่อลูกค้า :</span>
+                  <span className="font-bold w-[185px] shrink-0">{bi("CUSTOMER / ชื่อลูกค้า :")}</span>
                   <span>{customerName || '-'}</span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="font-bold w-[185px] shrink-0">TEL NO / เบอร์โทร :</span>
+                  <span className="font-bold w-[185px] shrink-0">{bi("TEL NO / เบอร์โทร :")}</span>
                   <span>{telNo || '-'}</span>
                 </div>
                 {email && (
                   <div className="flex items-center gap-2">
-                    <span className="font-bold w-[185px] shrink-0">EMAIL / อีเมล :</span>
+                    <span className="font-bold w-[185px] shrink-0">{bi("EMAIL / อีเมล :")}</span>
                     <span>{email}</span>
                   </div>
                 )}
                 <div className="flex items-center gap-2">
-                  <span className="font-bold w-[185px] shrink-0">SALES PERSON / ผู้ขาย :</span>
+                  <span className="font-bold w-[185px] shrink-0">{bi("SALES PERSON / ผู้ขาย :")}</span>
                   <span>{salesPerson || '-'}</span>
                 </div>
                 {agencyName && (
                   <div className="flex items-center gap-2">
-                    <span className="font-bold w-[185px] shrink-0">AGENCY / เอเจนซี่ :</span>
+                    <span className="font-bold w-[185px] shrink-0">{bi("AGENCY / เอเจนซี่ :")}</span>
                     <span>{agencyName}{agencyCode && agencyCode !== agencyName ? ` (${agencyCode})` : ''}</span>
                   </div>
                 )}
               </div>
               <div className="flex flex-col gap-1.5 items-end">
                 <div className="flex items-center gap-2">
-                  <span className="font-bold">DATE / วันที่ :</span>
+                  <span className="font-bold">{bi("DATE / วันที่ :")}</span>
                   <span>{dateStr}</span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="font-bold">QUOTA / โควต้า :</span>
+                  <span className="font-bold">{bi("QUOTA / โควต้า :")}</span>
                   <span>{quota}</span>
                 </div>
               </div>
@@ -770,11 +776,11 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
           <div className="flex gap-4 mb-1">
             <div className="flex-1 text-[13px]">
               <div className="grid grid-cols-[200px_1fr] gap-1.5 mb-1">
-                <div className="font-bold uppercase">Project / โครงการ:</div>
+                <div className="font-bold uppercase">{bi("Project / โครงการ:")}</div>
                 <div>{activeRoom?.Project || manualProject}</div>
               </div>
               <div className="grid grid-cols-[200px_1fr] gap-1.5 mb-1">
-                <div className="font-bold uppercase">Unit / ยูนิต:</div>
+                <div className="font-bold uppercase">{bi("Unit / ยูนิต:")}</div>
                 <div>
                   {activeRoom 
                     ? <>Building <b>{activeRoom.Building || '-'}</b>&nbsp;&nbsp;&nbsp;FL <b>{activeRoom.Floor || '-'}</b>&nbsp;&nbsp;&nbsp;Room <b>{String(activeRoom.Room || '').slice(-3)}</b></>
@@ -782,19 +788,19 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
                 </div>
               </div>
               <div className="grid grid-cols-[200px_1fr] gap-1.5 mb-1">
-                <div className="font-bold uppercase">SQM / ขนาด ตร.ม.:</div>
+                <div className="font-bold uppercase">{bi("SQM / ขนาด ตร.ม.:")}</div>
                 <div>{(parseFloat(activeRoom?.Size || '0') || 0).toFixed(2)}</div>
               </div>
               <div className="grid grid-cols-[200px_1fr] gap-1.5 mb-1">
-                <div className="font-bold uppercase">Selling Price / ราคาขาย:</div>
+                <div className="font-bold uppercase">{bi("Selling Price / ราคาขาย:")}</div>
                 <div className={appliedDiscount > 0 ? 'text-slate-500 line-through' : 'font-bold'}>{formatCurrency(sellingPrice)}</div>
               </div>
               <div className="grid grid-cols-[200px_1fr] gap-1.5 mb-1">
-                <div className="font-bold uppercase text-slate-500">Discount / ส่วนลด:</div>
+                <div className="font-bold uppercase text-slate-500">{bi("Discount / ส่วนลด:")}</div>
                 <div className="font-bold text-slate-500">{appliedDiscount > 0 ? `- ${formatCurrency(appliedDiscount)}` : formatCurrency(0)}</div>
               </div>
               <div className="grid grid-cols-[200px_1fr] gap-1.5 mb-1">
-                <div className="font-bold uppercase">Special Price / ราคาพิเศษ:</div>
+                <div className="font-bold uppercase">{bi("Special Price / ราคาพิเศษ:")}</div>
                 <div className="font-bold">{formatCurrency(specialPrice)}</div>
               </div>
             </div>
@@ -803,34 +809,34 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
           <div className="grid grid-cols-[1.2fr_1fr] gap-6 mt-1">
             {/* Payment Plan */}
             <div className="text-[11px]">
-              <div className="font-bold mb-1.5 uppercase text-[12px]">Payment Plan / แผนการชำระเงิน:</div>
+              <div className="font-bold mb-1.5 uppercase text-[12px]">{bi("Payment Plan / แผนการชำระเงิน:")}</div>
               <div className="grid grid-cols-[95px_48px_85px_28px_1fr] gap-x-2 gap-y-1 mb-2 items-center">
-                <div className="uppercase">Deposit / จอง:</div>
+                <div className="uppercase">{bi("Deposit / จอง:")}</div>
                 <div className="text-right">{(deposit / specialPrice * 100).toFixed(2)} %</div>
                 <div className="text-right border-b border-black">{formatCurrency(depositBaht)}</div>
                 <div>Baht</div>
-                <div>today / วันจอง</div>
+                <div>{bi("today / วันจอง")}</div>
 
-                <div className="uppercase">Contract / สัญญา:</div>
+                <div className="uppercase">{bi("Contract / สัญญา:")}</div>
                 <div className="text-right">{contractPct.toFixed(2)} %</div>
                 <div className="text-right border-b border-black">{formatCurrency(contractBaht)}</div>
                 <div>Baht</div>
-                <div>after 14 days / 14 วัน</div>
+                <div>{bi("after 14 days / 14 วัน")}</div>
 
-                <div className="uppercase">Install / ผ่อน:</div>
+                <div className="uppercase">{bi("Install / ผ่อน:")}</div>
                 <div className="text-right">{installmentPct.toFixed(2)} %</div>
                 <div className="text-right border-b border-black">{formatCurrency(installmentBahtTotal)}</div>
                 <div>Baht</div>
-                <div>after 30 days / 30 วัน</div>
+                <div>{bi("after 30 days / 30 วัน")}</div>
 
                 <div className="col-start-3 text-center border-b border-black mt-0.5">{installmentsCount}</div>
-                <div className="col-start-4 col-span-2 mt-0.5">Installments / จำนวนงวด</div>
+                <div className="col-start-4 col-span-2 mt-0.5">{bi("Installments / จำนวนงวด")}</div>
 
                 {installmentsCount > 1 && (
                   <>
                     <div className="col-start-2 text-right">#1-{installmentsCount - 1}</div>
                     <div className="text-right border-b border-black">{formatCurrency(installmentPerMonth)}</div>
-                    <div className="col-start-4 col-span-2">Each inst. / งวดละ</div>
+                    <div className="col-start-4 col-span-2">{bi("Each inst. / งวดละ")}</div>
                   </>
                 )}
                 
@@ -838,47 +844,47 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
                   <>
                     <div className="col-start-2 text-right">#{installmentsCount}</div>
                     <div className="text-right border-b border-black">{formatCurrency(lastInstallment)}</div>
-                    <div className="col-start-4 col-span-2">Each inst. / งวดละ</div>
+                    <div className="col-start-4 col-span-2">{bi("Each inst. / งวดละ")}</div>
                   </>
                 )}
 
-                <div className="uppercase mt-0.5">On Key / โอน:</div>
+                <div className="uppercase mt-0.5">{bi("On Key / โอน:")}</div>
                 <div className="text-right mt-0.5">{onKeyPct.toFixed(2)} %</div>
                 <div className="text-right border-b border-black mt-0.5">{formatCurrency(onKeyBaht)}</div>
                 <div className="mt-0.5"></div>
                 <div className="mt-0.5"></div>
 
-                <div className="uppercase font-bold mt-1">Total / รวม:</div>
+                <div className="uppercase font-bold mt-1">{bi("Total / รวม:")}</div>
                 <div className="font-bold text-right col-start-3 mt-1">{formatCurrency(specialPrice)}</div>
               </div>
             </div>
 
             {/* Other Fees */}
             <div className="text-[11px]">
-              <div className="font-bold mb-1.5 uppercase text-[12px]">Other Fees / ค่าใช้จ่ายอื่นๆ:</div>
+              <div className="font-bold mb-1.5 uppercase text-[12px]">{bi("Other Fees / ค่าใช้จ่ายอื่นๆ:")}</div>
               <div className="grid grid-cols-[150px_80px_1fr] gap-x-2 gap-y-1 mb-2">
-                <div>Transfer fee 1% / ค่าโอน</div>
+                <div>{bi("Transfer fee 1% / ค่าโอน")}</div>
                 <div className="text-right border-b border-black">{formatCurrency(transferFee)}</div>
-                <div className="text-[9px]">(1% of selling price, one time / จ่ายวันโอน)</div>
+                <div className="text-[9px]">{bi("(1% of selling price, one time / จ่ายวันโอน)")}</div>
 
-                <div>Electric meter / ค่ามิเตอร์ไฟ</div>
+                <div>{bi("Electric meter / ค่ามิเตอร์ไฟ")}</div>
                 <div className="text-right border-b border-black">{formatCurrency(electricMeter)}</div>
                 <div className="text-[9px]">(10,000 THB - One Time)</div>
 
-                <div>Sinking fund / กองทุนส่วนกลาง</div>
+                <div>{bi("Sinking fund / กองทุนส่วนกลาง")}</div>
                 <div className="text-right border-b border-black">{formatCurrency(sinkingFund)}</div>
                 <div className="text-[9px]">(600THB x SQM - one time)</div>
 
-                <div>Common fee 50 B/sqm / ค่าส่วนกลาง</div>
+                <div>{bi("Common fee 50 B/sqm / ค่าส่วนกลาง")}</div>
                 <div className="text-right border-b border-black">{formatCurrency(commonFee)}</div>
                 <div className="text-[9px]">(50 THB x SQM x 12 - Yearly)</div>
 
-                <div className="uppercase mt-1 font-bold">Total Fees / รวม:</div>
+                <div className="uppercase mt-1 font-bold">{bi("Total Fees / รวม:")}</div>
                 <div className="text-right mt-1 font-bold">{formatCurrency(totalOtherFees)}</div>
                 <div></div>
 
                 <div className="uppercase font-bold col-span-3 bg-gray-200 px-2 mt-2 py-1.5 flex items-center justify-between">
-                  <div>Grand Total / ยอดรวมสุทธิ</div>
+                  <div>{bi("Grand Total / ยอดรวมสุทธิ")}</div>
                   <div className="text-right text-[13px]">{formatCurrency(grandTotal)}</div>
                 </div>
               </div>
@@ -890,7 +896,7 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
             <div className="mt-2 mb-1.5 p-2 border border-amber-300 bg-amber-50/90 rounded text-slate-800">
               <div className="flex items-center gap-1.5 text-[11px] font-bold text-amber-900 uppercase tracking-tight">
                 <span>🎁</span>
-                <span>SPECIAL PROMOTIONS & PRIVILEGES / โปรโมชันพิเศษและของแถม :</span>
+                <span>{bi("SPECIAL PROMOTIONS & PRIVILEGES / โปรโมชันพิเศษและของแถม :")}</span>
               </div>
               <div className="text-[10.5px] font-semibold text-slate-700 mt-0.5 whitespace-pre-wrap pl-4">
                 {promoDetails}
@@ -925,10 +931,10 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
           {/* Remarks */}
           <div className="mt-1 text-sm">
             <div className="flex gap-4">
-              <div className="font-italic uppercase font-bold w-[185px] shrink-0">Remarks / หมายเหตุ:</div>
+              <div className="font-italic uppercase font-bold w-[185px] shrink-0">{bi("Remarks / หมายเหตุ:")}</div>
               <div>
-                <div className="italic text-[10px] mt-0.5">Hereby, both parties agree with these conditions. / ทั้งสองฝ่ายตกลงยอมรับเงื่อนไขและรายละเอียดข้างต้นนี้</div>
-                <div className="italic text-[10px]">*We have the right to sell this unit without prior notice if no deposit is placed. / *ขอสงวนสิทธิ์ในการจำหน่ายยูนิตนี้โดยไม่ต้องแจ้งให้ทราบล่วงหน้าหากยังไม่วางเงินจอง</div>
+                <div className="italic text-[10px] mt-0.5">{bi("Hereby, both parties agree with these conditions. / ทั้งสองฝ่ายตกลงยอมรับเงื่อนไขและรายละเอียดข้างต้นนี้")}</div>
+                <div className="italic text-[10px]">{bi("*We have the right to sell this unit without prior notice if no deposit is placed. / *ขอสงวนสิทธิ์ในการจำหน่ายยูนิตนี้โดยไม่ต้องแจ้งให้ทราบล่วงหน้าหากยังไม่วางเงินจอง")}</div>
               </div>
             </div>
           </div>
@@ -936,24 +942,24 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
           {/* Signatures */}
           <div className="mt-4 text-sm pb-0">
             <div className="pt-2 break-inside-avoid">
-              <div className="font-bold mb-2 text-[13px]">Offer By / เสนอโดย:</div>
+              <div className="font-bold mb-2 text-[13px]">{bi("Offer By / เสนอโดย:")}</div>
               <div className="grid grid-cols-2 gap-y-3 gap-x-12 px-8 pb-0">
                 <div className="w-full flex flex-col items-center">
                   <div className="w-full text-center text-[11px] mb-1">(...................................................)</div>
-                  <div className="text-[12px] text-center font-bold">Assistant Manager / ผช.ผู้จัดการ</div>
+                  <div className="text-[12px] text-center font-bold">{bi("Assistant Manager / ผช.ผู้จัดการ")}</div>
                 </div>
                 <div className="w-full flex flex-col items-center">
                   <div className="w-full text-center text-[11px] mb-1">(...................................................)</div>
                   <div className="text-[12px] text-center font-bold truncate w-full min-h-[18px]">{customerName || '\u00a0'}</div>
-                  <div className="text-[11px] text-center text-slate-600">Customer name / ลูกค้า</div>
+                  <div className="text-[11px] text-center text-slate-600">{bi("Customer name / ลูกค้า")}</div>
                 </div>
                 <div className="w-full flex flex-col items-center">
                   <div className="w-full text-center text-[11px] mb-1">(...................................................)</div>
-                  <div className="text-[12px] text-center font-bold">Manager / ผู้จัดการ</div>
+                  <div className="text-[12px] text-center font-bold">{bi("Manager / ผู้จัดการ")}</div>
                 </div>
                 <div className="w-full flex flex-col items-center">
                   <div className="w-full text-center text-[11px] mb-1">(...................................................)</div>
-                  <div className="text-[12px] text-center font-bold">Sale Representative / เจ้าหน้าที่ฝ่ายขาย</div>
+                  <div className="text-[12px] text-center font-bold">{bi("Sale Representative / เจ้าหน้าที่ฝ่ายขาย")}</div>
                 </div>
               </div>
             </div>

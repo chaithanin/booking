@@ -18,6 +18,7 @@ import {
   Compass
 } from 'lucide-react';
 import { motion } from 'motion/react';
+import { useT } from '../i18n';
 
 interface ProjectDashboardModalProps {
   agencyUser: SaleUser;
@@ -38,6 +39,7 @@ export const ProjectDashboardModal: React.FC<ProjectDashboardModalProps> = ({
   onClose,
   isChangeProjectMode = false
 }) => {
+  const { bi } = useT();
   // Map assigned permissions to full project metadata
   const availableProjects = PROJECTS.filter((proj) => {
     if (agencyUser.isAdmin) return true;
@@ -72,7 +74,7 @@ export const ProjectDashboardModal: React.FC<ProjectDashboardModalProps> = ({
                 <span>Agency Partner Portal • @{agencyUser.id}</span>
               </div>
               <h2 className="text-2xl md:text-3xl font-black font-display text-white tracking-tight mt-0.5">
-                Select Your Project / เลือกโครงการ
+                {bi('Select Your Project / เลือกโครงการ')}
               </h2>
               <p className="text-xs font-medium text-slate-400 mt-1">
                 You have authorized access to {availableProjects.length} property projects. Choose a project to open.
@@ -221,7 +223,7 @@ export const ProjectDashboardModal: React.FC<ProjectDashboardModalProps> = ({
                             : 'bg-slate-800 text-white hover:bg-[#c9a84c] hover:text-slate-950'
                         }`}
                       >
-                        <span>Open Project (เข้าสู่โครงการ)</span>
+                        <span>{bi('Open Project (เข้าสู่โครงการ)')}</span>
                         <ArrowRight size={14} />
                       </button>
                     </div>

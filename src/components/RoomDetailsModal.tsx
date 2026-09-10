@@ -335,7 +335,7 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
   buildingMap = {},
   isOtherProject = false
 }) => {
-  const { t } = useT();
+  const { t, bi } = useT();
   const [customerName, setCustomerName] = React.useState('');
   const [customerMobile, setCustomerMobile] = React.useState('');
   const [quota, setQuota] = React.useState<'TC' | 'FQ' | 'TQ' | ''>('');
@@ -737,7 +737,7 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
                         className="w-full py-3 bg-[#c9a84c] text-slate-900 rounded-xl font-display font-bold text-sm hover:bg-[#b0923e] transition-all shadow-md flex items-center justify-center gap-2"
                       >
                         <FileText size={18} />
-                        Create Quotation (สร้างใบเสนอราคา)
+                        {bi('Create Quotation (สร้างใบเสนอราคา)')}
                       </button>
                     )}
                   </div>
@@ -745,7 +745,7 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
                   <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 text-center">
                     <p className="text-[10px] text-slate-400 font-black uppercase tracking-widest mb-1">Online Reservation Notice</p>
                     <p className="text-xs font-bold text-slate-600">
-                      ระบบการจองออนไลน์ถูกปิดชั่วคราว คุณสามารถสร้างและดาวน์โหลดใบเสนอราคา (Quotation PDF) ได้ทันที
+                      {bi('ระบบการจองออนไลน์ถูกปิดชั่วคราว คุณสามารถสร้างและดาวน์โหลดใบเสนอราคา (Quotation PDF) ได้ทันที', 'Online reservation is temporarily closed. You can still create and download a quotation PDF right away.')}
                     </p>
                   </div>
 
@@ -828,7 +828,7 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
                       <div className="space-y-2 mb-4">
                         <input 
                           className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-900 outline-none focus:border-[#c9a84c]/50 transition-all font-bold" 
-                          placeholder="ชื่อลูกค้า (Customer Name)" 
+                          placeholder={bi('ชื่อลูกค้า (Customer Name)')} 
                           value={customerName}
                           onChange={(e) => setCustomerName(e.target.value)}
                         />
@@ -839,7 +839,7 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
                           <input 
                             type="tel"
                             className="w-full bg-white border border-slate-200 rounded-lg pl-12 pr-3 py-2 text-xs text-slate-900 outline-none focus:border-[#c9a84c]/50 transition-all font-bold" 
-                            placeholder="เบอร์โทร (Mobile Number)" 
+                            placeholder={bi('เบอร์โทร (Mobile Number)')} 
                             value={customerMobile}
                             onChange={(e) => {
                               const val = e.target.value.replace(/[^0-9]/g, '');

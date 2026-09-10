@@ -9,9 +9,10 @@
  *   BOOKING_API_KEY=bk_live_… AGENCY_CARE_URL=https://… AGENCY_CARE_EMAIL=… AGENCY_CARE_PASSWORD=… node scripts/sync-agency-care.mjs
  * ตัวเลือก: BOOKING_API_URL (ค่าเริ่มต้น https://booking.chaithanin.com), DRY_RUN=1 (แสดงผลอย่างเดียว ไม่เขียน), PROJECT=<ชื่อโครงการ> (เฉพาะโครงการ)
  *
- * จับคู่เอเจนซี่: ค่า agency ใน Booking เทียบกับ code แล้ว name ของ Agency Care (ไม่สนตัวพิมพ์ใหญ่/เล็ก)
+ * จับคู่เอเจนซี่: ค่า agency ใน Booking เทียบกับ code → name → ชื่อแบบตัดเครื่องหมาย/คำลงท้ายบริษัท ("Promistar Co.,LTD" = "Promistar Co., Ltd.")
  * อัปเดต: totalUnitsSold, lastUnitsSold (ขายใน 30 วัน), lastSaleDate, sellsOurProjects, mainProjects — เฉพาะเมื่อค่าเปลี่ยน
  */
+import { buildAgencyMatcher } from "./lib/agencyMatch.mjs";
 const env = (k, d = "") => (process.env[k] ?? d).trim();
 const BOOKING = env("BOOKING_API_URL", "https://booking.chaithanin.com").replace(/\/$/, "");
 const KEY = env("BOOKING_API_KEY");
@@ -45,16 +46,17 @@ const H = { Authorization: `Bearer ${token}` };
 const listRaw = await call(`${AC}/api/agencies`, { headers: H });
 const agencies = Array.isArray(listRaw) ? listRaw : Array.isArray(listRaw?.data) ? listRaw.data : Array.isArray(listRaw?.items) ? listRaw.items : [];
 log(`Agency Care: ${agencies.length} agencies`);
-const byCode = new Map(agencies.map((a) => [norm(a.code), a]));
-const byName = new Map(agencies.map((a) => [norm(a.name), a]));
+const match = buildAgencyMatcher(agencies);
 
 // 3. เทียบ (รวมรายการ Booking ที่ชี้เอเจนซี่เดียวกัน เช่น กรอกทั้ง "AG-002" และ "Siam Estate") แล้วอัปเดต
 const since30 = Date.now() - 30 * 86400000;
 const result = { matched: 0, updated: 0, unchanged: 0, unmatched: [], failed: [] };
 const merged = new Map(); // agency id → { target, sold, lastSaleAt, projects, units }
 for (const s of sales.data) {
-  const target = byCode.get(norm(s.agency)) || byName.get(norm(s.agency));
-  if (!target) { result.unmatched.push(`${s.agency} (sold ${s.sold})`); continue; }
+  const hit = match(s.agency);
+  if (!hit) { result.unmatched.push(`${s.agency} (sold ${s.sold})`); continue; }
+  const target = hit.agency;
+  if (hit.how === "normalized") log(`matched "${s.agency}" → ${target.code} ${target.name} (by normalized name)`);
   const m = merged.get(target.id) ?? { target, sold: 0, lastSaleAt: null, projects: [], units: [] };
   m.sold += s.sold;
   if (s.lastSaleAt && (!m.lastSaleAt || s.lastSaleAt > m.lastSaleAt)) m.lastSaleAt = s.lastSaleAt;

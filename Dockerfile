@@ -38,6 +38,8 @@ COPY --from=prod-deps --chown=app:app /app/node_modules ./node_modules
 COPY --from=builder --chown=app:app /app/dist ./dist
 COPY --from=builder --chown=app:app /app/prisma ./prisma
 COPY --from=builder --chown=app:app /app/package.json ./package.json
+# สคริปต์งานเสริม (เช่น scripts/sync-agency-care.mjs รันเป็น Cloud Run Job ด้วย image เดียวกัน)
+COPY --from=builder --chown=app:app /app/scripts ./scripts
 COPY --from=prisma-cli --chown=app:app /app/node_modules /opt/prisma-cli/node_modules
 COPY --chown=app:app docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh

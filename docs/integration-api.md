@@ -111,3 +111,58 @@ curl -s -H "Authorization: Bearer $KEY" https://booking.chaithanin.com/api/integ
 curl -s -H "Authorization: Bearer $KEY" "https://booking.chaithanin.com/api/integration/v1/units?project=MARINA%20GOLDEN%20BAY%20VICTORIA&statusCode=AVAILABLE&limit=5"
 curl -s -H "Authorization: Bearer $KEY" "https://booking.chaithanin.com/api/integration/v1/events?since=2026-09-01T00:00:00Z&limit=10"
 ```
+
+## 6. งานซิงก์ยอดขายอัตโนมัติ (ไม่ต้องแก้โค้ด Agency Care)
+
+`scripts/sync-agency-care.mjs` ดึง `GET /agencies/sales` จาก Booking แล้วอัปเดตยอดขายของแต่ละเอเจนซี่ใน Agency Care
+ผ่าน API ปกติของ Agency Care (`POST /api/auth/login`, `GET /api/agencies`, `PATCH /api/agencies/:id`) ด้วยผู้ใช้ role admin/closer
+→ ฝั่ง Agency Care **ไม่ต้อง deploy หรือแก้อะไร** ใช้ revision ที่รันอยู่ได้เลย
+
+ฟิลด์ที่อัปเดต (เฉพาะเมื่อค่าเปลี่ยน): `totalUnitsSold`, `lastUnitsSold` (ขายใน 30 วัน), `lastSaleDate`, `sellsOurProjects`, `mainProjects`
+จับคู่ด้วยค่า Agency ที่เซลส์กรอกใน Booking ↔ `code` แล้ว `name` ของ Agency Care (ไม่สนตัวพิมพ์ใหญ่/เล็ก) — ที่จับคู่ไม่ได้จะพิมพ์รายชื่อไว้ใน log
+
+รันทดสอบก่อน (ไม่เขียนอะไร):
+```bash
+BOOKING_API_KEY=bk_live_… AGENCY_CARE_URL=https://agency-care-oohrdxzlwq-df.a.run.app \
+AGENCY_CARE_EMAIL=<email admin/closer> AGENCY_CARE_PASSWORD='<password>' DRY_RUN=1 node scripts/sync-agency-care.mjs
+```
+
+### ตั้งเป็น Cloud Run Job + Cloud Scheduler (โปรเจกต์ ctn-booking — ใช้ image ของ Booking ที่ build อยู่แล้ว)
+
+```bash
+gcloud config set project ctn-booking
+REGION=asia-southeast1
+SA=booking-run@ctn-booking.iam.gserviceaccount.com
+IMAGE=asia-southeast1-docker.pkg.dev/ctn-booking/booking/booking:latest
+
+# 1) เก็บความลับ (ใส่ค่าจริงแทน …) — API key จากหน้า Integrations, บัญชี Agency Care role admin/closer
+printf '%s' 'bk_live_…'        | gcloud secrets create booking-integration-key --data-file=-
+printf '%s' 'closer@example.com' | gcloud secrets create agency-care-sync-email --data-file=-
+printf '%s' '…password…'        | gcloud secrets create agency-care-sync-password --data-file=-
+for s in booking-integration-key agency-care-sync-email agency-care-sync-password; do
+  gcloud secrets add-iam-policy-binding $s --member="serviceAccount:$SA" --role=roles/secretmanager.secretAccessor
+done
+
+# 2) สร้าง Job (รันครั้งละไม่กี่วินาที)
+gcloud run jobs create agency-care-sync --region=$REGION --image=$IMAGE \
+  --command=node --args=scripts/sync-agency-care.mjs \
+  --service-account=$SA --max-retries=1 --task-timeout=5m \
+  --set-env-vars=BOOKING_API_URL=https://booking.chaithanin.com,AGENCY_CARE_URL=https://agency-care-oohrdxzlwq-df.a.run.app \
+  --set-secrets=BOOKING_API_KEY=booking-integration-key:latest,AGENCY_CARE_EMAIL=agency-care-sync-email:latest,AGENCY_CARE_PASSWORD=agency-care-sync-password:latest
+
+# 3) รันทดสอบครั้งแรกแบบ dry-run แล้วดู log
+gcloud run jobs execute agency-care-sync --region=$REGION --wait --update-env-vars=DRY_RUN=1
+gcloud logging read 'resource.type="cloud_run_job" AND resource.labels.job_name="agency-care-sync"' --limit=30 --format='value(textPayload)'
+
+# 4) เปิดใช้จริง + ตั้งเวลาทุก 15 นาที
+gcloud run jobs update agency-care-sync --region=$REGION --remove-env-vars=DRY_RUN
+gcloud services enable cloudscheduler.googleapis.com
+gcloud projects add-iam-policy-binding ctn-booking --member="serviceAccount:$SA" --role=roles/run.invoker
+gcloud scheduler jobs create http agency-care-sync-15m --location=$REGION --schedule='*/15 * * * *' --time-zone='Asia/Bangkok' \
+  --http-method=POST \
+  --uri="https://$REGION-run.googleapis.com/apis/run.googleapis.com/v1/namespaces/ctn-booking/jobs/agency-care-sync:run" \
+  --oauth-service-account-email=$SA
+```
+เปลี่ยนความถี่: `gcloud scheduler jobs update http agency-care-sync-15m --location=$REGION --schedule='0 * * * *'`
+หยุดชั่วคราว: `gcloud scheduler jobs pause agency-care-sync-15m --location=$REGION` (resume เพื่อเปิดใหม่)
+อัปเดต image หลัง Booking deploy ใหม่: `gcloud run jobs update agency-care-sync --region=$REGION --image=$IMAGE` (tag latest ชี้ build ล่าสุดเสมอ)

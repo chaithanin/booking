@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../db";
 import { optionalAuth, requireAdmin, requireAuth, requireFunction, type AuthedRequest } from "../auth";
 import { createHash } from "node:crypto";
+import { buildBookingEvent, enqueueBookingEvent, scheduleDelivery } from "../lib/webhooks";
 import { FQ_LIMIT_PERCENT, INACTIVE_NOTE, canonicalProjectName, isQuotaControlled, normalizeImportRow, normalizeStatus, pickProvided, providedFields, toClientRoom } from "../lib/rooms";
 
 export const roomsRouter = Router();
@@ -38,7 +39,7 @@ async function expireStaleHolds() {
           lastUpdate: new Date(),
         },
       });
-      await tx.bookingLog.create({
+      const log = await tx.bookingLog.create({
         data: {
           roomId: r.id,
           roomCode: r.room,
@@ -49,8 +50,10 @@ async function expireStaleHolds() {
           payload: { reason: `hold expired after ${HOLD_MINUTES} minutes` },
         },
       });
+      await enqueueBookingEvent(tx, buildBookingEvent({ id: `log:${log.id}`, room: r, fromStatus: r.status, toStatus: "Available", reason: "hold_expired", byUser: null }));
     }
   });
+  scheduleDelivery();
 }
 
 /**
@@ -161,7 +164,7 @@ roomsRouter.post("/api/rooms/update", requireAuth, async (req: AuthedRequest, re
         },
       });
 
-      await tx.bookingLog.create({
+      const log = await tx.bookingLog.create({
         data: {
           roomId: fresh.id,
           roomCode: fresh.room,
@@ -172,6 +175,10 @@ roomsRouter.post("/api/rooms/update", requireAuth, async (req: AuthedRequest, re
           payload: data as Prisma.InputJsonValue,
         },
       });
+      if (updated.status !== fresh.status) {
+        // แจ้ง Agency Care (คิวใน DB — ส่งหลัง commit); eventId ผูกกับ BookingLog เพื่อให้ replay ไม่ซ้ำ
+        await enqueueBookingEvent(tx, buildBookingEvent({ id: `log:${log.id}`, room: updated, previous: fresh, fromStatus: fresh.status, toStatus: updated.status, reason: "booking", byUser: user }));
+      }
 
       // audit รายฟิลด์ (ใช้ร่วมกับหน้า Room Management → View History)
       const audited: [string, string, string][] = (
@@ -199,6 +206,7 @@ roomsRouter.post("/api/rooms/update", requireAuth, async (req: AuthedRequest, re
       return updated;
     });
 
+    scheduleDelivery();
     res.json({ status: "success", data: toClientRoom(result) });
   } catch (e) {
     const err = e as Error & { status?: number };

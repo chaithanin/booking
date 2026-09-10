@@ -189,3 +189,31 @@ ALERT_EMAIL=it@example.com ADMIN_PASSWORD='<รหัส admin>' bash deploy/ops
 4. **Uptime check + alert** — ตรวจ `/api/health` ทุก 5 นาทีทั้งโดเมนจริงและ URL ของ Cloud Run แจ้งเตือนทางอีเมลเมื่อล้มเกิน 5 นาที
 
 ตรวจผลหลัง deploy: `node scripts/smoke-test.mjs --url https://booking.chaithanin.com --no-rate-limit-test` (ใส่ `--user/--password` เพื่อตรวจข้อมูลเต็มหลังล็อกอิน)
+
+## เชื่อมต่อ Agency Care (webhook การจอง)
+
+ทุกครั้งที่สถานะห้องเปลี่ยน (จอง/ยกเลิก/หมดเวลา/แก้ใน Room Management) ระบบจะส่ง event ไปที่ Agency Care
+เพื่ออัปเดตยอดขายของเอเจนซี่อัตโนมัติ — ดูสเปคเต็มที่ repo `agency-care` ไฟล์ `docs/BOOKING_INTEGRATION.md`
+
+```bash
+# 1) secret ร่วม (ค่าเดียวกับ BOOKING_WEBHOOK_SECRET ฝั่ง Agency Care)
+openssl rand -hex 32 | gcloud secrets create booking-agency-care-webhook-secret --data-file=- --replication-policy=automatic
+gcloud secrets add-iam-policy-binding booking-agency-care-webhook-secret \
+  --member="serviceAccount:booking-run@ctn-booking.iam.gserviceaccount.com" --role=roles/secretmanager.secretAccessor
+
+# 2) ตั้งค่าให้ Cloud Run (env คงอยู่ข้าม deploy)
+gcloud run services update booking --region=asia-southeast1 \
+  --update-env-vars=AGENCY_CARE_WEBHOOK_URL=https://<agency-care host>/api/integrations/booking/events \
+  --update-secrets=AGENCY_CARE_WEBHOOK_SECRET=booking-agency-care-webhook-secret:latest
+
+# 3) ทดสอบ + ส่งประวัติย้อนหลัง (ใช้ token ของ admin)
+curl -X POST https://booking.chaithanin.com/api/admin/webhooks/test -H "Authorization: Bearer $TOKEN"
+curl -X POST https://booking.chaithanin.com/api/admin/webhooks/replay -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{"since":"2026-01-01"}'
+curl https://booking.chaithanin.com/api/admin/webhooks/status -H "Authorization: Bearer $TOKEN"
+```
+
+- คิวส่งอยู่ในตาราง `WebhookDelivery` (ส่งไม่สำเร็จ retry 1, 5, 15, 60, 360 นาที สูงสุด 10 ครั้ง แล้วเป็น `failed` → `POST /api/admin/webhooks/retry-failed`)
+- Cloud Run ที่ min-instances=0: worker ส่งคิวทำงานตอน instance ยังอยู่ แถวที่ค้างจะถูกส่งเมื่อมีการจองครั้งถัดไปหรือเรียก `/api/admin/webhooks/status`
+- payload ไม่มีชื่อ/เบอร์ลูกค้า มีเฉพาะห้อง ราคา โควตา เอเจนซี่ เซลส์ รหัสจอง
+- แนะนำให้กรอกช่อง Agency ตอนจองเป็น **รหัสเอเจนซี่ของ Agency Care** (เช่น `AG-001`) หรือชื่อให้ตรงกัน ไม่งั้น event จะเป็น `unmatched` ฝั่งโน้น (แก้ชื่อแล้วกด reprocess ได้)

@@ -164,7 +164,7 @@ export function stripThai(text: string): string {
   if (wrapped) return `(${stripThai(wrapped[1])})`;
   // "ไทย (English)" → English
   const thaiThenEn = s.match(/^([^()]*)\(([^()]+)\)\s*$/);
-  if (thaiThenEn && THAI.test(thaiThenEn[1]) && !THAI.test(thaiThenEn[2]) && hasLatin(thaiThenEn[2])) return thaiThenEn[2].trim();
+  if (thaiThenEn && THAI.test(thaiThenEn[1]) && !/\s\/\s/.test(thaiThenEn[1]) && !THAI.test(thaiThenEn[2]) && hasLatin(thaiThenEn[2])) return thaiThenEn[2].trim();
   // "English (ไทย)" → English — ตัดวงเล็บที่เป็นคำแปลไทย (หรือมีอังกฤษที่ซ้ำกับข้อความหน้าวงเล็บ)
   s = s.replace(/\s*\(([^()]*)\)/g, (m, inner: string, offset: number) => {
     if (!THAI.test(inner)) return m;
@@ -175,8 +175,11 @@ export function stripThai(text: string): string {
   // "English / ไทย" → English (คงเครื่องหมาย : ท้ายข้อความ)
   if (THAI.test(s) && /\s\/\s/.test(s)) {
     const tail = s.match(/\s*[:：]\s*$/)?.[0]?.trimEnd() ?? '';
-    const kept = s.split(/\s+\/\s+/).map((p) => p.replace(/\s*[:：]\s*$/, '')).filter((p) => !THAI.test(p));
-    if (kept.length) s = kept.join(' / ') + tail;
+    const parts = s.split(/\s+\/\s+/).map((p) => p.replace(/\s*[:：]\s*$/, ''));
+    const kept = parts.filter((p) => !THAI.test(p));
+    // ส่วนไทยที่ถูกตัดอาจลงท้ายด้วยวงเล็บภาษาอังกฤษ เช่น "ราคาพิเศษ (net)" → เก็บ "(net)" ไว้
+    const suffix = parts.filter((p) => THAI.test(p)).map((p) => p.match(/\(([^()\u0E00-\u0E7F]+)\)\s*$/)?.[0] ?? '').filter(Boolean);
+    if (kept.length) s = [...kept, ...suffix].join(' ') + tail;
   }
   // ที่เหลือเป็นไทยล้วน → ตัดออก
   if (THAI.test(s)) s = s.replace(/[\u0E00-\u0E7F]+/g, '');

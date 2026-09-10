@@ -99,6 +99,11 @@ check("GET /api/projects (public directory)", pub.res.ok && Array.isArray(pub.bo
 const plans = await get("/api/floor-plans?project=" + encodeURIComponent(pub.body?.data?.[0]?.name ?? "none"));
 check("GET /api/floor-plans (public)", plans.res.ok && "plans" in (plans.body?.data ?? {}));
 
+const integ = await get("/api/integration/v1/health");
+check("GET /api/integration/v1/health", integ.res.ok && integ.body?.version === "v1");
+const integNoKey = await get("/api/integration/v1/units");
+check("Integration API requires API key (401)", integNoKey.res.status === 401);
+
 const noAuth = await get("/api/rooms/logs");
 check("protected route requires auth", noAuth.res.status === 401);
 

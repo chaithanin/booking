@@ -138,3 +138,7 @@ legacy-nextjs/               # แอปเวอร์ชันแรก (Next.
 ## Project Management
 
 เมนู Project Management: โครงการ → อาคาร → ชั้น → ห้อง, โลโก้, แปลนชั้นแบบคลิกได้ (พิกัดห้อง), Site Plan, Room Types, Import Excel พร้อม preview, Clone, Dashboard — ดู [docs/project-management.md](docs/project-management.md)
+
+## Integration API
+
+ระบบภายนอก (Agency Care ฯลฯ) ดึงข้อมูลจาก Booking ด้วย API key ผ่าน `/api/integration/v1/*` (อ่านอย่างเดียว, สร้างคีย์ที่ Menu → Integrations) — ดู [docs/integration-api.md](docs/integration-api.md)

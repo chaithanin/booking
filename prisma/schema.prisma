@@ -326,3 +326,22 @@ model RoomType {
 
   @@unique([projectId, name])
 }
+
+/// API key สำหรับระบบภายนอก (เช่น Agency Care) เรียก /api/integration/v1/* — เก็บเฉพาะ hash ของคีย์
+model IntegrationKey {
+  id         String    @id @default(cuid())
+  name       String
+  /// 8 ตัวแรกของคีย์ ไว้ให้ผู้ใช้จำได้ว่าคีย์ไหน
+  prefix     String
+  keyHash    String    @unique
+  /// สิทธิ์ที่คีย์นี้ใช้ได้ เช่น ["read:projects","read:units","read:events"]
+  scopes     Json      @default("[]")
+  enabled    Boolean   @default(true)
+  lastUsedAt DateTime?
+  useCount   Int       @default(0)
+  createdBy  String    @default("")
+  createdAt  DateTime  @default(now())
+  revokedAt  DateTime?
+
+  @@index([enabled])
+}

@@ -399,6 +399,25 @@ export const RoomManager: React.FC<RoomManagerProps> = ({ currentUser, can, onRo
     }
   };
 
+  /** ลบห้องทั้งหมดของโครงการที่เลือกในตัวกรอง (ต้องพิมพ์ชื่อโครงการยืนยัน) — ใช้ก่อนอัปโหลดข้อมูลโครงการใหม่ทั้งชุด */
+  const deleteProject = async () => {
+    if (!project) return;
+    const count = facets?.projects.find((p) => p.name === project)?.count ?? 0;
+    const typed = prompt(`This deletes ALL ${count} rooms of "${project}" (and their booking history). Type the project name to confirm:`);
+    if (typed === null) return;
+    if (typed.trim().toUpperCase() !== project.trim().toUpperCase()) { showToast('warn', 'Project name did not match — nothing deleted'); return; }
+    try {
+      const res = await apiFetch<{ deleted: number; projects: string[] }>(`/api/admin/rooms/project/${encodeURIComponent(project)}`, { method: 'DELETE', body: JSON.stringify({ confirm: typed }) });
+      showToast('ok', `Deleted ${res.deleted} rooms of ${res.projects.join(' / ')}`);
+      setProject('');
+      load();
+      loadFacets();
+      onRoomsChanged?.();
+    } catch (e) {
+      showToast('error', e instanceof Error ? e.message : 'Delete failed');
+    }
+  };
+
   const exportTemplate = () => {
     downloadWorkbook([{
       Project: 'MARINA GOLDEN BAY VICTORIA', Building: 'MGB', Floor: '9', Room: '927', Status: 'Available', Size: '35', View: 'Sea View',
@@ -492,6 +511,9 @@ export const RoomManager: React.FC<RoomManagerProps> = ({ currentUser, can, onRo
               </label>
               <button onClick={mergeProjects} disabled={merging} className={cn(btnCls, 'bg-white text-slate-700 border-slate-300 hover:border-slate-900', merging && 'opacity-60')} title="Merge projects whose names differ only by capitalisation / NO ACTIVE suffix"><Merge size={13} /> {merging ? 'Merging…' : 'Merge duplicate projects'}</button>
             </>
+          )}
+          {can.remove && project && (
+            <button onClick={deleteProject} className={cn(btnCls, 'bg-white text-rose-600 border-rose-200 hover:bg-rose-50')} title={`Delete every room of ${project} (before re-importing the whole project)`}><Trash2 size={13} /> Delete all in {project}</button>
           )}
           <button onClick={() => { load(); loadFacets(); }} className={cn(btnCls, 'bg-white text-slate-500 border-slate-200 hover:text-slate-900')} title="Reload"><RefreshCw size={13} className={loading ? 'animate-spin' : ''} /></button>
         </div>

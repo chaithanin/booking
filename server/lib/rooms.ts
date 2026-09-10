@@ -38,11 +38,18 @@ const INACTIVE_SUFFIX = /[\s\-–—]*\(?\b(?:NO\s*ACTIVE|NO\s*ACTVE|NOT\s*ACTIV
  * "MARINA GOLDEN BAY VICTORIA NO ACTIVE", "MARINA GOLDEN BAY VICTORIA- NO ACTVE" → "MARINA GOLDEN BAY VICTORIA"
  * คืนค่า inactive = true ถ้าชื่อเดิมมีคำว่า NO ACTIVE
  */
+/** ชื่อย่อ/สะกดอื่นของโครงการเดียวกัน → ชื่อตามแท็บของแอป (เทียบแบบไม่สนตัวพิมพ์ใหญ่/เล็ก) */
+const PROJECT_ALIASES: [RegExp, string][] = [
+  [/^(MARINA\s*GOLDEN\s*BAY(\s*VICTORIA)?|MGB(\s*VICTORIA)?)$/i, "MARINA GOLDEN BAY VICTORIA"],
+];
+
 export function canonicalProjectName(raw: unknown): { name: string; inactive: boolean } {
   let name = String(raw ?? "").replace(/\s+/g, " ").trim();
   const inactive = INACTIVE_SUFFIX.test(name);
   if (inactive) name = name.replace(INACTIVE_SUFFIX, "");
   name = name.replace(/[\s\-–—]+$/g, "").replace(/\s+/g, " ").trim();
+  const alias = PROJECT_ALIASES.find(([re]) => re.test(name));
+  if (alias) name = alias[1];
   return { name, inactive };
 }
 

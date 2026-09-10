@@ -15,6 +15,12 @@ describe("canonicalProjectName", () => {
     for (const raw of ["MARINA GOLDEN BAY VICTORIA", "MARINA GOLDEN BAY VICTORIA NO ACTIVE", "MARINA GOLDEN BAY VICTORIA- NO ACTIVE", "MARINA GOLDEN BAY VICTORIA-NO ACTVE"]) {
       expect(canonicalProjectName(raw).name).toBe("MARINA GOLDEN BAY VICTORIA");
     }
+    // ชื่อย่อ / ตัวพิมพ์เล็ก → ชื่อตามแท็บของแอป
+    for (const raw of ["MARINA GOLDEN BAY", "Marina Golden Bay Victoria", "marina golden bay - NO ACTIVE", "MGB"]) {
+      expect(canonicalProjectName(raw).name).toBe("MARINA GOLDEN BAY VICTORIA");
+    }
+    expect(canonicalProjectName("OLYMPUS").name).toBe("OLYMPUS"); // โครงการอื่นคงชื่อเดิม
+    expect(canonicalProjectName("CITY GARDEN TOWER").name).toBe("CITY GARDEN TOWER");
     expect(canonicalProjectName("MARINA GOLDEN BAY VICTORIA NO ACTIVE").inactive).toBe(true);
     expect(canonicalProjectName("MARINA GOLDEN BAY VICTORIA").inactive).toBe(false);
   });

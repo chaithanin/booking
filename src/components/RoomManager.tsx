@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as XLSX from 'xlsx';
 import {
   Download, Upload, Edit2, Trash2, X, Check, Search, RefreshCw, FileSpreadsheet, AlertTriangle,
-  ChevronUp, ChevronDown, ChevronsUpDown, ChevronLeft, ChevronRight, History, Clock, Save,
+  ChevronUp, ChevronDown, ChevronsUpDown, ChevronLeft, ChevronRight, History, Clock, Save, Merge,
 } from 'lucide-react';
 import { Room } from '../types';
 import { apiFetch } from '../lib/apiClient';
@@ -381,6 +381,24 @@ export const RoomManager: React.FC<RoomManagerProps> = ({ currentUser, can, onRo
     }
   };
 
+  const [merging, setMerging] = useState(false);
+  /** รวมโครงการที่ชื่อต่างกันแค่ตัวพิมพ์ใหญ่/เล็ก (เช่น MARINA… กับ Marina…) ให้เป็นโครงการเดียว */
+  const mergeProjects = async () => {
+    if (!confirm('Merge projects whose names differ only by capitalisation (e.g. "MARINA GOLDEN BAY VICTORIA" and "Marina Golden Bay Victoria")?\nDuplicate rooms keep the most recently updated row and fill in missing prices/types from the other.')) return;
+    setMerging(true);
+    try {
+      const res = await apiFetch<{ renamed: number; merged: number; projects: { project: string; rooms: number }[] }>('/api/admin/rooms/normalize-projects', { method: 'POST' });
+      showToast('ok', `Projects merged: ${res.renamed} rooms renamed, ${res.merged} duplicate rooms merged — now ${res.projects.length} project(s)`);
+      load();
+      loadFacets();
+      onRoomsChanged?.();
+    } catch (e) {
+      showToast('error', e instanceof Error ? e.message : 'Merge failed');
+    } finally {
+      setMerging(false);
+    }
+  };
+
   const exportTemplate = () => {
     downloadWorkbook([{
       Project: 'MARINA GOLDEN BAY VICTORIA', Building: 'MGB', Floor: '9', Room: '927', Status: 'Available', Size: '35', View: 'Sea View',
@@ -472,6 +490,7 @@ export const RoomManager: React.FC<RoomManagerProps> = ({ currentUser, can, onRo
                 <Upload size={13} /> Import
                 <input ref={fileInput} type="file" accept=".xlsx,.xls,.csv,.json" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) readFile(f); }} />
               </label>
+              <button onClick={mergeProjects} disabled={merging} className={cn(btnCls, 'bg-white text-slate-700 border-slate-300 hover:border-slate-900', merging && 'opacity-60')} title="Merge projects whose names differ only by capitalisation / NO ACTIVE suffix"><Merge size={13} /> {merging ? 'Merging…' : 'Merge duplicate projects'}</button>
             </>
           )}
           <button onClick={() => { load(); loadFacets(); }} className={cn(btnCls, 'bg-white text-slate-500 border-slate-200 hover:text-slate-900')} title="Reload"><RefreshCw size={13} className={loading ? 'animate-spin' : ''} /></button>

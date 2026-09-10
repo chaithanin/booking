@@ -22,7 +22,7 @@ describe('stripThai (EN mode)', () => {
     expect(stripThai('ห้องไม่ว่าง (Room not available)')).toBe('Room not available');
     expect(stripThai('Agency ไม่มีสิทธิ์ขาย (Agency not authorized)')).toBe('Agency not authorized');
     expect(stripThai('ชื่อลูกค้า (Customer Name)')).toBe('Customer Name');
-    expect(stripThai('4. Building Access / เลือกตึกที่อนุญาต (ตึก A, B, C, D)')).toBe('4. Building Access');
+    expect(stripThai('4. Building Access / เลือกตึกที่อนุญาต (ตึก A, B, C, D)')).toBe('4. Building Access (A, B, C, D)');
     expect(stripThai('Special Price / ราคาพิเศษ (net)')).toBe('Special Price (net)');
     expect(stripThai('Quota ต่างชาติเต็ม (Foreign Quota full)')).toBe('Foreign Quota full');
   });

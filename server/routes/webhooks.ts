@@ -38,9 +38,12 @@ webhooksRouter.post("/api/admin/webhooks/deliveries/:id/retry", requireAdmin, as
   res.json({ status: "success", ...result });
 });
 
-/** ส่งซ้ำทุกแถวที่ failed */
+/** ส่งซ้ำทันทีทุกแถวที่ failed และแถว pending ที่กำลังรอ backoff (ใช้หลังแก้ปลายทางเสร็จ ไม่ต้องรอรอบ retry) */
 webhooksRouter.post("/api/admin/webhooks/retry-failed", requireAdmin, async (_req, res) => {
-  const updated = await prisma.webhookDelivery.updateMany({ where: { status: "failed" }, data: { status: "pending", attempts: 0, nextAttemptAt: new Date(), lastError: null } });
+  const updated = await prisma.webhookDelivery.updateMany({
+    where: { status: { in: ["failed", "pending"] } },
+    data: { status: "pending", attempts: 0, nextAttemptAt: new Date(), lastError: null },
+  });
   const result = await deliverPending(200);
   res.json({ status: "success", requeued: updated.count, ...result });
 });

@@ -480,19 +480,6 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
                      {formatRoomType(room.Type)} {room.Size ? parseFloat(room.Size).toFixed(0) + 'SQM' : ''}
                   </div>
                </div>
-               {/* Dynamic Connecting Line */}
-               <svg className="absolute top-[85%] left-[85%] w-[400px] h-[400px] overflow-visible hidden md:block">
-                  <motion.line 
-                     initial={{ pathLength: 0, opacity: 0 }}
-                     animate={{ pathLength: 1, opacity: 0.2 }}
-                     x1="0" y1="0" 
-                     x2="220" y2="180" 
-                     stroke="#c9a84c" 
-                     strokeWidth="2.5" 
-                     strokeDasharray="6 4" 
-                     strokeLinecap="round"
-                  />
-               </svg>
             </div>
 
              {(() => {

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Room, SaleUser } from '../types';
 import { X, Printer, Save, Send, Share2, Copy, Check, Download, Mail, MessageCircle, FileText, Globe } from 'lucide-react';
 import { formatCurrency, formatDisplayPrice, getRoomPrice } from '../lib/utils';
+import { MAX_DISCOUNT, applyDiscount, clampDiscount, parseDiscountFromRemark } from '../lib/quotation';
 import { getFloorPlanUrl } from '../lib/utils';
 import { getRoomPreview } from './RoomDetailsModal';
 import { saveQuotation, checkQuotationExists, QuotationData } from '../services/api';
@@ -84,7 +85,7 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
   
   const [deposit, setDeposit] = useState(100000);
   const [installmentsCount, setInstallmentsCount] = useState(24);
-  const [discount, setDiscount] = useState(0);
+  const [discount, setDiscount] = useState(() => parseDiscountFromRemark(initialData?.Remark));
   
   // Template Customization Options
   const [includeFloorPlan, setIncludeFloorPlan] = useState(true);
@@ -208,7 +209,7 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
         ExpireDate: validUntilStr,
         SalesPerson: salesPerson || saleUser?.name || saleUser?.id || '',
         Unit: activeRoom?.Room || manualRoom || '',
-        Remark: `Unit: ${activeRoom?.Room || manualRoom}, Quota: ${quota}`,
+        Remark: `Unit: ${activeRoom?.Room || manualRoom}, Quota: ${quota}${appliedDiscount > 0 ? `, Discount: ${appliedDiscount}` : ''}`,
         agency_id: saleUser?.isAgency ? saleUser.id : (agencyCode || ''),
         created_by: saleUser?.name || saleUser?.id || ''
       };
@@ -299,12 +300,15 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
 
   // Pricing calculations
   const basePrice = activeRoom ? (activeRoom.Price || 0) : 0;
-  let specialPrice = 0;
-  if (quota === 'Foreigner') specialPrice = activeRoom ? (activeRoom.PriceFQ || basePrice) : basePrice;
-  else if (quota === 'Thai') specialPrice = activeRoom ? (activeRoom.PriceTQ || basePrice) : basePrice;
-  else if (quota === 'Thai Company') specialPrice = activeRoom ? (activeRoom.PriceTC || basePrice) : basePrice;
+  let sellingPrice = 0;
+  if (quota === 'Foreigner') sellingPrice = activeRoom ? (activeRoom.PriceFQ || basePrice) : basePrice;
+  else if (quota === 'Thai') sellingPrice = activeRoom ? (activeRoom.PriceTQ || basePrice) : basePrice;
+  else if (quota === 'Thai Company') sellingPrice = activeRoom ? (activeRoom.PriceTC || basePrice) : basePrice;
   
-  if (specialPrice === 0) specialPrice = basePrice;
+  if (sellingPrice === 0) sellingPrice = basePrice;
+  
+  // Special Price = ราคาขายตามโควตา − ส่วนลด (ไม่เกิน MAX_DISCOUNT และไม่เกินราคาขาย)
+  const { applied: appliedDiscount, specialPrice } = applyDiscount(sellingPrice, discount);
   
   // Payment calculations based on Special Price
   const depositBaht = Math.max(100000, deposit);
@@ -492,16 +496,37 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
                 <label className="block text-xs font-bold mb-1">SQM</label>
                 <input type="text" className="w-full border p-2 rounded bg-slate-50 text-slate-500" value={activeRoom?.Size || '0'} disabled />
               </div>
-              <div>
-                <label className="block text-xs font-bold mb-1">Selling Price</label>
-                <input type="text" className="w-full border p-2 rounded bg-slate-50 text-slate-500" value={formatCurrency(specialPrice)} disabled />
-              </div>
-              <div>
-                <label className="block text-xs font-bold mb-1">Discount</label>
-                <input type="text" className="w-full border p-2 rounded bg-slate-50 text-slate-500" value={formatCurrency(discount)} disabled />
-              </div>
             </div>
           )}
+          {/* ราคา/ส่วนลด — แสดงทั้งตอนเปิดจากห้องและตอนเลือกห้องเอง */}
+          <div className="grid grid-cols-2 gap-2 pb-4 border-b">
+            <div>
+              <label className="block text-xs font-bold mb-1">Selling Price / ราคาขาย</label>
+              <input type="text" className="w-full border p-2 rounded bg-slate-50 text-slate-500" value={formatCurrency(sellingPrice)} disabled />
+            </div>
+            <div>
+              <label className="block text-xs font-bold mb-1">Discount / ส่วนลด <span className="font-normal text-slate-500">(max {formatCurrency(MAX_DISCOUNT)})</span></label>
+              <input
+                type="number"
+                min={0}
+                max={MAX_DISCOUNT}
+                step={1000}
+                inputMode="numeric"
+                aria-label="Discount"
+                className="w-full border p-2 rounded"
+                value={discount || ''}
+                placeholder="0"
+                onChange={e => setDiscount(clampDiscount(Number(e.target.value)))}
+              />
+              {appliedDiscount < clampDiscount(discount) && (
+                <div className="text-[10px] text-red-600 mt-1">Discount cannot exceed selling price / ส่วนลดเกินราคาขาย</div>
+              )}
+            </div>
+            <div className="col-span-2">
+              <label className="block text-xs font-bold mb-1">Special Price / ราคาพิเศษ (net)</label>
+              <input type="text" className="w-full border p-2 rounded bg-emerald-50 font-bold text-emerald-800" value={formatCurrency(specialPrice)} disabled />
+            </div>
+          </div>
           <div>
             <label className="block text-xs font-bold mb-1">Customer Name <span className="text-red-500">*</span></label>
             <input type="text" className="w-full border p-2 rounded" value={customerName} onChange={e => setCustomerName(e.target.value)} />
@@ -582,7 +607,7 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
               <button
                 type="button"
                 onClick={() => {
-                  const txt = encodeURIComponent(`Quotation No. ${quotationNo}\nUnit: ${activeRoom?.Room || manualRoom}\nProject: ${manualProject}\nCustomer: ${customerName}\nSpecial Price: ${formatCurrency(specialPrice)}`);
+                  const txt = encodeURIComponent(`Quotation No. ${quotationNo}\nUnit: ${activeRoom?.Room || manualRoom}\nProject: ${manualProject}\nCustomer: ${customerName}\nSelling Price: ${formatCurrency(sellingPrice)}${appliedDiscount > 0 ? `\nDiscount: -${formatCurrency(appliedDiscount)}` : ''}\nSpecial Price: ${formatCurrency(specialPrice)}`);
                   window.open(`https://line.me/R/msg/text/?${txt}`, '_blank');
                 }}
                 className="p-2 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold flex flex-col items-center justify-center gap-1 hover:bg-emerald-100 transition-colors"
@@ -592,7 +617,7 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
               <button
                 type="button"
                 onClick={() => {
-                  const txt = encodeURIComponent(`Quotation No. ${quotationNo}\nUnit: ${activeRoom?.Room || manualRoom}\nProject: ${manualProject}\nCustomer: ${customerName}\nSpecial Price: ${formatCurrency(specialPrice)}`);
+                  const txt = encodeURIComponent(`Quotation No. ${quotationNo}\nUnit: ${activeRoom?.Room || manualRoom}\nProject: ${manualProject}\nCustomer: ${customerName}\nSelling Price: ${formatCurrency(sellingPrice)}${appliedDiscount > 0 ? `\nDiscount: -${formatCurrency(appliedDiscount)}` : ''}\nSpecial Price: ${formatCurrency(specialPrice)}`);
                   window.open(`https://wa.me/?text=${txt}`, '_blank');
                 }}
                 className="p-2 rounded-lg bg-green-50 text-green-700 border border-green-200 text-[10px] font-bold flex flex-col items-center justify-center gap-1 hover:bg-green-100 transition-colors"
@@ -762,11 +787,15 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
               </div>
               <div className="grid grid-cols-[200px_1fr] gap-1.5 mb-1">
                 <div className="font-bold uppercase">Selling Price / ราคาขาย:</div>
-                <div className="font-bold">{formatCurrency(specialPrice)}</div>
+                <div className={appliedDiscount > 0 ? 'text-slate-500 line-through' : 'font-bold'}>{formatCurrency(sellingPrice)}</div>
               </div>
               <div className="grid grid-cols-[200px_1fr] gap-1.5 mb-1">
-                <div className="font-bold uppercase text-slate-500">Special Price / ส่วนลด:</div>
-                <div className="font-bold text-slate-500">{formatCurrency(discount)}</div>
+                <div className="font-bold uppercase text-slate-500">Discount / ส่วนลด:</div>
+                <div className="font-bold text-slate-500">{appliedDiscount > 0 ? `- ${formatCurrency(appliedDiscount)}` : formatCurrency(0)}</div>
+              </div>
+              <div className="grid grid-cols-[200px_1fr] gap-1.5 mb-1">
+                <div className="font-bold uppercase">Special Price / ราคาพิเศษ:</div>
+                <div className="font-bold">{formatCurrency(specialPrice)}</div>
               </div>
             </div>
           </div>

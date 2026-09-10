@@ -214,13 +214,23 @@ const ACTIVE_ORDER: Record<string, number> = { Booked: 4, "Waiting Payment": 3, 
  * รวมชื่อโครงการที่สะกดต่างกันในฐานข้อมูลให้เป็นชื่อเดียว (เช่น "... NO ACTIVE" → ชื่อหลัก)
  * ถ้ารวมแล้วเลขห้องซ้ำกัน จะเก็บแถวที่มีสถานะ "ไปไกลกว่า" (Booked > Waiting Payment > Pending > Available)
  */
+/** ชื่อโครงการตามแท็บของแอป — ถ้าชื่อในฐานข้อมูลต่างแค่ตัวพิมพ์ใหญ่/เล็ก ให้ใช้การสะกดนี้ */
+const KNOWN_PROJECT_NAMES = ["Project LOVEIT", "Project LUMINA", "MARINA GOLDEN BAY VICTORIA", "OLYMPUS CITY GARDEN", "HARMONIA CITY GARDEN", "CITY GARDEN TOWER"];
+
+/** ฟิลด์ที่เติมจากแถวซ้ำอีกแถวเมื่อแถวที่เก็บไว้ยังว่าง/เป็น 0 */
+const FILL_FIELDS = ["size", "sizeValue", "view", "price", "priceTC", "priceFQ", "priceTQ", "type", "quota", "payment", "customer", "mobile", "sale", "agency", "bookingId", "bookingTime", "note", "building", "floor"] as const;
+
+/**
+ * รวมชื่อโครงการที่สะกดต่างกัน (NO ACTIVE, ตัวพิมพ์ใหญ่/เล็ก, ช่องว่าง) ให้เป็นชื่อเดียว
+ * ห้องที่ซ้ำกันหลังรวมชื่อ: เก็บแถวที่อัปเดตล่าสุด เติมช่องว่างจากอีกแถว และย้ายประวัติ (BookingLog/RoomAudit) มาไว้ที่แถวที่เก็บ
+ */
 async function normalizeProjectNames() {
   const rooms = await prisma.room.findMany();
   let renamed = 0;
   let merged = 0;
   const byKey = new Map(rooms.map((r) => [`${r.project}::${r.room}`, r]));
 
-  // ชื่อที่ต่างกันแค่ตัวพิมพ์เล็ก-ใหญ่ถือเป็นโครงการเดียวกัน — ใช้การสะกดที่พบมากที่สุด
+  // ชื่อที่ต่างกันแค่ตัวพิมพ์เล็ก-ใหญ่ถือเป็นโครงการเดียวกัน — ใช้ชื่อตามแท็บของแอปถ้ามี ไม่งั้นใช้การสะกดที่พบมากที่สุด
   const spellingCount = new Map<string, Map<string, number>>();
   for (const r of rooms) {
     const { name } = canonicalProjectName(r.project);
@@ -231,7 +241,8 @@ async function normalizeProjectNames() {
   }
   const preferredSpelling = new Map<string, string>();
   for (const [key, m] of spellingCount) {
-    preferredSpelling.set(key, [...m.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0]);
+    const known = KNOWN_PROJECT_NAMES.find((n) => n.toUpperCase() === key);
+    preferredSpelling.set(key, known ?? [...m.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0]);
   }
 
   for (const r of rooms) {
@@ -241,17 +252,33 @@ async function normalizeProjectNames() {
     const note = inactive && !r.note.toUpperCase().includes(INACTIVE_NOTE) ? (r.note ? `${r.note} | ${INACTIVE_NOTE}` : INACTIVE_NOTE) : r.note;
     const target = byKey.get(`${name}::${r.room}`);
     if (target && target.id !== r.id) {
-      // ห้องซ้ำหลังรวมชื่อ — เก็บแถวที่สถานะสำคัญกว่า
-      const keepVariant = (ACTIVE_ORDER[r.status] ?? 0) > (ACTIVE_ORDER[target.status] ?? 0);
-      if (keepVariant) {
-        await prisma.room.delete({ where: { id: target.id } });
-        await prisma.room.update({ where: { id: r.id }, data: { project: name, note } });
-        byKey.set(`${name}::${r.room}`, { ...r, project: name, note });
-      } else {
-        const mergedNote = target.note.toUpperCase().includes(INACTIVE_NOTE) || !inactive ? target.note : target.note ? `${target.note} | ${INACTIVE_NOTE}` : INACTIVE_NOTE;
-        await prisma.room.delete({ where: { id: r.id } });
-        if (mergedNote !== target.note) await prisma.room.update({ where: { id: target.id }, data: { note: mergedNote } });
+      // ห้องซ้ำหลังรวมชื่อ — เก็บแถวที่อัปเดตล่าสุด (สถานะใหม่กว่า) แล้วเติมข้อมูลที่ว่างจากอีกแถว
+      const variant = { ...r, project: name, note };
+      const keepVariant = variant.lastUpdate.getTime() > target.lastUpdate.getTime();
+      const keep = keepVariant ? variant : target;
+      const drop = keepVariant ? target : variant;
+      const fill: Record<string, unknown> = {};
+      for (const f of FILL_FIELDS) {
+        const cur = keep[f];
+        const other = drop[f];
+        const empty = cur === null || cur === undefined || cur === "" || cur === 0;
+        const otherHas = !(other === null || other === undefined || other === "" || other === 0);
+        if (empty && otherHas) fill[f] = other;
       }
+      if (drop.note.toUpperCase().includes(INACTIVE_NOTE) && !keep.note.toUpperCase().includes(INACTIVE_NOTE)) {
+        fill.note = keep.note ? `${keep.note} | ${INACTIVE_NOTE}` : INACTIVE_NOTE;
+      }
+      await prisma.$transaction(async (tx) => {
+        // ย้ายประวัติของแถวที่จะลบไปไว้ที่แถวที่เก็บ (ไม่ให้ cascade ลบประวัติ)
+        await tx.bookingLog.updateMany({ where: { roomId: drop.id }, data: { roomId: keep.id, project: name } });
+        await tx.roomAudit.updateMany({ where: { roomId: drop.id }, data: { roomId: keep.id, project: name } });
+        await tx.room.delete({ where: { id: drop.id } });
+        await tx.room.update({ where: { id: keep.id }, data: { ...fill, project: name, note: (fill.note as string | undefined) ?? keep.note, version: { increment: 1 } } });
+        await tx.roomAudit.create({
+          data: { roomId: keep.id, roomCode: keep.room, project: name, field: "project", oldValue: `${drop.project} (merged duplicate)`, newValue: name, userId: "system", userName: "normalize-projects" },
+        });
+      });
+      byKey.set(`${name}::${r.room}`, { ...keep, ...(fill as Partial<typeof keep>), project: name });
       merged++;
     } else {
       await prisma.room.update({ where: { id: r.id }, data: { project: name, note } });

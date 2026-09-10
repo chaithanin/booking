@@ -5,6 +5,7 @@ import { formatCurrency, formatDisplayPrice, getRoomPrice } from '../lib/utils';
 import { getFloorPlanUrl } from '../lib/utils';
 import { getRoomPreview } from './RoomDetailsModal';
 import { saveQuotation, checkQuotationExists, QuotationData } from '../services/api';
+import { apiFetch } from '../lib/apiClient';
 import { submitQuotationApproval } from '../services/quotationApproval';
 import { toCanvas } from 'html-to-image';
 import { jsPDF } from 'jspdf';
@@ -19,11 +20,62 @@ interface QuotationModalProps {
   onClose: () => void;
 }
 
+/** ช่องค้นหาเอเจนซี่จากทะเบียน Agency Care (ผ่าน /api/agencies/search) — พิมพ์รหัสหรือชื่อแล้วเลือกจากรายการ */
+const AgencySearchInput: React.FC<{ value: string; onChange: (name: string, code: string) => void; disabled?: boolean }> = ({ value, onChange, disabled }) => {
+  const [options, setOptions] = useState<{ code: string; name: string; status: string; province?: string | null; tier?: string | null }[]>([]);
+  const [open, setOpen] = useState(false);
+  const [source, setSource] = useState<string>('');
+  const timer = React.useRef<number | null>(null);
+  const search = (q: string) => {
+    if (timer.current) window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(async () => {
+      try {
+        const res = await apiFetch<{ source: string; data: typeof options }>(`/api/agencies/search?q=${encodeURIComponent(q)}&limit=12`);
+        setOptions(res?.data || []);
+        setSource(res?.source || '');
+        setOpen(true);
+      } catch {
+        setOptions([]);
+      }
+    }, 250);
+  };
+  return (
+    <div className="relative">
+      <input
+        type="text"
+        className="w-full border p-2 rounded disabled:bg-slate-50 disabled:text-slate-500"
+        value={value}
+        disabled={disabled}
+        placeholder="พิมพ์รหัสหรือชื่อเอเจนซี่ เช่น AG-001"
+        onChange={e => { onChange(e.target.value, ''); search(e.target.value); }}
+        onFocus={() => { if (!disabled) search(value); }}
+        onBlur={() => window.setTimeout(() => setOpen(false), 150)}
+        aria-label="Agency"
+        autoComplete="off"
+      />
+      {open && options.length > 0 && (
+        <ul className="absolute z-20 left-0 right-0 mt-1 max-h-56 overflow-auto bg-white border border-slate-200 rounded-lg shadow-lg text-sm" role="listbox">
+          {options.map(o => (
+            <li key={o.code} role="option" aria-selected={o.name === value}
+              onMouseDown={e => { e.preventDefault(); onChange(o.name, o.code); setOpen(false); }}
+              className="px-3 py-1.5 cursor-pointer hover:bg-slate-100 flex items-center justify-between gap-2">
+              <span className="font-semibold truncate">{o.name}</span>
+              <span className="text-[10px] text-slate-500 shrink-0">{o.code}{o.province ? ` · ${o.province}` : ''}{o.status && o.status !== 'active' ? ` · ${o.status}` : ''}</span>
+            </li>
+          ))}
+          {source === 'local' && <li className="px-3 py-1 text-[10px] text-slate-400">รายชื่อจากระบบนี้ (ยังไม่ได้เชื่อม Agency Care)</li>}
+        </ul>
+      )}
+    </div>
+  );
+};
+
 export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSrc, allRooms, defaultSalesPerson, saleUser, initialData, onClose }) => {
   const [customerName, setCustomerName] = useState(initialData?.ContactName || '');
   const [telNo, setTelNo] = useState(initialData?.Phone || '');
   const [email, setEmail] = useState(initialData?.Email || '');
-  const [agencyName, setAgencyName] = useState(initialData?.Agency || saleUser?.name || '');
+  const [agencyName, setAgencyName] = useState(initialData?.Agency || (saleUser?.isAgency ? saleUser.name : ''));
+  const [agencyCode, setAgencyCode] = useState(initialData?.agency_id || '');
   const [salesPerson, setSalesPerson] = useState(initialData?.SalesPerson || defaultSalesPerson || saleUser?.name || '');
   const initQuota = initialData?.Quota as any;
   const [quota, setQuota] = useState<'Foreigner' | 'Thai' | 'Thai Company'>(
@@ -35,7 +87,6 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
   const [discount, setDiscount] = useState(0);
   
   // Template Customization Options
-  const [templateLang, setTemplateLang] = useState<'TH' | 'EN'>('TH');
   const [includeFloorPlan, setIncludeFloorPlan] = useState(true);
   const [includePromotions, setIncludePromotions] = useState(true);
   const [promoDetails, setPromoDetails] = useState('แถมฟรี เฟอร์นิเจอร์ตกแต่งครบชุด + เครื่องปรับอากาศ + ฟรีค่าใช้จ่ายวันโอน');
@@ -148,7 +199,7 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
         QuotationNo: `No. ${currentQuotationNo}`,
         Date: dateStr,
         CustomerID: telNo || `CU-${Date.now().toString().slice(-6)}`,
-        Agency: agencyName || saleUser?.name || saleUser?.id || '',
+        Agency: agencyName || (saleUser?.isAgency ? saleUser.name : ''),
         ContactName: customerName || '',
         Email: email || '',
         Quota: quota || '',
@@ -158,7 +209,7 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
         SalesPerson: salesPerson || saleUser?.name || saleUser?.id || '',
         Unit: activeRoom?.Room || manualRoom || '',
         Remark: `Unit: ${activeRoom?.Room || manualRoom}, Quota: ${quota}`,
-        agency_id: saleUser?.id || '',
+        agency_id: saleUser?.isAgency ? saleUser.id : (agencyCode || ''),
         created_by: saleUser?.name || saleUser?.id || ''
       };
       
@@ -298,19 +349,19 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
       if (f === '1') harmoniaImg = '/Hamo1.jpg';
       else if (f === '2') harmoniaImg = '/Hamo2.jpg';
       displayImages.push({
-        title: templateLang === 'TH' ? 'ผังชั้น (Floor Plan)' : 'Floor Plan',
+        title: 'Floor Plan / ผังชั้น',
         src: harmoniaImg
       });
     } else {
       if (floorPlanImage) {
         displayImages.push({
-          title: templateLang === 'TH' ? 'ผังชั้น (Floor Plan)' : 'Floor Plan',
+          title: 'Floor Plan / ผังชั้น',
           src: floorPlanImage
         });
       }
       if (roomPlanImage) {
         displayImages.push({
-          title: templateLang === 'TH' ? 'แปลนห้อง (Room Plan)' : 'Room Plan',
+          title: 'Room Plan / แปลนห้อง',
           src: roomPlanImage
         });
       }
@@ -467,6 +518,14 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
             <label className="block text-xs font-bold mb-1">Sales Person <span className="text-red-500">*</span></label>
             <input type="text" className="w-full border p-2 rounded" value={salesPerson} onChange={e => setSalesPerson(e.target.value)} />
           </div>
+          <div className="col-span-2">
+            <label className="block text-xs font-bold mb-1">Agency <span className="text-[10px] font-normal text-slate-400">(ค้นหาจาก Agency Care)</span></label>
+            <AgencySearchInput
+              value={agencyName}
+              onChange={(name, code) => { setAgencyName(name); setAgencyCode(code); }}
+              disabled={!!saleUser?.isAgency}
+            />
+          </div>
           <div className="grid grid-cols-2 gap-2 mt-4 pt-4 border-t">
             <div>
               <label className="block text-xs font-bold mb-1">Deposit (฿) Min 100k</label>
@@ -484,18 +543,7 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
               <span className="text-xs font-black uppercase tracking-wider text-slate-800 flex items-center gap-1">
                 <Globe size={13} className="text-[#c9a84c]" /> Template & Layout
               </span>
-              <div className="flex bg-white rounded-lg border p-0.5 text-[10px] font-bold">
-                <button
-                  type="button"
-                  onClick={() => setTemplateLang('TH')}
-                  className={`px-2 py-0.5 rounded ${templateLang === 'TH' ? 'bg-slate-900 text-white' : 'text-slate-600'}`}
-                >TH</button>
-                <button
-                  type="button"
-                  onClick={() => setTemplateLang('EN')}
-                  className={`px-2 py-0.5 rounded ${templateLang === 'EN' ? 'bg-slate-900 text-white' : 'text-slate-600'}`}
-                >EN</button>
-              </div>
+              <span className="text-[10px] font-bold text-slate-500">EN / TH</span>
             </div>
 
             <div className="space-y-1.5 text-xs text-slate-700">
@@ -647,9 +695,9 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
               })()}
             </div>
             <div className="text-right">
-              <h1 className="text-2xl font-black mb-1">{templateLang === 'TH' ? 'ใบเสนอราคา / QUOTATION' : 'QUOTATION'}</h1>
+              <h1 className="text-2xl font-black mb-1">QUOTATION / ใบเสนอราคา</h1>
               <div id="quotation-no-display" className="text-[13px] font-bold mb-0.5">No. {quotationNo}</div>
-              <div className="text-[11px] text-slate-500">{templateLang === 'TH' ? '(ราคาเสนอขายจริง / Actual Selling Price)' : '(Actual Selling Price)'}</div>
+              <div className="text-[11px] text-slate-500">(Actual Selling Price / ราคาเสนอขายจริง)</div>
             </div>
           </div>
 
@@ -657,31 +705,37 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
             <div className="flex justify-between items-start">
               <div className="flex flex-col gap-1.5">
                 <div className="flex items-center gap-2">
-                  <span className="font-bold w-[140px]">{templateLang === 'TH' ? 'CUSTOMER / ชื่อลูกค้า :' : 'CUSTOMER NAME :'}</span>
+                  <span className="font-bold w-[185px] shrink-0">CUSTOMER / ชื่อลูกค้า :</span>
                   <span>{customerName || '-'}</span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="font-bold w-[140px]">{templateLang === 'TH' ? 'TEL NO / เบอร์โทร :' : 'TEL NO :'}</span>
+                  <span className="font-bold w-[185px] shrink-0">TEL NO / เบอร์โทร :</span>
                   <span>{telNo || '-'}</span>
                 </div>
                 {email && (
                   <div className="flex items-center gap-2">
-                    <span className="font-bold w-[140px]">{templateLang === 'TH' ? 'EMAIL / อีเมล :' : 'EMAIL :'}</span>
+                    <span className="font-bold w-[185px] shrink-0">EMAIL / อีเมล :</span>
                     <span>{email}</span>
                   </div>
                 )}
                 <div className="flex items-center gap-2">
-                  <span className="font-bold w-[140px]">{templateLang === 'TH' ? 'SALES PERSON / ผู้ขาย :' : 'SALES PERSON :'}</span>
+                  <span className="font-bold w-[185px] shrink-0">SALES PERSON / ผู้ขาย :</span>
                   <span>{salesPerson || '-'}</span>
                 </div>
+                {agencyName && (
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold w-[185px] shrink-0">AGENCY / เอเจนซี่ :</span>
+                    <span>{agencyName}{agencyCode && agencyCode !== agencyName ? ` (${agencyCode})` : ''}</span>
+                  </div>
+                )}
               </div>
               <div className="flex flex-col gap-1.5 items-end">
                 <div className="flex items-center gap-2">
-                  <span className="font-bold">{templateLang === 'TH' ? 'DATE / วันที่ :' : 'DATE :'}</span>
+                  <span className="font-bold">DATE / วันที่ :</span>
                   <span>{dateStr}</span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="font-bold">{templateLang === 'TH' ? 'QUOTA / โควต้า :' : 'QUOTA :'}</span>
+                  <span className="font-bold">QUOTA / โควต้า :</span>
                   <span>{quota}</span>
                 </div>
               </div>
@@ -690,28 +744,28 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
 
           <div className="flex gap-4 mb-1">
             <div className="flex-1 text-[13px]">
-              <div className="grid grid-cols-[150px_1fr] gap-1.5 mb-1">
-                <div className="font-bold uppercase">{templateLang === 'TH' ? 'Project / โครงการ:' : 'Project:'}</div>
+              <div className="grid grid-cols-[200px_1fr] gap-1.5 mb-1">
+                <div className="font-bold uppercase">Project / โครงการ:</div>
                 <div>{activeRoom?.Project || manualProject}</div>
               </div>
-              <div className="grid grid-cols-[150px_1fr] gap-1.5 mb-1">
-                <div className="font-bold uppercase">{templateLang === 'TH' ? 'Unit / ยูนิต:' : 'Unit Number:'}</div>
+              <div className="grid grid-cols-[200px_1fr] gap-1.5 mb-1">
+                <div className="font-bold uppercase">Unit / ยูนิต:</div>
                 <div>
                   {activeRoom 
                     ? <>Building <b>{activeRoom.Building || '-'}</b>&nbsp;&nbsp;&nbsp;FL <b>{activeRoom.Floor || '-'}</b>&nbsp;&nbsp;&nbsp;Room <b>{String(activeRoom.Room || '').slice(-3)}</b></>
                     : manualRoom}
                 </div>
               </div>
-              <div className="grid grid-cols-[150px_1fr] gap-1.5 mb-1">
-                <div className="font-bold uppercase">{templateLang === 'TH' ? 'SQM / ขนาด ตร.ม.:' : 'SQM:'}</div>
+              <div className="grid grid-cols-[200px_1fr] gap-1.5 mb-1">
+                <div className="font-bold uppercase">SQM / ขนาด ตร.ม.:</div>
                 <div>{(parseFloat(activeRoom?.Size || '0') || 0).toFixed(2)}</div>
               </div>
-              <div className="grid grid-cols-[150px_1fr] gap-1.5 mb-1">
-                <div className="font-bold uppercase">{templateLang === 'TH' ? 'Selling Price / ราคาขาย:' : 'Selling Price:'}</div>
+              <div className="grid grid-cols-[200px_1fr] gap-1.5 mb-1">
+                <div className="font-bold uppercase">Selling Price / ราคาขาย:</div>
                 <div className="font-bold">{formatCurrency(specialPrice)}</div>
               </div>
-              <div className="grid grid-cols-[150px_1fr] gap-1.5 mb-1">
-                <div className="font-bold uppercase text-slate-500">{templateLang === 'TH' ? 'Special Price / ส่วนลด:' : 'Special Price:'}</div>
+              <div className="grid grid-cols-[200px_1fr] gap-1.5 mb-1">
+                <div className="font-bold uppercase text-slate-500">Special Price / ส่วนลด:</div>
                 <div className="font-bold text-slate-500">{formatCurrency(discount)}</div>
               </div>
             </div>
@@ -720,34 +774,34 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
           <div className="grid grid-cols-[1.2fr_1fr] gap-6 mt-1">
             {/* Payment Plan */}
             <div className="text-[11px]">
-              <div className="font-bold mb-1.5 uppercase text-[12px]">{templateLang === 'TH' ? 'Payment Plan / แผนการชำระเงิน:' : 'Payment Plan:'}</div>
-              <div className="grid grid-cols-[85px_50px_90px_30px_1fr] gap-x-2 gap-y-1 mb-2 items-center">
-                <div className="uppercase">{templateLang === 'TH' ? 'Deposit / จอง:' : 'Deposit:'}</div>
+              <div className="font-bold mb-1.5 uppercase text-[12px]">Payment Plan / แผนการชำระเงิน:</div>
+              <div className="grid grid-cols-[95px_48px_85px_28px_1fr] gap-x-2 gap-y-1 mb-2 items-center">
+                <div className="uppercase">Deposit / จอง:</div>
                 <div className="text-right">{(deposit / specialPrice * 100).toFixed(2)} %</div>
                 <div className="text-right border-b border-black">{formatCurrency(depositBaht)}</div>
                 <div>Baht</div>
-                <div>{templateLang === 'TH' ? 'วันจอง' : 'today'}</div>
+                <div>today / วันจอง</div>
 
-                <div className="uppercase">{templateLang === 'TH' ? 'Contract / สัญญา:' : 'Contract:'}</div>
+                <div className="uppercase">Contract / สัญญา:</div>
                 <div className="text-right">{contractPct.toFixed(2)} %</div>
                 <div className="text-right border-b border-black">{formatCurrency(contractBaht)}</div>
                 <div>Baht</div>
-                <div>{templateLang === 'TH' ? '14 วัน' : 'after 14 days'}</div>
+                <div>after 14 days / 14 วัน</div>
 
-                <div className="uppercase">{templateLang === 'TH' ? 'Install / ผ่อน:' : 'Install:'}</div>
+                <div className="uppercase">Install / ผ่อน:</div>
                 <div className="text-right">{installmentPct.toFixed(2)} %</div>
                 <div className="text-right border-b border-black">{formatCurrency(installmentBahtTotal)}</div>
                 <div>Baht</div>
-                <div>{templateLang === 'TH' ? '30 วัน' : 'after 30 days'}</div>
+                <div>after 30 days / 30 วัน</div>
 
                 <div className="col-start-3 text-center border-b border-black mt-0.5">{installmentsCount}</div>
-                <div className="col-start-4 col-span-2 mt-0.5" style={{ whiteSpace: 'nowrap' }}>{templateLang === 'TH' ? 'จำนวนงวดผ่อน' : 'No. of Installments'}</div>
+                <div className="col-start-4 col-span-2 mt-0.5">Installments / จำนวนงวด</div>
 
                 {installmentsCount > 1 && (
                   <>
                     <div className="col-start-2 text-right">#1-{installmentsCount - 1}</div>
                     <div className="text-right border-b border-black">{formatCurrency(installmentPerMonth)}</div>
-                    <div className="col-start-4 col-span-2">{templateLang === 'TH' ? 'งวดละ' : 'Amount each Inst.'}</div>
+                    <div className="col-start-4 col-span-2">Each inst. / งวดละ</div>
                   </>
                 )}
                 
@@ -755,47 +809,47 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
                   <>
                     <div className="col-start-2 text-right">#{installmentsCount}</div>
                     <div className="text-right border-b border-black">{formatCurrency(lastInstallment)}</div>
-                    <div className="col-start-4 col-span-2">{templateLang === 'TH' ? 'งวดละ' : 'Amount each Inst.'}</div>
+                    <div className="col-start-4 col-span-2">Each inst. / งวดละ</div>
                   </>
                 )}
 
-                <div className="uppercase mt-0.5">{templateLang === 'TH' ? 'On Key / โอน:' : 'On Key:'}</div>
+                <div className="uppercase mt-0.5">On Key / โอน:</div>
                 <div className="text-right mt-0.5">{onKeyPct.toFixed(2)} %</div>
                 <div className="text-right border-b border-black mt-0.5">{formatCurrency(onKeyBaht)}</div>
                 <div className="mt-0.5"></div>
                 <div className="mt-0.5"></div>
 
-                <div className="uppercase font-bold mt-1">{templateLang === 'TH' ? 'Total / รวม:' : 'Total:'}</div>
+                <div className="uppercase font-bold mt-1">Total / รวม:</div>
                 <div className="font-bold text-right col-start-3 mt-1">{formatCurrency(specialPrice)}</div>
               </div>
             </div>
 
             {/* Other Fees */}
             <div className="text-[11px]">
-              <div className="font-bold mb-1.5 uppercase text-[12px]">{templateLang === 'TH' ? 'Other Fees / ค่าใช้จ่ายอื่นๆ:' : 'Other Fees:'}</div>
-              <div className="grid grid-cols-[125px_90px_1fr] gap-x-2 gap-y-1 mb-2">
-                <div>{templateLang === 'TH' ? 'ค่าธรรมเนียมโอน 1%' : 'Transfer fee 1%'}</div>
+              <div className="font-bold mb-1.5 uppercase text-[12px]">Other Fees / ค่าใช้จ่ายอื่นๆ:</div>
+              <div className="grid grid-cols-[150px_80px_1fr] gap-x-2 gap-y-1 mb-2">
+                <div>Transfer fee 1% / ค่าโอน</div>
                 <div className="text-right border-b border-black">{formatCurrency(transferFee)}</div>
-                <div className="text-[9px]">{templateLang === 'TH' ? '(1% ราคาขาย - จ่ายวันโอน)' : '(1% from selling price - One Time)'}</div>
+                <div className="text-[9px]">(1% of selling price, one time / จ่ายวันโอน)</div>
 
-                <div>{templateLang === 'TH' ? 'ค่าติดตั้งมิเตอร์ไฟฟ้า' : 'Electric Meter fee'}</div>
+                <div>Electric meter / ค่ามิเตอร์ไฟ</div>
                 <div className="text-right border-b border-black">{formatCurrency(electricMeter)}</div>
                 <div className="text-[9px]">(10,000 THB - One Time)</div>
 
-                <div>{templateLang === 'TH' ? 'เงินกองทุนส่วนกลาง' : 'Sinking Fund'}</div>
+                <div>Sinking fund / กองทุนส่วนกลาง</div>
                 <div className="text-right border-b border-black">{formatCurrency(sinkingFund)}</div>
                 <div className="text-[9px]">(600THB x SQM - one time)</div>
 
-                <div>{templateLang === 'TH' ? 'ค่าส่วนกลาง 50 บ./ตร.ม.' : 'Common fee 50 B/sqm.'}</div>
+                <div>Common fee 50 B/sqm / ค่าส่วนกลาง</div>
                 <div className="text-right border-b border-black">{formatCurrency(commonFee)}</div>
                 <div className="text-[9px]">(50 THB x SQM x 12 - Yearly)</div>
 
-                <div className="uppercase mt-1 font-bold">{templateLang === 'TH' ? 'Total Fees / รวม:' : 'Total Fees'}</div>
+                <div className="uppercase mt-1 font-bold">Total Fees / รวม:</div>
                 <div className="text-right mt-1 font-bold">{formatCurrency(totalOtherFees)}</div>
                 <div></div>
 
                 <div className="uppercase font-bold col-span-3 bg-gray-200 px-2 mt-2 py-1.5 flex items-center justify-between">
-                  <div>{templateLang === 'TH' ? 'Grand Total / ยอดรวมสุทธิ' : 'Grand Total'}</div>
+                  <div>Grand Total / ยอดรวมสุทธิ</div>
                   <div className="text-right text-[13px]">{formatCurrency(grandTotal)}</div>
                 </div>
               </div>
@@ -807,7 +861,7 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
             <div className="mt-2 mb-1.5 p-2 border border-amber-300 bg-amber-50/90 rounded text-slate-800">
               <div className="flex items-center gap-1.5 text-[11px] font-bold text-amber-900 uppercase tracking-tight">
                 <span>🎁</span>
-                <span>{templateLang === 'TH' ? 'โปรโมชันพิเศษและของแถม (Promotions & Privileges) :' : 'SPECIAL PROMOTIONS & PRIVILEGES :'}</span>
+                <span>SPECIAL PROMOTIONS & PRIVILEGES / โปรโมชันพิเศษและของแถม :</span>
               </div>
               <div className="text-[10.5px] font-semibold text-slate-700 mt-0.5 whitespace-pre-wrap pl-4">
                 {promoDetails}
@@ -842,14 +896,10 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
           {/* Remarks */}
           <div className="mt-1 text-sm">
             <div className="flex gap-4">
-              <div className="font-italic uppercase font-bold w-[140px]">{templateLang === 'TH' ? 'Remarks / หมายเหตุ:' : 'Remarks:'}</div>
+              <div className="font-italic uppercase font-bold w-[185px] shrink-0">Remarks / หมายเหตุ:</div>
               <div>
-                <div className="italic text-[10px] mt-0.5">
-                  {templateLang === 'TH' ? 'ทั้งสองฝ่ายตกลงยอมรับเงื่อนไขและรายละเอียดข้างต้นนี้' : 'Hereby, both parties agree with these conditions.'}
-                </div>
-                <div className="italic text-[10px]">
-                  {templateLang === 'TH' ? '*ขอสงวนสิทธิ์ในการจำหน่ายยูนิตนี้โดยไม่ต้องแจ้งให้ทราบล่วงหน้าหากยังไม่วางเงินจอง' : '*We have the right to sale this unit without prior notice if not put deposit.'}
-                </div>
+                <div className="italic text-[10px] mt-0.5">Hereby, both parties agree with these conditions. / ทั้งสองฝ่ายตกลงยอมรับเงื่อนไขและรายละเอียดข้างต้นนี้</div>
+                <div className="italic text-[10px]">*We have the right to sell this unit without prior notice if no deposit is placed. / *ขอสงวนสิทธิ์ในการจำหน่ายยูนิตนี้โดยไม่ต้องแจ้งให้ทราบล่วงหน้าหากยังไม่วางเงินจอง</div>
               </div>
             </div>
           </div>
@@ -857,25 +907,24 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
           {/* Signatures */}
           <div className="mt-4 text-sm pb-0">
             <div className="pt-2 break-inside-avoid">
-              <div className="font-bold mb-2 text-[13px]">{templateLang === 'TH' ? 'Offer By / เสนอโดย:' : 'Offer By:'}</div>
+              <div className="font-bold mb-2 text-[13px]">Offer By / เสนอโดย:</div>
               <div className="grid grid-cols-2 gap-y-3 gap-x-12 px-8 pb-0">
                 <div className="w-full flex flex-col items-center">
                   <div className="w-full text-center text-[11px] mb-1">(...................................................)</div>
-                  <div className="text-[12px] text-center font-bold">{templateLang === 'TH' ? 'Assistant Manager / ผช.ผู้จัดการ' : 'Assistant Manager'}</div>
-                </div>
-                <div className="w-full flex flex-col items-center">
-                  <div className="w-full text-center text-[11px] truncate mb-1">
-                    ( {customerName || '...................................................'} )
-                  </div>
-                  <div className="text-[12px] text-center font-bold">{templateLang === 'TH' ? 'Customer / ลูกค้า' : 'Customer name'}</div>
+                  <div className="text-[12px] text-center font-bold">Assistant Manager / ผช.ผู้จัดการ</div>
                 </div>
                 <div className="w-full flex flex-col items-center">
                   <div className="w-full text-center text-[11px] mb-1">(...................................................)</div>
-                  <div className="text-[12px] text-center font-bold">{templateLang === 'TH' ? 'Manager / ผู้จัดการ' : 'Manager'}</div>
+                  <div className="text-[12px] text-center font-bold truncate w-full min-h-[18px]">{customerName || '\u00a0'}</div>
+                  <div className="text-[11px] text-center text-slate-600">Customer name / ลูกค้า</div>
                 </div>
                 <div className="w-full flex flex-col items-center">
                   <div className="w-full text-center text-[11px] mb-1">(...................................................)</div>
-                  <div className="text-[12px] text-center font-bold">{templateLang === 'TH' ? 'Sale Representative / เจ้าหน้าที่ฝ่ายขาย' : 'Sale Representative'}</div>
+                  <div className="text-[12px] text-center font-bold">Manager / ผู้จัดการ</div>
+                </div>
+                <div className="w-full flex flex-col items-center">
+                  <div className="w-full text-center text-[11px] mb-1">(...................................................)</div>
+                  <div className="text-[12px] text-center font-bold">Sale Representative / เจ้าหน้าที่ฝ่ายขาย</div>
                 </div>
               </div>
             </div>

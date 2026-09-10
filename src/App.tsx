@@ -833,6 +833,67 @@ export const OTHER_PROJECT_TABS: OtherProjectTabConfig[] = [
 ];
 
 /** โครงการ Marina: แถบซ้ายแสดงเป็นช่วงชั้น 1-10, 11-20, ... แทนรายชื่อโครงการ */
+/** กล่องโควตา TC+TQ (51%) / FQ (49%) — ใช้ทั้งหัว Matrix และหน้าแปลนชั้นของ Marina */
+const QuotaBox: React.FC<{ tcTqPercentage: number; tcTqLimit: number; isTcTqFull: boolean; fqPercentage: number; fqLimit: number; isFQQuotaFull: boolean }> = ({ tcTqPercentage, tcTqLimit, isTcTqFull, fqPercentage, fqLimit, isFQQuotaFull }) => (
+  <div className="flex items-center gap-3 sm:gap-4 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200/80">
+    <div className="flex flex-col gap-0.5 min-w-[85px] sm:min-w-[100px]">
+      <div className="flex justify-between items-center gap-2">
+        <span className="text-[9px] font-black text-slate-400 uppercase tracking-tight">
+          TC+TQ (51%)
+        </span>
+        <span
+          className={cn(
+            "text-[10px] font-bold",
+            isTcTqFull ? "text-rose-600" : "text-blue-600",
+          )}
+        >
+          {tcTqPercentage.toFixed(1)}%
+        </span>
+      </div>
+      <div className="h-1.5 w-full rounded-full overflow-hidden bg-slate-200">
+        <div
+          className={cn(
+            "h-full transition-all duration-700",
+            isTcTqFull ? "bg-rose-500" : "bg-blue-500",
+          )}
+          style={{
+            width: `${Math.min(100, (tcTqPercentage / tcTqLimit) * 100)}%`,
+          }}
+        />
+      </div>
+    </div>
+
+    <div className="w-px h-6 bg-slate-200" />
+
+    <div className="flex flex-col gap-0.5 min-w-[85px] sm:min-w-[100px]">
+      <div className="flex justify-between items-center gap-2">
+        <span className="text-[9px] font-black text-slate-400 uppercase tracking-tight">
+          FQ (49%)
+        </span>
+        <span
+          className={cn(
+            "text-[10px] font-bold",
+            isFQQuotaFull ? "text-rose-600" : "text-emerald-600",
+          )}
+        >
+          {fqPercentage.toFixed(1)}%
+        </span>
+      </div>
+      <div className="h-1.5 w-full rounded-full overflow-hidden bg-slate-200">
+        <div
+          className={cn(
+            "h-full transition-all duration-700",
+            isFQQuotaFull ? "bg-rose-500" : "bg-emerald-500",
+          )}
+          style={{
+            width: `${Math.min(100, (fqPercentage / fqLimit) * 100)}%`,
+          }}
+        />
+      </div>
+    </div>
+  </div>
+);
+
 export const MARINA_PROJECT_NAME = "MARINA GOLDEN BAY VICTORIA";
 export const MARINA_FLOOR_RANGES: { label: string; from: number; to: number }[] = [
   { label: "1-10", from: 1, to: 10 },
@@ -1474,9 +1535,14 @@ export default function App() {
     [selectedMarinaFloor, marinaFloorRooms],
   );
 
+  // ห้องที่ใช้คิดโควตา TC+TQ / FQ: แท็บ Marina คิดจากห้อง Marina ทั้งโครงการ (ทุกชั้น), แท็บอื่นคิดจาก LOVEIT เท่านั้น
+  const isQuotaRoom = useCallback(
+    (r: Room) => (isMarinaTab ? isMarinaRoom(r) : getProjectType(r) === "loveit"),
+    [isMarinaTab],
+  );
+
   const stats = useMemo(() => {
-    // โควตา TC+TQ / FQ คำนวณจากห้องของโครงการ LOVEIT เท่านั้น
-    const condoRooms = visibleRooms.filter((r) => getProjectType(r) === "loveit");
+    const condoRooms = (isMarinaTab ? rooms : visibleRooms).filter(isQuotaRoom);
 
     return condoRooms.reduce(
       (acc, room) => {
@@ -1521,11 +1587,11 @@ export default function App() {
         totalArea: 0,
       } as any,
     );
-  }, [visibleRooms]);
+  }, [visibleRooms, rooms, isMarinaTab, isQuotaRoom]);
 
   const selectedFQArea = useMemo(() => {
     return selectedRooms.reduce((acc, room) => {
-      if (getProjectType(room) !== "loveit") return acc;
+      if (!isQuotaRoom(room)) return acc;
 
       const q = String(room.Quota || "")
         .toUpperCase()
@@ -1539,7 +1605,7 @@ export default function App() {
       }
       return acc;
     }, 0);
-  }, [selectedRooms]);
+  }, [selectedRooms, isQuotaRoom]);
 
   const fqPercentage =
     stats.totalArea > 0
@@ -1550,7 +1616,7 @@ export default function App() {
 
   const selectedTcTqArea = useMemo(() => {
     return selectedRooms.reduce((acc, room) => {
-      if (getProjectType(room) !== "loveit") return acc;
+      if (!isQuotaRoom(room)) return acc;
 
       const q = String(room.Quota || "")
         .toUpperCase()
@@ -1564,7 +1630,7 @@ export default function App() {
       }
       return acc;
     }, 0);
-  }, [selectedRooms]);
+  }, [selectedRooms, isQuotaRoom]);
 
   const tcTqPercentage =
     stats.totalArea > 0
@@ -2719,8 +2785,11 @@ export default function App() {
                               );
                             })}
                           </div>
-                          <div className="text-xs font-bold text-slate-500">
-                            {t("Floor")} <span className="text-slate-900 font-black">{selectedMarinaFloor}</span> {t("Plan View")}
+                          <div className="flex items-center gap-3 flex-wrap">
+                            <QuotaBox tcTqPercentage={tcTqPercentage} tcTqLimit={tcTqLimit} isTcTqFull={isTcTqFull} fqPercentage={fqPercentage} fqLimit={fqLimit} isFQQuotaFull={isFQQuotaFull} />
+                            <div className="text-xs font-bold text-slate-500">
+                              {t("Floor")} <span className="text-slate-900 font-black">{selectedMarinaFloor}</span> {t("Plan View")}
+                            </div>
                           </div>
                         </div>
 
@@ -2948,64 +3017,8 @@ export default function App() {
                             {/* Right: Quota & Action bar */}
                             <div className="flex items-center gap-3 sm:gap-4 flex-wrap ml-auto lg:ml-0">
                               {/* QUOTA INFO */}
-                              {(activeProject === "ALL" || activeProject === "loveit" || activeProject === "olympus" || activeProject === "harmonia" || activeProject === "cgt") && (
-                                <div className="flex items-center gap-3 sm:gap-4 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200/80">
-                                  <div className="flex flex-col gap-0.5 min-w-[85px] sm:min-w-[100px]">
-                                    <div className="flex justify-between items-center gap-2">
-                                      <span className="text-[9px] font-black text-slate-400 uppercase tracking-tight">
-                                        TC+TQ (51%)
-                                      </span>
-                                      <span
-                                        className={cn(
-                                          "text-[10px] font-bold",
-                                          isTcTqFull ? "text-rose-600" : "text-blue-600",
-                                        )}
-                                      >
-                                        {tcTqPercentage.toFixed(1)}%
-                                      </span>
-                                    </div>
-                                    <div className="h-1.5 w-full rounded-full overflow-hidden bg-slate-200">
-                                      <div
-                                        className={cn(
-                                          "h-full transition-all duration-700",
-                                          isTcTqFull ? "bg-rose-500" : "bg-blue-500",
-                                        )}
-                                        style={{
-                                          width: `${Math.min(100, (tcTqPercentage / tcTqLimit) * 100)}%`,
-                                        }}
-                                      />
-                                    </div>
-                                  </div>
-
-                                  <div className="w-px h-6 bg-slate-200" />
-
-                                  <div className="flex flex-col gap-0.5 min-w-[85px] sm:min-w-[100px]">
-                                    <div className="flex justify-between items-center gap-2">
-                                      <span className="text-[9px] font-black text-slate-400 uppercase tracking-tight">
-                                        FQ (49%)
-                                      </span>
-                                      <span
-                                        className={cn(
-                                          "text-[10px] font-bold",
-                                          isFQQuotaFull ? "text-rose-600" : "text-emerald-600",
-                                        )}
-                                      >
-                                        {fqPercentage.toFixed(1)}%
-                                      </span>
-                                    </div>
-                                    <div className="h-1.5 w-full rounded-full overflow-hidden bg-slate-200">
-                                      <div
-                                        className={cn(
-                                          "h-full transition-all duration-700",
-                                          isFQQuotaFull ? "bg-rose-500" : "bg-emerald-500",
-                                        )}
-                                        style={{
-                                          width: `${Math.min(100, (fqPercentage / fqLimit) * 100)}%`,
-                                        }}
-                                      />
-                                    </div>
-                                  </div>
-                                </div>
+                              {(activeProject === "ALL" || activeProject === "loveit" || activeProject === "olympus" || activeProject === "harmonia" || activeProject === "cgt" || isMarinaTab) && (
+                                <QuotaBox tcTqPercentage={tcTqPercentage} tcTqLimit={tcTqLimit} isTcTqFull={isTcTqFull} fqPercentage={fqPercentage} fqLimit={fqLimit} isFQQuotaFull={isFQQuotaFull} />
                               )}
 
                               {/* PRINT MATRIX & COUNTERS */}

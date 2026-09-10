@@ -404,6 +404,26 @@ roomsRouter.delete("/api/admin/rooms/:id", requireFunction("room.delete"), async
   }
 });
 
+/**
+ * DELETE /api/admin/rooms/project/:name — ลบห้องทั้งหมดของโครงการ (ก่อนนำเข้าใหม่ทั้งชุด)
+ * ครอบคลุมทุกการสะกดที่ canonicalise เป็นชื่อเดียวกัน (เช่น MARINA GOLDEN BAY และ MARINA GOLDEN BAY VICTORIA)
+ * body: { confirm: "<ชื่อโครงการ>" } ต้องตรงกับชื่อ (ไม่สนตัวพิมพ์) เพื่อกันกดพลาด — ประวัติ BookingLog/RoomAudit ของห้องเหล่านั้นถูกลบตาม (cascade)
+ */
+roomsRouter.delete("/api/admin/rooms/project/:name", requireAdmin, requireFunction("room.delete"), async (req: AuthedRequest, res) => {
+  const target = canonicalProjectName(req.params.name).name;
+  const confirm = String(req.body?.confirm ?? "").trim();
+  if (!target) return res.status(400).json({ error: "project name required" });
+  if (canonicalProjectName(confirm).name.toUpperCase() !== target.toUpperCase()) {
+    return res.status(400).json({ error: `Type the project name "${target}" in confirm to delete all of its rooms` });
+  }
+  const groups = await prisma.room.groupBy({ by: ["project"], _count: { _all: true } });
+  const names = groups.filter((g) => canonicalProjectName(g.project).name.toUpperCase() === target.toUpperCase()).map((g) => g.project);
+  if (names.length === 0) return res.status(404).json({ error: "Project not found" });
+  const result = await prisma.room.deleteMany({ where: { project: { in: names } } });
+  console.log(JSON.stringify({ severity: "WARNING", message: `[rooms] deleted ALL ${result.count} rooms of ${names.join(" / ")} by ${req.user?.uid}` }));
+  res.json({ status: "success", deleted: result.count, projects: names });
+});
+
 roomsRouter.get("/api/admin/rooms", requireAdmin, async (_req, res) => {
   const rooms = await prisma.room.findMany({ orderBy: [{ project: "asc" }, { building: "asc" }, { sortOrder: "asc" }, { room: "asc" }] });
   res.json({ status: "success", data: rooms.map((r) => ({ id: r.id, ...toClientRoom(r) })) });

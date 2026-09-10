@@ -291,6 +291,7 @@ export function getMarinaRoomTypeImage(type: string | undefined | null): string 
   const t = String(type || "").toUpperCase().replace(/\s+/g, "");
   if (!t) return undefined;
   // รองรับการสะกดหลายแบบจากชีต: Studio / STD / สตูดิโอ, 1 Bedroom Corner / 1BR Corner / ห้องมุม, 1 Bedroom / 1BR / 1BED / 1 ห้องนอน
+  if (t.includes("2BED") || t.includes("2BR") || t.includes("TWOBED") || t.includes("2ห้องนอน") || /^2(B|BD|RM)/.test(t)) return `${MARINA_PLAN_BASE}/2Bedroom.jpg`;
   if (t.includes("CORNER") || t.includes("มุม")) return `${MARINA_PLAN_BASE}/1BedroomCorner.jpg`;
   if (t.includes("STUDIO") || t === "STD" || t.startsWith("STD") || t.includes("สตูดิโอ")) return `${MARINA_PLAN_BASE}/Studio.jpg`;
   if (t.includes("1BED") || t.includes("1BR") || t.includes("ONEBED") || t.includes("1B") || t.includes("1ห้องนอน") || /^1(BD|RM)/.test(t)) return `${MARINA_PLAN_BASE}/1Bedroom.jpg`;

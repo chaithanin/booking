@@ -3,6 +3,7 @@ import { QuotationRequest, Room, SaleUser } from '../types';
 import { getPendingQuotations, updateQuotationStatus } from '../services/quotationApproval';
 import { CheckCircle2, XCircle, Clock, Search, AlertTriangle } from 'lucide-react';
 import { cn } from '../lib/utils';
+import { useT } from '../i18n';
 import { getQuotations } from '../services/api'; // to check duplicate customer
 
 interface QuotationApprovalsProps {
@@ -11,6 +12,7 @@ interface QuotationApprovalsProps {
 }
 
 export const QuotationApprovals: React.FC<QuotationApprovalsProps> = ({ saleUser, rooms }) => {
+  const { bi } = useT();
   const [requests, setRequests] = useState<QuotationRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedRequest, setSelectedRequest] = useState<QuotationRequest | null>(null);
@@ -116,6 +118,7 @@ const ApprovalDetailModal: React.FC<{
   onClose: () => void;
   onSuccess: () => void;
 }> = ({ request, rooms, saleUser, onClose, onSuccess }) => {
+  const { bi } = useT();
   
   const [rejectReason, setRejectReason] = useState('');
   const [showRejectForm, setShowRejectForm] = useState(false);
@@ -256,14 +259,14 @@ const ApprovalDetailModal: React.FC<{
                         className="w-full p-2 rounded-lg border border-red-200 mb-2 focus:ring-red-500 outline-none"
                     >
                         <option value="">-- Select Reason --</option>
-                        <option value="ห้องไม่ว่าง (Room not available)">ห้องไม่ว่าง</option>
-                        <option value="ลูกค้าซ้ำ (Duplicate customer)">ลูกค้าซ้ำ</option>
-                        <option value="ข้อมูลลูกค้าไม่ครบ (Incomplete customer info)">ข้อมูลลูกค้าไม่ครบ</option>
-                        <option value="Agency ไม่มีสิทธิ์ขาย (Agency not authorized)">Agency ไม่มีสิทธิ์ขาย</option>
-                        <option value="ราคาไม่ตรงกับระบบ (Price mismatch)">ราคาไม่ตรงกับระบบ</option>
-                        <option value="Quota ต่างชาติเต็ม (Foreign Quota full)">Quota ต่างชาติเต็ม</option>
-                        <option value="ข้อมูลไม่ถูกต้อง (Incorrect data)">ข้อมูลไม่ถูกต้อง</option>
-                        <option value="อื่นๆ (Other)">อื่นๆ</option>
+                        <option value="ห้องไม่ว่าง (Room not available)">{bi("ห้องไม่ว่าง (Room not available)", "Room not available")}</option>
+                        <option value="ลูกค้าซ้ำ (Duplicate customer)">{bi("ลูกค้าซ้ำ (Duplicate customer)", "Duplicate customer")}</option>
+                        <option value="ข้อมูลลูกค้าไม่ครบ (Incomplete customer info)">{bi("ข้อมูลลูกค้าไม่ครบ (Incomplete customer info)", "Incomplete customer info")}</option>
+                        <option value="Agency ไม่มีสิทธิ์ขาย (Agency not authorized)">{bi("Agency ไม่มีสิทธิ์ขาย (Agency not authorized)", "Agency not authorized")}</option>
+                        <option value="ราคาไม่ตรงกับระบบ (Price mismatch)">{bi("ราคาไม่ตรงกับระบบ (Price mismatch)", "Price mismatch")}</option>
+                        <option value="Quota ต่างชาติเต็ม (Foreign Quota full)">{bi("Quota ต่างชาติเต็ม (Foreign Quota full)", "Foreign Quota full")}</option>
+                        <option value="ข้อมูลไม่ถูกต้อง (Incorrect data)">{bi("ข้อมูลไม่ถูกต้อง (Incorrect data)", "Incorrect data")}</option>
+                        <option value="อื่นๆ (Other)">{bi("อื่นๆ (Other)", "Other")}</option>
                     </select>
                     {rejectReason === 'อื่นๆ (Other)' && (
                          <input 

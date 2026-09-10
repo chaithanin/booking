@@ -1,4 +1,5 @@
 import { getToken } from '../lib/apiClient';
+import { useT } from '../i18n';
 import React, { useState, useEffect, useMemo } from 'react';
 import { SaleUser } from '../types';
 import { getSalesUsers } from '../constants/sales';
@@ -36,6 +37,7 @@ import {
 } from 'lucide-react';
 
 export const AgencyPermissionManager: React.FC = () => {
+  const { bi } = useT();
   const [agencies, setAgencies] = useState<SaleUser[]>([]);
   const [permissions, setPermissions] = useState<AgencyProjectPermission[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
@@ -403,7 +405,7 @@ export const AgencyPermissionManager: React.FC = () => {
                               </span>
                               {activePerms[0].unit_visibility?.allowedBuildings && activePerms[0].unit_visibility.allowedBuildings.length > 0 && (
                                 <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[9px] font-bold border border-amber-200">
-                                  ตึก: {activePerms[0].unit_visibility.allowedBuildings.join(', ')}
+                                  {bi('ตึก:', 'Buildings:')} {activePerms[0].unit_visibility.allowedBuildings.join(', ')}
                                 </span>
                               )}
                             </div>
@@ -503,7 +505,7 @@ export const AgencyPermissionManager: React.FC = () => {
             <div className="space-y-3 border-t border-slate-100 pt-5">
               <div className="flex items-center justify-between flex-wrap gap-2">
                 <label className="text-xs font-black uppercase tracking-wider text-slate-700 block">
-                  2. Project Action Permissions (สิทธิ์ภายในโครงการ)
+                  {bi('2. Project Action Permissions (สิทธิ์ภายในโครงการ)')}
                 </label>
                 <div className="flex items-center gap-2">
                   <button
@@ -552,7 +554,7 @@ export const AgencyPermissionManager: React.FC = () => {
                         className="mt-0.5 rounded text-slate-900 focus:ring-slate-900"
                       />
                       <div>
-                        <div className="font-bold text-xs text-slate-900">{perm.label}</div>
+                        <div className="font-bold text-xs text-slate-900">{bi(perm.label)}</div>
                         <div className="text-[10px] text-slate-500">{perm.desc}</div>
                       </div>
                     </label>
@@ -564,7 +566,7 @@ export const AgencyPermissionManager: React.FC = () => {
             {/* 3. UNIT VISIBILITY RULES */}
             <div className="space-y-3 border-t border-slate-100 pt-5">
               <label className="text-xs font-black uppercase tracking-wider text-slate-700 block">
-                3. Unit Visibility Rules (สิทธิ์การมองเห็นยูนิต)
+                {bi('3. Unit Visibility Rules (สิทธิ์การมองเห็นยูนิต)')}
               </label>
 
               <div className="grid grid-cols-3 gap-2">
@@ -583,7 +585,7 @@ export const AgencyPermissionManager: React.FC = () => {
                         : 'border-slate-200 bg-slate-50 text-slate-500'
                     }`}
                   >
-                    <div className="text-xs font-bold">{item.label}</div>
+                    <div className="text-xs font-bold">{bi(item.label)}</div>
                     <div className="text-[9px] text-slate-400">{item.desc}</div>
                   </button>
                 ))}
@@ -594,7 +596,7 @@ export const AgencyPermissionManager: React.FC = () => {
             <div className="space-y-3 border-t border-slate-100 pt-5">
               <div className="flex items-center justify-between">
                 <label className="text-xs font-black uppercase tracking-wider text-slate-700 block">
-                  4. Building Access / เลือกตึกที่อนุญาต (ตึก A, B, C, D)
+                  {bi('4. Building Access / เลือกตึกที่อนุญาต (ตึก A, B, C, D)', '4. Building Access (A, B, C, D)')}
                 </label>
                 <button
                   type="button"
@@ -608,12 +610,12 @@ export const AgencyPermissionManager: React.FC = () => {
                   }}
                   className="text-[10px] font-bold text-[#c9a84c] hover:underline"
                 >
-                  {(editVisibility.allowedBuildings || []).length === 4 ? 'Clear All (All Buildings)' : 'Select All (ตึก A-D)'}
+                  {(editVisibility.allowedBuildings || []).length === 4 ? 'Clear All (All Buildings)' : bi('Select All (ตึก A-D)', 'Select All (A-D)')}
                 </button>
               </div>
 
               <p className="text-[11px] text-slate-500 font-medium">
-                เลือกตึกที่ต้องการอนุญาตให้เอเจนซี่มองเห็น หากไม่เลือกตึกใดเลย จะสามารถเข้าถึงยูนิตได้ทุกตึก
+                {bi('เลือกตึกที่ต้องการอนุญาตให้เอเจนซี่มองเห็น หากไม่เลือกตึกใดเลย จะสามารถเข้าถึงยูนิตได้ทุกตึก', 'Choose the buildings this agency may see. If none is selected, every building is accessible.')}
               </p>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -640,7 +642,7 @@ export const AgencyPermissionManager: React.FC = () => {
                       }`}
                     >
                       <div>
-                        <div className="text-xs font-bold">ตึก {bldg}</div>
+                        <div className="text-xs font-bold">{bi('ตึก', 'Building')} {bldg}</div>
                         <div className={`text-[9px] ${isChecked ? 'text-amber-300' : 'text-slate-400'}`}>
                           Building {bldg}
                         </div>

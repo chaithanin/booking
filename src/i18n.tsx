@@ -149,8 +149,45 @@ const detectLang = (): Lang => {
   return nav.toLowerCase().startsWith('th') ? 'th' : 'en';
 };
 
-type Ctx = { lang: Lang; setLang: (l: Lang) => void; t: (key: string) => string };
-const LangContext = createContext<Ctx>({ lang: 'en', setLang: () => {}, t: (k) => k });
+const THAI = /[\u0E00-\u0E7F]/;
+const hasLatin = (s: string) => /[A-Za-z]/.test(s);
+
+/**
+ * ข้อความสองภาษาที่เขียนไว้ในหน้าจอ ("Project / โครงการ:", "Create Quotation (สร้างใบเสนอราคา)", "ห้องไม่ว่าง (Room not available)")
+ * → เหลือเฉพาะภาษาอังกฤษเมื่อผู้ใช้เลือก EN; โหมด TH แสดงตามเดิม
+ */
+export function stripThai(text: string): string {
+  if (!THAI.test(text)) return text;
+  let s = text;
+  // ทั้งข้อความอยู่ในวงเล็บ → จัดการข้างในแล้วใส่วงเล็บคืน
+  const wrapped = s.match(/^\s*\((.*)\)\s*$/);
+  if (wrapped) return `(${stripThai(wrapped[1])})`;
+  // "ไทย (English)" → English
+  const thaiThenEn = s.match(/^([^()]*)\(([^()]+)\)\s*$/);
+  if (thaiThenEn && THAI.test(thaiThenEn[1]) && !/\s\/\s/.test(thaiThenEn[1]) && !THAI.test(thaiThenEn[2]) && hasLatin(thaiThenEn[2])) return thaiThenEn[2].trim();
+  // "English (ไทย)" → English — ตัดวงเล็บที่เป็นคำแปลไทย (หรือมีอังกฤษที่ซ้ำกับข้อความหน้าวงเล็บ)
+  s = s.replace(/\s*\(([^()]*)\)/g, (m, inner: string, offset: number) => {
+    if (!THAI.test(inner)) return m;
+    const rest = inner.replace(/[\u0E00-\u0E7F]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const before = s.slice(0, offset).toLowerCase();
+    return !hasLatin(rest) || before.includes(rest.toLowerCase()) ? '' : ` (${rest})`;
+  });
+  // "English / ไทย" → English (คงเครื่องหมาย : ท้ายข้อความ)
+  if (THAI.test(s) && /\s\/\s/.test(s)) {
+    const tail = s.match(/\s*[:：]\s*$/)?.[0]?.trimEnd() ?? '';
+    const parts = s.split(/\s+\/\s+/).map((p) => p.replace(/\s*[:：]\s*$/, ''));
+    const kept = parts.filter((p) => !THAI.test(p));
+    // ส่วนไทยที่ถูกตัดอาจลงท้ายด้วยวงเล็บภาษาอังกฤษ เช่น "ราคาพิเศษ (net)" → เก็บ "(net)" ไว้
+    const suffix = parts.filter((p) => THAI.test(p)).map((p) => p.match(/\(([^()\u0E00-\u0E7F]+)\)\s*$/)?.[0] ?? '').filter(Boolean);
+    if (kept.length) s = [...kept, ...suffix].join(' ') + tail;
+  }
+  // ที่เหลือเป็นไทยล้วน → ตัดออก
+  if (THAI.test(s)) s = s.replace(/[\u0E00-\u0E7F]+/g, '');
+  return s.replace(/\(\s+/g, '(').replace(/\s+\)/g, ')').replace(/\s{2,}/g, ' ').replace(/^\s*[|·,]\s*|\s*[|·,]\s*$/g, '').trim();
+}
+
+type Ctx = { lang: Lang; setLang: (l: Lang) => void; t: (key: string) => string; bi: (text: string, en?: string) => string };
+const LangContext = createContext<Ctx>({ lang: 'en', setLang: () => {}, t: (k) => k, bi: (text, en) => en ?? stripThai(text) });
 
 export const LangProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [lang, setLangState] = useState<Lang>(detectLang);
@@ -160,7 +197,9 @@ export const LangProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
   useEffect(() => { document.documentElement.lang = lang; }, [lang]);
   const t = useCallback((key: string) => (lang === 'th' ? TH[key] ?? key : key), [lang]);
-  const value = useMemo(() => ({ lang, setLang, t }), [lang, setLang, t]);
+  /** ข้อความสองภาษา/ไทยที่เขียนตายตัว: EN → เฉพาะอังกฤษ (หรือคำแปลที่ให้มา), TH → ตามเดิม */
+  const bi = useCallback((text: string, en?: string) => (lang === 'th' ? text : en ?? stripThai(text)), [lang]);
+  const value = useMemo(() => ({ lang, setLang, t, bi }), [lang, setLang, t, bi]);
   return <LangContext.Provider value={value}>{children}</LangContext.Provider>;
 };
 

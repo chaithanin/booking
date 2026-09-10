@@ -213,7 +213,7 @@ curl -X POST https://booking.chaithanin.com/api/admin/webhooks/replay -H "Author
 curl https://booking.chaithanin.com/api/admin/webhooks/status -H "Authorization: Bearer $TOKEN"
 ```
 
-- คิวส่งอยู่ในตาราง `WebhookDelivery` (ส่งไม่สำเร็จ retry 1, 5, 15, 60, 360 นาที สูงสุด 10 ครั้ง แล้วเป็น `failed` → `POST /api/admin/webhooks/retry-failed`)
+- คิวส่งอยู่ในตาราง `WebhookDelivery` (ส่งไม่สำเร็จ retry 1, 5, 15, 60, 360 นาที สูงสุด 10 ครั้ง แล้วเป็น `failed`) — `POST /api/admin/webhooks/retry-failed` ส่งทุกแถวที่ค้าง (failed และ pending ที่รอ backoff) ทันที
 - Cloud Run ที่ min-instances=0: worker ส่งคิวทำงานตอน instance ยังอยู่ แถวที่ค้างจะถูกส่งเมื่อมีการจองครั้งถัดไปหรือเรียก `/api/admin/webhooks/status`
 - payload ไม่มีชื่อ/เบอร์ลูกค้า มีเฉพาะห้อง ราคา โควตา เอเจนซี่ เซลส์ รหัสจอง
 - แนะนำให้กรอกช่อง Agency ตอนจองเป็น **รหัสเอเจนซี่ของ Agency Care** (เช่น `AG-001`) หรือชื่อให้ตรงกัน ไม่งั้น event จะเป็น `unmatched` ฝั่งโน้น (แก้ชื่อแล้วกด reprocess ได้)

@@ -11,6 +11,8 @@ import { agencyRouter } from "./routes/agency";
 import { quotationsRouter } from "./routes/quotations";
 import { miscRouter } from "./routes/misc";
 import { errorHandler, requestLogger } from "./lib/logging";
+import { webhooksRouter } from "./routes/webhooks";
+import { startWebhookWorker, stopWebhookWorker } from "./lib/webhooks";
 
 process.on("uncaughtException", (err) => console.error("Uncaught Exception:", err));
 process.on("unhandledRejection", (reason) => console.error("Unhandled Rejection:", reason));
@@ -43,6 +45,7 @@ async function startServer() {
   app.use(agencyRouter);
   app.use(quotationsRouter);
   app.use(miscRouter);
+  app.use(webhooksRouter);
 
   app.use("/api", (_req, res) => res.status(404).json({ error: "Not found" }));
   app.use(errorHandler);
@@ -73,10 +76,12 @@ async function startServer() {
 
   const server = app.listen(PORT, "0.0.0.0", () => {
     console.log(`Booking server running on http://localhost:${PORT} (${isProduction ? "production" : "development"})`);
+    startWebhookWorker(); // ส่งคิว webhook → Agency Care (ถ้าตั้งค่า AGENCY_CARE_WEBHOOK_URL/SECRET)
   });
 
   process.on("SIGTERM", () => {
     console.log("SIGTERM received: closing HTTP server");
+    stopWebhookWorker();
     server.close(() => prisma.$disconnect().finally(() => process.exit(0)));
   });
 }

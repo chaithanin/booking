@@ -87,6 +87,8 @@ if (user && password) {
     check("logged-in /api/rooms returns customer fields", full.res.ok && fullList.length > 0 && "Customer" in fullList[0]);
     const q = await get("/api/queue", { Authorization: `Bearer ${lb.token}` });
     check("GET /api/queue (auth)", q.res.ok);
+    const wh = await get("/api/admin/webhooks/status", { Authorization: `Bearer ${lb.token}` });
+    check("GET /api/admin/webhooks/status (admin)", wh.res.ok && typeof wh.body?.enabled === "boolean", `enabled=${wh.body?.enabled}`);
   }
 }
 

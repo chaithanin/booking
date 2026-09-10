@@ -129,6 +129,7 @@ legacy-nextjs/               # แอปเวอร์ชันแรก (Next.
 | GET / PUT | `/api/users`, `/api/users/:id/permissions` | login / admin | ผู้ใช้และสิทธิ์ |
 | GET / POST | `/api/admin/agency-permissions` | login / admin | สิทธิ์เอเจนซี่ |
 | GET / POST | `/api/quotations`, `/api/quotation-requests` | login | ใบเสนอราคาและคำขออนุมัติ |
+| GET / POST | `/api/admin/webhooks/status`, `/deliveries`, `/deliveries/:id/retry`, `/retry-failed`, `/test`, `/replay` | admin | Webhook → Agency Care: สถานะคิว, ส่งซ้ำ, ทดสอบ, ส่งประวัติย้อนหลัง (ตั้ง `AGENCY_CARE_WEBHOOK_URL` + `AGENCY_CARE_WEBHOOK_SECRET`) |
 | GET / POST / DELETE | `/api/queue` | รหัสคิว (`x-queue-key`) หรือ login | เรียกคิวหน้าจอ TV |
 | PUT | `/api/room-details/:key` | admin | คำอธิบาย/รูปห้อง — ถ้าตั้ง `GCS_BUCKET` รูปจะถูกอัปโหลดขึ้น Cloud Storage แทน base64 ใน DB |
 | POST | `/api/admin/room-details/migrate-images` | admin | ย้ายรูป base64 เดิมทั้งหมดขึ้น Cloud Storage (รันครั้งเดียว, รันซ้ำได้) |

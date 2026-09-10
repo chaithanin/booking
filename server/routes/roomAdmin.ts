@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "../db";
 import { requireFunction, userHasFunction, type AuthedRequest } from "../auth";
+import { buildBookingEvent, enqueueBookingEvent, scheduleDelivery } from "../lib/webhooks";
 import { canonicalProjectName, normalizeStatus, toClientRoom } from "../lib/rooms";
 
 /**
@@ -256,12 +257,16 @@ roomAdminRouter.patch("/api/admin/rooms/:id", requireFunction("room.view"), asyn
         })),
       });
       if (data.status !== undefined) {
-        await tx.bookingLog.create({
+        const log = await tx.bookingLog.create({
           data: { roomId: id, roomCode: current.room, project: current.project, fromStatus: current.status, toStatus: room.status, byUser: user.uid, payload: { source: "room-management" } },
         });
+        if (room.status !== current.status) {
+          await enqueueBookingEvent(tx, buildBookingEvent({ id: `log:${log.id}`, room, previous: current, fromStatus: current.status, toStatus: room.status, reason: "admin_edit", byUser: user }));
+        }
       }
       return { room, changed: audits.map((a) => a.field) };
     });
+    scheduleDelivery();
     res.json({ status: "success", data: adminRoom(result.room), changed: result.changed });
   } catch (e) {
     const err = e as Error & { status?: number; room?: unknown; code?: string };

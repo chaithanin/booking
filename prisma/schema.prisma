@@ -182,3 +182,22 @@ model RoomDetail {
   images      Json     @default("[]")
   updatedAt   DateTime @updatedAt
 }
+
+/// คิวส่ง webhook ออกไประบบภายนอก (Agency Care) — เก็บถาวรใน DB เพื่อ retry ได้แม้ instance ดับ
+model WebhookDelivery {
+  id            String    @id @default(cuid())
+  eventId       String    @unique
+  eventType     String
+  payload       Json
+  url           String
+  status        String    @default("pending") // pending | sent | failed
+  attempts      Int       @default(0)
+  lastStatus    Int?
+  lastError     String?
+  nextAttemptAt DateTime  @default(now())
+  sentAt        DateTime?
+  createdAt     DateTime  @default(now())
+
+  @@index([status, nextAttemptAt])
+  @@index([createdAt])
+}

@@ -2,6 +2,7 @@ import { Router } from "express";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db";
 import { optionalAuth, requireAdmin, requireAuth, type AuthedRequest } from "../auth";
+import { agencyCareEnabled, getAgencyDirectory, invalidateAgencyCache, searchAgencies, type AgencyDirectoryEntry } from "../lib/agencyCare";
 
 export const agencyRouter = Router();
 
@@ -110,4 +111,30 @@ agencyRouter.post("/api/project/select", requireAuth, async (req: AuthedRequest,
     permissions: perm ? perm.roles : ["view", "download", "reserve", "create_lead", "view_promotion"],
     unit_visibility: perm ? perm.unitVisibility : { mode: "ALL" },
   });
+});
+
+/**
+ * GET /api/agencies/search?q=&limit= — ค้นหาเอเจนซี่สำหรับช่อง Agency ตอนจอง/ออกใบเสนอราคา
+ * แหล่งข้อมูล: Agency Care (ถ้าตั้งค่า webhook ไว้) ไม่งั้นใช้ชื่อเอเจนซี่ที่เคยบันทึกในห้อง/ใบเสนอราคาของระบบนี้
+ */
+agencyRouter.get("/api/agencies/search", requireAuth, async (req, res) => {
+  const q = String(req.query.q ?? "");
+  const limit = Math.min(Number(req.query.limit || 20), 100);
+  if (req.query.refresh === "1") invalidateAgencyCache();
+  if (agencyCareEnabled()) {
+    try {
+      const entries = await getAgencyDirectory();
+      return res.json({ status: "success", source: "agency-care", data: searchAgencies(entries, q, limit) });
+    } catch (e) {
+      console.log(JSON.stringify({ severity: "WARNING", message: `[agency-care] directory unavailable: ${(e as Error).message}` }));
+    }
+  }
+  // fallback: ชื่อที่เคยใช้ในระบบนี้
+  const [rooms, quotes] = await Promise.all([
+    prisma.room.findMany({ where: { agency: { not: "" } }, select: { agency: true }, distinct: ["agency"] }),
+    prisma.quotation.findMany({ where: { agency: { not: "" } }, select: { agency: true }, distinct: ["agency"] }),
+  ]);
+  const names = [...new Set([...rooms.map((r) => r.agency.trim()), ...quotes.map((r) => r.agency.trim())].filter(Boolean))];
+  const local: AgencyDirectoryEntry[] = names.map((name) => ({ code: name, name, status: "active" }));
+  res.json({ status: "success", source: "local", data: searchAgencies(local, q, limit) });
 });

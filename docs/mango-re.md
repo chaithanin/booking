@@ -247,6 +247,38 @@ PROJECT=2026001 node scripts/mango-last-transaction.mjs
 สคริปต์จะพิมพ์ชื่อคอลัมน์ทั้งหมด คอลัมน์ที่เดาว่าเป็นรหัสยูนิต/สถานะ จำนวนแต่ละสถานะ และจำนวนยูนิตที่เป็น
 Holding แล้วเขียน `mango-last-transaction.json` (ปิดบังชื่อลูกค้า/เบอร์โทรแล้ว)
 
+### ผลการทดสอบ: endpoint นี้ไม่ใช่แหล่งข้อมูล
+
+รันจริงกับทั้งสามโครงการแล้วได้คำตอบเดียวกันหมด
+
+```json
+{"success":true,"error":null,"data":{"last_edit":"2026-09-11T14:27:47+07:00"}}
+```
+
+`Api/Public/LastTransaction` คืนแค่เวลาที่ข้อมูลถูกแก้ครั้งล่าสุด เป็นตัวที่หน้าเว็บใช้ถามว่า
+"ข้อมูลเปลี่ยนหรือยัง" ก่อนจะไปดึงของจริงจาก endpoint อื่น ไม่ได้ให้รายการยูนิต
+
+รหัสโครงการที่บัญชี MG1 เห็น
+
+| pre_event2 | โครงการ |
+| --- | --- |
+| `2017001` | Olympus City Garden |
+| `2025007` | Lumina Luxury Pool Villa |
+| `2026001` | Love It Wongamat Beach Pattaya |
+
+### หา endpoint ตัวจริง
+
+```bash
+PROJECT=2026001 TRY=1 node scripts/mango-discover-endpoints.mjs
+```
+
+สคริปต์โหลดหน้า `rex_trn_sale/trn_sale_020100_show_units` มาอ่านโค้ด JS ในหน้า ดึงรายชื่อ endpoint
+ที่หน้านั้นเรียก แยกว่าตัวไหนเป็นการอ่านและตัวไหนเป็นการเขียน แล้ว (เมื่อใส่ `TRY=1`) ลองยิงเฉพาะ
+ตัวที่เป็นการอ่านด้วย GET เพื่อดูว่าตัวไหนคืนรายการยูนิตพร้อมสถานะ
+
+ตัวกรองความปลอดภัย: ยิงเฉพาะ GET และข้าม endpoint ที่ชื่อมีคำว่า `_do`, `save`, `update`, `delete`,
+`insert`, `cancel`, `approve` และคำอื่นที่ส่อว่าเป็นการเขียน (`WRITE_ENDPOINT_PATTERNS`)
+
 `indexLastTransaction()` ใน `scripts/lib/mangoProbe.mjs` เดาชื่อคอลัมน์เองจากรายการใน `LAST_TX_UNIT_KEYS` /
 `LAST_TX_STATUS_KEYS` เพราะยังไม่เคยเห็น schema จริง ถ้าผลรันบอกว่า "เดาไม่ได้" ให้เพิ่มชื่อคอลัมน์จริงลงใน
 สองค่านั้น แล้วสถานะ Holding จะแมปเป็น `Pending` ของ Booking โดยอัตโนมัติ

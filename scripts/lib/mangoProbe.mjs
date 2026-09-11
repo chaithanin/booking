@@ -280,6 +280,41 @@ export function mapDataRows(payload) {
   return out;
 }
 
+/** ชื่อคอลัมน์ที่อาจเป็น "อาคาร" ในข้อมูลของ Mango */
+export const MAP_BUILDING_KEYS = ["area_code", "area_name", "building", "building_code", "block", "tower", "zone"];
+
+/**
+ * ทำดัชนีสถานะรายยูนิตจาก mapeditor/mapdata
+ * เดาชื่อคอลัมน์เองเพราะ schema ยังไม่คงที่ แล้วคืนดัชนีสองชั้น
+ *   byBuildingCode: "อาคาร::รหัสห้อง" → สถานะดิบ (แม่นกว่า ใช้ก่อน)
+ *   byCode:         "รหัสห้อง" → สถานะดิบ (เฉพาะรหัสที่ไม่ซ้ำข้ามอาคาร)
+ * @param {Array} rows แถวจาก mapDataRows()
+ */
+export function indexMapStatuses(rows) {
+  const list = Array.isArray(rows) ? rows : [];
+  const unitKey = pickKey(list, LAST_TX_UNIT_KEYS);
+  const statusKey = pickKey(list, LAST_TX_STATUS_KEYS);
+  const buildingKey = pickKey(list, MAP_BUILDING_KEYS);
+  const code = (v) => String(v ?? "").trim().toUpperCase().replace(/\s+/g, "").replace(/^[A-Z]+/, "");
+  const byBuildingCode = new Map();
+  const counts = new Map();
+  const tally = {};
+  for (const r of list) {
+    if (!r || typeof r !== "object" || !unitKey) continue;
+    const c = code(r[unitKey]);
+    if (!c) continue;
+    const raw = statusKey ? String(r[statusKey] ?? "").trim() : "";
+    if (raw) tally[raw] = (tally[raw] || 0) + 1;
+    const b = buildingKey ? String(r[buildingKey] ?? "").trim().toUpperCase() : "";
+    if (b) byBuildingCode.set(`${b}::${c}`, raw);
+    const prev = counts.get(c);
+    counts.set(c, prev ? { raw: prev.raw, n: prev.n + 1 } : { raw, n: 1 });
+  }
+  const byCode = new Map();
+  for (const [c, v] of counts) if (v.n === 1) byCode.set(c, v.raw);
+  return { unitKey, statusKey, buildingKey, byBuildingCode, byCode, tally, rows: list.length };
+}
+
 /**
  * สรุปคอลัมน์ของชุดข้อมูล: คอลัมน์ไหนมีค่าไม่กี่แบบ (เช่นรหัสสถานะ) และแต่ละแบบมีกี่แถว
  * ใช้หาว่าคอลัมน์ไหนคือสถานะ และรหัสสถานะของ Mango มีอะไรบ้าง

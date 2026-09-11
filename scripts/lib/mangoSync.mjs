@@ -23,6 +23,87 @@ export const SYNCABLE_FIELDS = ["price", "status", "layout"];
  */
 export const PRICE_MODES = ["ratio", "tc", "all"];
 
+/**
+ * สถานะจาก mapeditor/mapdata → สถานะของ Booking
+ * ใส่เฉพาะค่าที่ยืนยันแล้วเท่านั้น ค่าที่ไม่รู้จักจะถูกรายงานและ **ไม่แตะสถานะห้องนั้น**
+ * ดีกว่าเดาแล้วเปลี่ยนห้องที่ขายแล้วให้กลายเป็นว่าง
+ *   A มาจากที่หน้าเว็บส่ง status=A ตอนเปิดแท็บ "ว่าง"
+ */
+export const MANGO_MAP_STATUS = {
+  "ว่าง": "Available",
+  A: "Available",
+  AVAILABLE: "Available",
+  "ยกเลิก": "Available",
+  CANCEL: "Available",
+  HOLDING: "Pending",
+  HOLD: "Pending",
+  "โฮลด์": "Pending",
+  "โฮลด": "Pending",
+  "ใบจอง": "Reserved",
+  RESERVED: "Reserved",
+  "สัญญา": "Waiting Payment",
+  CONTRACT: "Waiting Payment",
+  "ดาวน์": "Booked",
+  DOWN: "Booked",
+  "โอน": "Booked",
+  TRANSFER: "Booked",
+};
+
+/** แปลงสถานะดิบของ Mango เป็นสถานะ Booking — คืน null เมื่อไม่รู้จัก (จะไม่ถูกซิงก์) */
+export function mapMangoStatus(value) {
+  const raw = String(value ?? "").trim();
+  if (!raw) return null;
+  return MANGO_MAP_STATUS[raw] ?? MANGO_MAP_STATUS[raw.toUpperCase()] ?? null;
+}
+
+/**
+ * เอาสถานะจาก mapeditor/mapdata มาทับสถานะที่คำนวณจาก All_Transaction_Data
+ * เพราะชุดธุรกรรมไม่มี Holding ห้องที่ Mango ถือ Holding อยู่จึงออกมาเป็น Available
+ *
+ * กติกา
+ *   - จับคู่ด้วย "อาคาร::รหัสห้อง" ก่อน ถ้าไม่เจอจึงใช้รหัสห้องที่ไม่ซ้ำข้ามอาคาร
+ *   - สถานะที่แปลงไม่ได้ → ล้าง Status ของแถวนั้น เพื่อให้ planRoomSync ข้ามการซิงก์สถานะ
+ *     (ไม่เดา ไม่เปลี่ยนสถานะห้องนั้น) และรายงานไว้
+ *   - แถวที่ไม่มีใน mapdata → ปล่อยสถานะเดิมจากชุดธุรกรรมไว้
+ * @param {Array} mangoRows แถวจาก mangoRowsToBooking()
+ * @param {{byBuildingCode: Map, byCode: Map}} index ผลจาก indexMapStatuses()
+ */
+export function applyMapStatuses(mangoRows, index) {
+  const byBuildingCode = index?.byBuildingCode ?? new Map();
+  const byCode = index?.byCode ?? new Map();
+  const rows = [];
+  const changedStatus = [];
+  const unknown = new Map();
+  const skipped = [];
+  let matched = 0;
+  let unmatched = 0;
+
+  for (const m of mangoRows) {
+    const code = comparableCode(m.Room);
+    const building = String(m.Building ?? "").trim().toUpperCase();
+    const raw = byBuildingCode.has(`${building}::${code}`) ? byBuildingCode.get(`${building}::${code}`)
+      : byCode.has(code) ? byCode.get(code) : undefined;
+    if (raw === undefined) { unmatched++; rows.push(m); continue; }
+    matched++;
+    const mapped = mapMangoStatus(raw);
+    if (!mapped) {
+      unknown.set(raw, (unknown.get(raw) || 0) + 1);
+      skipped.push({ project: m.Project, building: m.Building, room: m.Room, mangoStatus: raw });
+      rows.push({ ...m, Status: "" });
+      continue;
+    }
+    if (mapped !== m.Status) changedStatus.push({ project: m.Project, building: m.Building, room: m.Room, from: m.Status, to: mapped });
+    rows.push({ ...m, Status: mapped });
+  }
+
+  return {
+    rows, matched, unmatched,
+    changedStatus,
+    skipped,
+    unknownStatuses: Object.fromEntries([...unknown].sort((a, b) => b[1] - a[1])),
+  };
+}
+
 /** รหัสห้องแบบเทียบได้: ตัดตัวอักษรนำหน้าและช่องว่างออก (A101 → 101, A215-216 → 215-216, L7 → 7) */
 export const comparableCode = (room) =>
   String(room ?? "").trim().toUpperCase().replace(/\s+/g, "").replace(/^[A-Z]+/, "");

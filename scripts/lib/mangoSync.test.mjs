@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { comparableCode, planRoomSync, roomKey, summarizePlan } from "./mangoSync.mjs";
+import { applyMapStatuses, comparableCode, mapMangoStatus, planRoomSync, roomKey, summarizePlan } from "./mangoSync.mjs";
 
 const bookingRoom = (o) => ({ Project: "OLYMPUS", Building: "APOLLO", Floor: "1", Room: "A101", Type: "1 Bedroom", Price: 2000000, PriceTC: 2000000, Status: "Available", Customer: "", BookingID: "", ...o });
 const mangoRow = (o) => ({ Project: "OLYMPUS", Building: "APOLLO", Floor: "1", Room: "101", Type: "1 Bedroom", Price: "2000000", Status: "Available", ...o });
@@ -108,5 +108,65 @@ describe("planRoomSync — quota prices (Mango has one price, Booking has TC/FQ/
     const plan = planRoomSync(mango, [{ ...booking[0], PriceFQ: 2890000 }]);
     expect(plan.updates[0].row).toMatchObject({ "Price TC": 3000000, "Price FQ": 3000000, "Price TQ": 3000000 });
     expect(plan.quotaPriceDrift).toEqual([]);
+  });
+});
+
+describe("mapMangoStatus", () => {
+  it("แปลงสถานะภาษาไทยและรหัสที่ยืนยันแล้ว", () => {
+    expect(mapMangoStatus("ว่าง")).toBe("Available");
+    expect(mapMangoStatus("A")).toBe("Available");
+    expect(mapMangoStatus("Holding")).toBe("Pending");
+    expect(mapMangoStatus("ใบจอง")).toBe("Reserved");
+    expect(mapMangoStatus("สัญญา")).toBe("Waiting Payment");
+    expect(mapMangoStatus("ดาวน์")).toBe("Booked");
+    expect(mapMangoStatus("โอน")).toBe("Booked");
+  });
+  it("คืน null เมื่อไม่รู้จัก แทนที่จะเดา", () => {
+    expect(mapMangoStatus("จองล่วงหน้า")).toBeNull();
+    expect(mapMangoStatus("Z")).toBeNull();
+    expect(mapMangoStatus("")).toBeNull();
+  });
+});
+
+describe("applyMapStatuses", () => {
+  const index = {
+    byBuildingCode: new Map([["APOLLO::101", "Holding"], ["APOLLO::102", "ดาวน์"], ["APOLLO::103", "จองล่วงหน้า"]]),
+    byCode: new Map([["777", "ว่าง"]]),
+  };
+  const rows = [
+    { Project: "P", Building: "APOLLO", Room: "A101", Status: "Available" },
+    { Project: "P", Building: "APOLLO", Room: "A102", Status: "Waiting Payment" },
+    { Project: "P", Building: "APOLLO", Room: "A103", Status: "Available" },
+    { Project: "P", Building: "CORSICA", Room: "C777", Status: "Booked" },
+    { Project: "P", Building: "APOLLO", Room: "A999", Status: "Available" },
+  ];
+  it("ทับสถานะที่ชุดธุรกรรมให้ผิด — Holding ไม่กลายเป็นว่าง", () => {
+    const out = applyMapStatuses(rows, index);
+    expect(out.rows[0].Status).toBe("Pending");
+    expect(out.rows[1].Status).toBe("Booked");
+  });
+  it("สถานะที่ไม่รู้จักถูกล้างทิ้งเพื่อไม่ให้ซิงก์ และถูกรายงาน", () => {
+    const out = applyMapStatuses(rows, index);
+    expect(out.rows[2].Status).toBe("");
+    expect(out.unknownStatuses).toEqual({ "จองล่วงหน้า": 1 });
+    expect(out.skipped).toHaveLength(1);
+  });
+  it("จับคู่ด้วยรหัสห้องที่ไม่ซ้ำได้เมื่อชื่ออาคารไม่ตรง", () => {
+    const out = applyMapStatuses(rows, index);
+    expect(out.rows[3].Status).toBe("Available");
+  });
+  it("ห้องที่ไม่มีใน mapdata คงสถานะเดิมไว้", () => {
+    const out = applyMapStatuses(rows, index);
+    expect(out.rows[4].Status).toBe("Available");
+    expect(out.unmatched).toBe(1);
+    expect(out.matched).toBe(4);
+  });
+  it("แถวที่ถูกล้างสถานะจะไม่ถูก planRoomSync ซิงก์สถานะ", () => {
+    const out = applyMapStatuses(rows, index);
+    const plan = planRoomSync([out.rows[2]], [
+      { Project: "P", Building: "APOLLO", Room: "A103", Status: "Booked", Type: "", Floor: "", PriceTC: "" },
+    ], { fields: ["status"] });
+    expect(plan.updates).toHaveLength(0);
+    expect(plan.unchanged).toBe(1);
   });
 });

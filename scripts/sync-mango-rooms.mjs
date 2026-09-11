@@ -38,7 +38,15 @@ const BOOKING_USER = env("BOOKING_USER");
 const BOOKING_PASSWORD = env("BOOKING_PASSWORD");
 const DRY = ["1", "true", "yes"].includes(env("DRY_RUN").toLowerCase());
 const PROJECTS = env("PROJECTS") ? env("PROJECTS").split(",").map((s) => s.trim()).filter(Boolean) : null;
-const FIELDS = env("FIELDS") ? env("FIELDS").split(",").map((s) => s.trim().toLowerCase()).filter((f) => SYNCABLE_FIELDS.includes(f)) : SYNCABLE_FIELDS;
+/**
+ * ค่าเริ่มต้นซิงก์เฉพาะสถานะ ตามที่ผู้ดูแลระบบกำหนด
+ *   - ไม่แตะ layout (ประเภท/ชั้น/อาคาร) เพราะ dry run พบว่าจะเปลี่ยน LOVEIT ยกโครงการ 722 ห้อง
+ *     ซึ่งเป็นเรื่องรูปแบบข้อมูลไม่ตรงกัน ไม่ใช่ข้อมูลผิด
+ *   - ไม่แตะราคา จึงไม่กระทบราคาแยกตามโควตา (TC/FQ/TQ) ที่ตั้งไว้ในแต่ละโครงการ
+ * เปิดเพิ่มได้ด้วย FIELDS=status,price หรือ FIELDS=status,price,layout
+ */
+const DEFAULT_FIELDS = ["status"];
+const FIELDS = env("FIELDS") ? env("FIELDS").split(",").map((s) => s.trim().toLowerCase()).filter((f) => SYNCABLE_FIELDS.includes(f)) : DEFAULT_FIELDS;
 const PRICE_MODE = PRICE_MODES.includes(env("PRICE_MODE").toLowerCase()) ? env("PRICE_MODE").toLowerCase() : "ratio";
 const REPORT = env("REPORT");
 const MAX_CONFLICTS = Number(env("MAX_CONFLICTS", "50"));

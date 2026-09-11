@@ -126,7 +126,8 @@ node scripts/mango-to-booking.mjs mango-probe-report-units-preview.csv
 | `BOOKING_USER` / `BOOKING_PASSWORD` | บัญชี Booking ที่มีสิทธิ์ `room.import_export` |
 | `DRY_RUN=1` | ดูผลอย่างเดียว ไม่เขียน — **ใช้กับรอบแรกเสมอ** |
 | `PROJECTS` | จำกัดโครงการ เช่น `"OLYMPUS,Project LOVEIT"` |
-| `FIELDS` | เลือกสิ่งที่ซิงก์ จาก `price,status,layout` (ค่าเริ่มต้น: ทั้งสาม) |
+| `FIELDS` | เลือกสิ่งที่ซิงก์ จาก `price,status,layout` (**ค่าเริ่มต้น: `status` อย่างเดียว** — ดูหัวข้อ 12) |
+| `MAP_STATUS` | `0` = ไม่ต้องอ่านสถานะจาก `mapeditor/mapdata` (ไม่แนะนำ — ห้อง Holding จะกลายเป็น Available) |
 | `PRICE_MODE` | Mango มีราคาเดียว แต่ Booking แยกราคาตามโควตา — ดูหัวข้อถัดไป (ค่าเริ่มต้น `ratio`) |
 | `REPORT` | เขียนรายงานละเอียดเป็นไฟล์ JSON |
 | `MAX_CONFLICTS` | ถ้าจะทับการจองที่ยังใช้งานอยู่เกินจำนวนนี้ ให้หยุดไว้ก่อน (ค่าเริ่มต้น 50, `0` = ไม่จำกัด) |
@@ -201,15 +202,60 @@ gcloud run jobs execute mango-room-sync --region=$REGION --wait
 gcloud logging read 'resource.type=cloud_run_job AND resource.labels.job_name=mango-room-sync' --limit=40 --format='value(textPayload)'
 ```
 
-เมื่อผล DRY_RUN ถูกต้องแล้ว ปิด dry-run และตั้งเวลา 06:00 ทุกวัน (เวลาไทย)
+เมื่อผล DRY_RUN ถูกต้องแล้ว ปิด dry-run
 
 ```bash
 gcloud run jobs update mango-room-sync --region=$REGION --update-env-vars=DRY_RUN=0
+```
 
-gcloud scheduler jobs create http mango-room-sync-daily \
-  --location=$REGION --schedule="0 6 * * *" --time-zone="Asia/Bangkok" \
+**ล้างของค้างก่อนรอบแรก** ตอนนี้มี 99 ห้องที่ Booking บอกว่าขายแล้วแต่ Mango บอกยังไม่ถึงขั้นนั้น
+ซึ่งเกินเพดาน `MAX_CONFLICTS=50` ถ้าไม่ล้างก่อน Job จะหยุดทุกรอบโดยไม่เขียนอะไรเลย
+รันมือครั้งเดียวเพื่อให้สองระบบตรงกัน
+
+```bash
+MAX_CONFLICTS=0 npm run mango:sync
+```
+
+หลังรอบนี้สองระบบจะตรงกันแล้ว รอบถัดๆ ไปจึงมี conflict น้อยมาก เพดาน 50 กลับมาทำหน้าที่
+เป็นเบรกกันข้อมูลเพี้ยนยกชุดได้ตามปกติ
+
+### ตั้งเวลา 4 รอบต่อวัน — 09:00 / 11:00 / 13:00 / 15:00 (เวลาไทย)
+
+```bash
+gcloud scheduler jobs create http mango-room-sync-schedule \
+  --location=$REGION --schedule="0 9,11,13,15 * * *" --time-zone="Asia/Bangkok" \
   --uri="https://$REGION-run.googleapis.com/apis/run.googleapis.com/v1/namespaces/$PROJECT_ID/jobs/mango-room-sync:run" \
   --http-method=POST --oauth-service-account-email=$SA
+```
+
+ถ้าเคยสร้างตัวรายวันไว้แล้ว ให้แก้เวลาแทนการสร้างใหม่ (อย่าให้มีสองตัวยิง Job เดียวกัน)
+
+```bash
+gcloud scheduler jobs update http mango-room-sync-daily \
+  --location=$REGION --schedule="0 9,11,13,15 * * *" --time-zone="Asia/Bangkok"
+```
+
+ตรวจว่าตั้งถูกและดูรอบถัดไป
+
+```bash
+gcloud scheduler jobs list --location=$REGION
+gcloud scheduler jobs describe mango-room-sync-schedule --location=$REGION \
+  --format='value(schedule, timeZone, scheduleTime, state)'
+```
+
+สั่งให้รันทันทีเพื่อทดสอบ โดยไม่ต้องรอถึงเวลา
+
+```bash
+gcloud scheduler jobs run mango-room-sync-schedule --location=$REGION
+gcloud logging read 'resource.type=cloud_run_job AND resource.labels.job_name=mango-room-sync' \
+  --limit=40 --format='value(textPayload)'
+```
+
+หยุดชั่วคราวและเปิดใหม่
+
+```bash
+gcloud scheduler jobs pause  mango-room-sync-schedule --location=$REGION
+gcloud scheduler jobs resume mango-room-sync-schedule --location=$REGION
 ```
 
 **หลัง deploy Booking ทุกครั้ง** ต้องชี้ Job ไปที่ image ใหม่:
@@ -414,6 +460,40 @@ endpoint นี้อยู่ใต้ `mapeditor` ไม่ใช่ `rex_trn_
 
 `unitcode` มีค่าแค่แถวเดียวและเก็บหน่วยวัด (`ตร.ม.`) ไม่ใช่รหัสห้อง
 `pickKey()` จึงเลือกคอลัมน์จากอัตราการมีค่า ไม่ใช่แค่ตัวแรกที่ไม่ว่าง
+
+### รหัสที่พบเพิ่มจากโครงการอื่น
+
+รันกับทั้งสามโครงการ (1,839 ยูนิต) พบอีกสองรหัส
+
+| รหัส | จำนวน | พบที่ | Booking |
+| --- | --- | --- | --- |
+| `T` | 776 | Olympus, Lumina | Booked (ขายแล้ว) |
+| `P` | 15 | — | Booked (ขายแล้ว) |
+
+ทั้งสองรหัสผู้ดูแลระบบยืนยันให้ถือเป็นขายแล้ว
+
+### ค่าเริ่มต้น: ซิงก์เฉพาะสถานะ
+
+`FIELDS` ค่าเริ่มต้นคือ `status` อย่างเดียว
+
+**ไม่ซิงก์ layout** เพราะ dry run พบว่าจะเปลี่ยน LOVEIT ยกโครงการ 722 ห้อง ซึ่งเป็นเรื่องชื่อไม่ตรงกันล้วนๆ
+
+```
+Project LOVEIT/A/A113  type: "1 สตูดิโอ" → "Studio"
+Project LOVEIT/A/A110  type: "1 ห้องนอน" → "1 Bedroom"
+```
+
+Booking เก็บประเภทห้องเป็นภาษาไทยตามที่นำเข้ามา ส่วน `MANGO_TYPE_MAP` แปลงเป็นภาษาอังกฤษ
+ทั้งสองฝั่งถูกต้องทั้งคู่ การซิงก์จึงจะเขียนทับไปมาโดยไม่ได้ประโยชน์
+
+**ไม่ซิงก์ราคา** จึงไม่กระทบราคาแยกตามโควตา (TC/FQ/TQ) ที่ตั้งไว้ในแต่ละโครงการ
+
+เปิดเพิ่มได้เมื่อต้องการ: `FIELDS=status,price` หรือ `FIELDS=status,price,layout`
+
+### ข้อสังเกตที่ควรตรวจเอง
+
+`Project LUMINA/LUMINA/PLOT 69` Mango บอกว่าเป็น Cosmica Villa แต่ Booking บอกว่า Bliss Love Villa
+และราคาต่างกัน 621,000 บาท นี่เป็นข้อมูลต่างกันจริง ไม่ใช่เรื่องชื่อ ควรตรวจว่าฝั่งไหนถูก
 
 ### กติกาสำคัญ: ไม่เดาสถานะ
 

@@ -252,8 +252,9 @@ export function analyzeUnits(datasets) {
   // นับอาคารจากแถวห้องจริง (บางอาคารไม่มีแถวประกาศของตัวเองใน unit master)
   const buildingTally = new Map();
   for (const r of rooms) {
-    const key = `${r.refcode || r.projectCode}::${r.building}`;
-    const b = buildingTally.get(key) || { project: r.refcode || r.projectCode, area_code: r.building, area_name: r.buildingName, rooms: 0 };
+    // refcode ของแถวห้องไม่ซ้ำกัน (เป็นรหัสรายยูนิต) จึงต้องจัดกลุ่มด้วยรหัสโครงการ + รหัสอาคาร
+    const key = `${r.projectCode}::${r.building}`;
+    const b = buildingTally.get(key) || { project: r.projectCode, area_code: r.building, area_name: r.buildingName, rooms: 0 };
     b.rooms++;
     buildingTally.set(key, b);
   }

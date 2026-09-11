@@ -8,7 +8,6 @@ const room = (o: Partial<Room>): Room => ({
 
 describe('classifyImage', () => {
   it('treats plans / renders / placeholders as plan', () => {
-    expect(classifyImage('/soon.jpg')).toBe('plan');
     expect(classifyImage('/T/TA002.jpg')).toBe('plan');
     expect(classifyImage('/LA.jpg')).toBe('plan');
     expect(classifyImage('/MARINA/Studio.jpg')).toBe('plan');
@@ -23,6 +22,7 @@ describe('classifyImage', () => {
     expect(classifyImage('https://storage.googleapis.com/bucket/room-details/abc.jpg')).toBe('photo');
     expect(classifyImage('data:image/jpeg;base64,AAAA')).toBe('photo');
     expect(classifyImage('')).toBe('none');
+    expect(classifyImage('/soon.jpg')).toBe('none'); // placeholder ไม่นับเป็นรูป
   });
 });
 
@@ -48,8 +48,16 @@ describe('summarizeRoomImages', () => {
     expect(s.photos.length).toBe(1);
     expect(s.sources).toEqual(['room-details']);
   });
-  it('returns nothing but the placeholder plan for an unknown room', () => {
-    const s = summarizeRoomImages(room({ Project: 'Unknown Project', Building: 'Z', Room: '9' }));
+  it('reports no image at all for a room that falls back to /soon.jpg', () => {
+    const r = room({ Project: 'Olympus City Garden', Building: 'C', Room: 'C101' });
+    expect(getRoomPreview(r)).toBe('/soon.jpg');
+    const s = summarizeRoomImages(r);
     expect(s.photos).toEqual([]);
+    expect(s.plans).toEqual([]);
+  });
+  it('Harmonia rooms with only a unit plan count as plan, not photo', () => {
+    const s = summarizeRoomImages(room({ Project: 'Harmonia City Garden Pattaya', Building: 'D', Room: 'D209' }));
+    expect(s.photos).toEqual([]);
+    expect(s.plans.length).toBe(1);
   });
 });

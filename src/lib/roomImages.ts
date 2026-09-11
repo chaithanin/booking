@@ -313,11 +313,12 @@ export const getRoomPreview = (room: Room, extraImages: string[] = []) => {
   };
 
 
-/** รูปที่นับว่าเป็น "รูปห้องจริง" (ไม่ใช่แปลน/เรนเดอร์/รูปประเภทห้อง) */
+/** photo = รูปห้องจริง, plan = แปลน/เรนเดอร์/รูปประเภทห้อง, none = ไม่มีรูป (รวม placeholder /soon.jpg) */
 export type ImageKind = 'photo' | 'plan' | 'none';
 
+export const PLACEHOLDER_IMAGE = '/soon.jpg';
+
 const PLAN_PATTERNS: RegExp[] = [
-  /^\/soon\.jpg$/i,
   /^\/T\//i,                       // LOVEIT type plans (/T/TA001.jpg ...)
   /^\/L[ABC]\.jpg$/i,              // LUMINA house types
   /\/MARINA\//i,                   // Marina unit-type plans
@@ -330,7 +331,7 @@ const PLAN_PATTERNS: RegExp[] = [
 
 export const classifyImage = (url: string): ImageKind => {
   const u = String(url || '').trim();
-  if (!u) return 'none';
+  if (!u || u === PLACEHOLDER_IMAGE) return 'none';
   if (u.startsWith('data:')) return 'photo'; // รูปที่อัปโหลดเอง (base64) ถือเป็นรูปจริง
   return PLAN_PATTERNS.some((re) => re.test(u)) ? 'plan' : 'photo';
 };

@@ -398,9 +398,11 @@ export const RoomManager: React.FC<RoomManagerProps> = ({ currentUser, can, onRo
       const summaryRows = Object.entries(res.summary).map(([Project, v]) => ({ Project, 'Total rooms': v.total, 'No photo': v.noPhoto, 'No image at all': v.noImage }));
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(res.data), 'No photo');
+      const placeholder = res.data.filter((r) => Number(r.Plans) === 0); // ไม่มีแม้แต่แปลน → หน้าเว็บแสดง /soon.jpg
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(placeholder.length ? placeholder : [{ Project: '', Building: '', Floor: '', Room: '' }]), 'soon.jpg');
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(summaryRows), 'Summary');
       XLSX.writeFile(wb, `rooms-without-photos-${scope}-${stamp}.xlsx`, { bookType: 'xlsx' });
-      showToast('ok', `${res.count.toLocaleString()} of ${res.total.toLocaleString()} rooms have no photo.`);
+      showToast('ok', `${res.count.toLocaleString()} of ${res.total.toLocaleString()} rooms have no photo (${placeholder.length.toLocaleString()} show soon.jpg).`);
     } catch (e) {
       showToast('error', e instanceof Error ? e.message : 'Report failed');
     } finally {

@@ -1,0 +1,83 @@
+import { describe, expect, it } from "vitest";
+import { comparableCode, planRoomSync, roomKey, summarizePlan } from "./mangoSync.mjs";
+
+const bookingRoom = (o) => ({ Project: "OLYMPUS", Building: "APOLLO", Floor: "1", Room: "A101", Type: "1 Bedroom", Price: 2000000, PriceTC: 2000000, Status: "Available", Customer: "", BookingID: "", ...o });
+const mangoRow = (o) => ({ Project: "OLYMPUS", Building: "APOLLO", Floor: "1", Room: "101", Type: "1 Bedroom", Price: "2000000", Status: "Available", ...o });
+
+describe("comparableCode / roomKey", () => {
+  it("strips the building prefix so Mango and Booking codes match", () => {
+    expect(comparableCode("A101")).toBe("101");
+    expect(comparableCode("101")).toBe("101");
+    expect(comparableCode("A215-216")).toBe("215-216");
+    expect(comparableCode("L7")).toBe("7");
+    expect(roomKey("OLYMPUS", "APOLLO", "A101")).toBe(roomKey("olympus", "apollo", "101"));
+  });
+});
+
+describe("planRoomSync", () => {
+  it("updates only what differs and leaves customer data alone", () => {
+    const plan = planRoomSync(
+      [mangoRow({ Price: "2626816.5", Status: "Booked" })],
+      [bookingRoom({ Price: 2000000, PriceTC: 2000000, Status: "Available" })],
+    );
+    expect(plan.updates).toHaveLength(1);
+    const u = plan.updates[0];
+    expect(u.changed.price).toEqual({ from: 2000000, to: 2626816.5 });
+    expect(u.changed.status).toEqual({ from: "Available", to: "Booked" });
+    expect(u.row).toEqual({ Project: "OLYMPUS", Building: "APOLLO", Room: "A101", Price: 2626816.5, "Price TC": 2626816.5, "Price FQ": 2626816.5, "Price TQ": 2626816.5, Status: "Booked" });
+    expect(u.row.Customer).toBeUndefined();
+    expect(plan.conflicts).toEqual([]);
+  });
+  it("counts identical rows as unchanged (price tolerance 1 baht)", () => {
+    const plan = planRoomSync([mangoRow({ Price: "2000000.4" })], [bookingRoom()]);
+    expect(summarizePlan(plan)).toMatchObject({ update: 0, unchanged: 1 });
+  });
+  it("reports a conflict when Mango overwrites an active booking", () => {
+    const plan = planRoomSync(
+      [mangoRow({ Status: "Available" })],
+      [bookingRoom({ Status: "Waiting Payment", Customer: "Somchai", BookingID: "BK1" })],
+    );
+    expect(plan.updates).toHaveLength(1);
+    expect(plan.conflicts[0]).toMatchObject({ room: "A101", bookingStatus: "Waiting Payment", mangoStatus: "Available", customer: "Somchai", bookingId: "BK1" });
+  });
+  it("lists rooms missing on each side without creating anything", () => {
+    const plan = planRoomSync(
+      [mangoRow(), mangoRow({ Room: "999" })],
+      [bookingRoom(), bookingRoom({ Room: "A777" }), { ...bookingRoom({ Project: "MARINA", Building: "MGB", Room: "1001" }) }],
+    );
+    expect(plan.missingInBooking).toEqual([{ project: "OLYMPUS", building: "APOLLO", room: "999", type: "1 Bedroom", price: "2000000", status: "Available" }]);
+    expect(plan.missingInMango).toEqual([{ project: "OLYMPUS", building: "APOLLO", room: "A777", status: "Available" }]); // ไม่รวมโครงการที่ Mango ไม่มี
+  });
+  it("honours the field selection", () => {
+    const rows = [mangoRow({ Price: "3000000", Status: "Booked", Type: "2 Bedroom", Floor: "9" })];
+    const cur = [bookingRoom()];
+    expect(planRoomSync(rows, cur, { fields: ["price"] }).updates[0].changed).toEqual({ price: { from: 2000000, to: 3000000 } });
+    const statusOnly = planRoomSync(rows, cur, { fields: ["status"] }).updates[0];
+    expect(Object.keys(statusOnly.changed)).toEqual(["status"]);
+    expect(statusOnly.row.Price).toBeUndefined();
+    const layout = planRoomSync(rows, cur, { fields: ["layout"] }).updates[0];
+    expect(layout.changed).toEqual({ type: { from: "1 Bedroom", to: "2 Bedroom" }, floor: { from: "1", to: "9" } });
+  });
+  it("skips rows whose price is blank in Mango", () => {
+    const plan = planRoomSync([mangoRow({ Price: "" })], [bookingRoom({ Price: 1234567, PriceTC: 1234567 })]);
+    expect(summarizePlan(plan)).toMatchObject({ update: 0, unchanged: 1 });
+  });
+});
+
+describe("planRoomSync — stale customer data", () => {
+  it("flags rooms that become Available while Booking still holds customer data", () => {
+    const plan = planRoomSync(
+      [{ Project: "OLYMPUS", Building: "APOLLO", Room: "102", Status: "Available", Price: "", Type: "", Floor: "" }],
+      [{ Project: "OLYMPUS", Building: "APOLLO", Room: "A102", Status: "Booked", Customer: "Anan", Mobile: "0812345678", BookingID: "BK-9", PriceTC: 1, Type: "", Floor: "" }],
+    );
+    expect(plan.staleCustomer).toEqual([{ project: "OLYMPUS", building: "APOLLO", room: "A102", customer: "Anan", mobile: "0812345678", bookingId: "BK-9", wasStatus: "Booked" }]);
+    expect(summarizePlan(plan)).toMatchObject({ update: 1, conflicts: 1, staleCustomer: 1 });
+  });
+  it("does not flag a room that had no customer data", () => {
+    const plan = planRoomSync(
+      [{ Project: "OLYMPUS", Building: "APOLLO", Room: "103", Status: "Available" }],
+      [{ Project: "OLYMPUS", Building: "APOLLO", Room: "A103", Status: "Reserved", Customer: "", Mobile: "", BookingID: "" }],
+    );
+    expect(plan.staleCustomer).toEqual([]);
+  });
+});

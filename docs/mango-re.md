@@ -104,3 +104,96 @@ node scripts/mango-to-booking.mjs mango-probe-report-units-preview.csv
 คอลัมน์อื่นของ Booking (ขนาด วิว ทิศ โควตา เอเจนซี่ รูป) จะไม่ถูกทับ
 
 **แนะนำ**: รอบแรกนำเข้าด้วยโหมด **Update existing only** แล้วตรวจหน้า preview ก่อน เพื่อไม่ให้สร้างห้องใหม่โดยไม่ตั้งใจ
+
+## 8. ซิงก์อัตโนมัติ Mango → Booking
+
+`scripts/sync-mango-rooms.mjs` (`npm run mango:sync`) ดึงข้อมูลจาก Mango แล้วอัปเดตห้องใน Booking ตามกติกาที่ตกลงไว้:
+
+* **Mango เป็นต้นทางความจริง** — เมื่อข้อมูลขัดกัน ใช้ค่าจาก Mango
+* อัปเดตเฉพาะ **ราคา / สถานะ / ประเภทห้อง-ชั้น** เท่านั้น
+  ไม่แตะ ข้อมูลลูกค้า เบอร์โทร เซลส์ เอเจนซี่ โควตา ขนาด วิว ทิศ รูป และหมายเหตุ
+* **ไม่สร้างห้องใหม่** (ใช้ import โหมด `update`) ห้องที่ Mango มีแต่ Booking ไม่มี → รายงานอย่างเดียว
+* ห้องที่ Booking กำลังจองอยู่ (Pending / Waiting Payment / Reserved / Booked) แล้ว Mango บอกต่าง
+  **จะถูกทับตาม Mango** และถูกบันทึกไว้ในส่วน "overwrite active bookings" ของทุกรอบ
+
+### ตัวแปรแวดล้อม
+
+| ตัวแปร | ความหมาย |
+|---|---|
+| `MANGO_USER` / `MANGO_PASS` | บัญชี Mango (ควรเป็น service account อ่านอย่างเดียว) |
+| `MANGO_BASE_URL` / `MANGO_MAINCODE` | ค่าเริ่มต้น production.re / `MG1` |
+| `BOOKING_API_URL` | ค่าเริ่มต้น `https://booking.chaithanin.com` |
+| `BOOKING_USER` / `BOOKING_PASSWORD` | บัญชี Booking ที่มีสิทธิ์ `room.import_export` |
+| `DRY_RUN=1` | ดูผลอย่างเดียว ไม่เขียน — **ใช้กับรอบแรกเสมอ** |
+| `PROJECTS` | จำกัดโครงการ เช่น `"OLYMPUS,Project LOVEIT"` |
+| `FIELDS` | เลือกสิ่งที่ซิงก์ จาก `price,status,layout` (ค่าเริ่มต้น: ทั้งสาม) |
+| `REPORT` | เขียนรายงานละเอียดเป็นไฟล์ JSON |
+| `MAX_CONFLICTS` | ถ้าจะทับการจองที่ยังใช้งานอยู่เกินจำนวนนี้ ให้หยุดไว้ก่อน (ค่าเริ่มต้น 50, `0` = ไม่จำกัด) |
+
+### ลองก่อนใช้จริง
+
+```bash
+export MANGO_USER=... MANGO_PASS=... BOOKING_USER=... BOOKING_PASSWORD=...
+DRY_RUN=1 REPORT=sync-report.json npm run mango:sync
+```
+
+อ่านบรรทัดสรุปและ `sync-report.json` ให้ครบก่อน โดยเฉพาะ `conflicts` (ห้องที่จะถูกทับ) และ
+`staleCustomer` (ห้องที่จะกลายเป็นว่าง แต่ยังมีชื่อลูกค้าค้างใน Booking — ต้องไปลบเองที่ Room Management)
+
+### ตั้งเป็น Cloud Run Job รายวัน (โปรเจกต์ ctn-booking)
+
+รันใน Cloud Shell ทีละบล็อก
+
+```bash
+PROJECT_ID=ctn-booking
+REGION=asia-southeast1
+IMAGE=$REGION-docker.pkg.dev/$PROJECT_ID/booking/booking:latest
+gcloud config set project $PROJECT_ID
+```
+
+เก็บรหัสผ่านใน Secret Manager (พิมพ์ค่าเมื่อระบบถาม — อย่าพิมพ์ต่อท้ายคำสั่ง)
+
+```bash
+read -p  "Mango user: "     MANGO_USER
+read -sp "Mango password: " MANGO_PASS; echo
+read -p  "Booking user: "     BOOKING_USER
+read -sp "Booking password: " BOOKING_PASSWORD; echo
+
+printf %s "$MANGO_USER"       | gcloud secrets create mango-sync-user     --data-file=- 2>/dev/null || printf %s "$MANGO_USER"       | gcloud secrets versions add mango-sync-user     --data-file=-
+printf %s "$MANGO_PASS"       | gcloud secrets create mango-sync-password --data-file=- 2>/dev/null || printf %s "$MANGO_PASS"       | gcloud secrets versions add mango-sync-password --data-file=-
+printf %s "$BOOKING_USER"     | gcloud secrets create booking-sync-user     --data-file=- 2>/dev/null || printf %s "$BOOKING_USER"     | gcloud secrets versions add booking-sync-user     --data-file=-
+printf %s "$BOOKING_PASSWORD" | gcloud secrets create booking-sync-password --data-file=- 2>/dev/null || printf %s "$BOOKING_PASSWORD" | gcloud secrets versions add booking-sync-password --data-file=-
+unset MANGO_USER MANGO_PASS BOOKING_USER BOOKING_PASSWORD
+```
+
+สร้าง Job (รอบแรกตั้ง `DRY_RUN=1` ไว้ก่อน)
+
+```bash
+SA=booking-run@$PROJECT_ID.iam.gserviceaccount.com
+gcloud run jobs create mango-room-sync \
+  --image=$IMAGE --region=$REGION --service-account=$SA \
+  --command=node --args=scripts/sync-mango-rooms.mjs \
+  --set-env-vars=BOOKING_API_URL=https://booking.chaithanin.com,DRY_RUN=1,MAX_CONFLICTS=50 \
+  --set-secrets=MANGO_USER=mango-sync-user:latest,MANGO_PASS=mango-sync-password:latest,BOOKING_USER=booking-sync-user:latest,BOOKING_PASSWORD=booking-sync-password:latest \
+  --max-retries=1 --task-timeout=15m
+
+gcloud run jobs execute mango-room-sync --region=$REGION --wait
+gcloud logging read 'resource.type=cloud_run_job AND resource.labels.job_name=mango-room-sync' --limit=40 --format='value(textPayload)'
+```
+
+เมื่อผล DRY_RUN ถูกต้องแล้ว ปิด dry-run และตั้งเวลา 06:00 ทุกวัน (เวลาไทย)
+
+```bash
+gcloud run jobs update mango-room-sync --region=$REGION --update-env-vars=DRY_RUN=0
+
+gcloud scheduler jobs create http mango-room-sync-daily \
+  --location=$REGION --schedule="0 6 * * *" --time-zone="Asia/Bangkok" \
+  --uri="https://$REGION-run.googleapis.com/apis/run.googleapis.com/v1/namespaces/$PROJECT_ID/jobs/mango-room-sync:run" \
+  --http-method=POST --oauth-service-account-email=$SA
+```
+
+**หลัง deploy Booking ทุกครั้ง** ต้องชี้ Job ไปที่ image ใหม่:
+
+```bash
+gcloud run jobs update mango-room-sync --region=$REGION --image=$IMAGE
+```

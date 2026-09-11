@@ -1,0 +1,104 @@
+#!/usr/bin/env node
+/**
+ * ซิงก์ห้องจาก Mango RE → Booking (Mango เป็นต้นทางความจริง)
+ *
+ *   MANGO_USER=… MANGO_PASS=… BOOKING_USER=… BOOKING_PASSWORD=… node scripts/sync-mango-rooms.mjs
+ *
+ * อัปเดตเฉพาะ **ราคา / สถานะ / ประเภท-ชั้น** ของห้องที่มีอยู่แล้วใน Booking
+ *   - ไม่สร้างห้องใหม่ (โหมด import "update") ห้องที่ Mango มีแต่ Booking ไม่มี → รายงานอย่างเดียว
+ *   - ไม่แตะข้อมูลลูกค้า เบอร์โทร เซลส์ เอเจนซี่ โควตา ขนาด วิว ทิศ รูป
+ *   - ห้องที่ Booking กำลังจองอยู่ (Pending / Waiting Payment / Reserved / Booked) แล้ว Mango บอกต่าง
+ *     จะถูกอัปเดตตาม Mango ตามกติกาที่ตกลงไว้ และถูกบันทึกไว้ในส่วน "ทับการจอง" ของรายงานทุกครั้ง
+ *
+ * env:
+ *   MANGO_USER, MANGO_PASS                 บัญชี Mango (ควรเป็น service account อ่านอย่างเดียว)
+ *   MANGO_BASE_URL, MANGO_MAINCODE         ค่าเริ่มต้น production.re / MG1
+ *   BOOKING_API_URL                        ค่าเริ่มต้น https://booking.chaithanin.com
+ *   BOOKING_USER, BOOKING_PASSWORD         บัญชี Booking ที่มีสิทธิ์ room.import_export
+ *   DRY_RUN=1                              ดูผลอย่างเดียว ไม่เขียน (แนะนำสำหรับรอบแรก)
+ *   PROJECTS="OLYMPUS,Project LOVEIT"      จำกัดโครงการ (ชื่อฝั่ง Booking)
+ *   FIELDS="price,status,layout"           เลือกสิ่งที่ซิงก์ (ค่าเริ่มต้น: ทั้งสาม)
+ *   REPORT=path.json                       เขียนรายงานละเอียดเป็นไฟล์
+ *   MAX_CONFLICTS=50                       ถ้าจะทับการจองมากกว่านี้ ให้หยุดไว้ก่อน (กันข้อมูลเพี้ยน) 0 = ไม่จำกัด
+ */
+import { writeFileSync } from "node:fs";
+import { createMangoClient } from "./lib/mangoClient.mjs";
+import { analyzeUnits, mangoRowsToBooking } from "./lib/mangoProbe.mjs";
+import { SYNCABLE_FIELDS, planRoomSync, summarizePlan } from "./lib/mangoSync.mjs";
+
+const env = (k, d = "") => (process.env[k] ?? d).trim();
+const MANGO_USER = env("MANGO_USER");
+const MANGO_PASS = env("MANGO_PASS");
+const BOOKING = env("BOOKING_API_URL", "https://booking.chaithanin.com").replace(/\/$/, "");
+const BOOKING_USER = env("BOOKING_USER");
+const BOOKING_PASSWORD = env("BOOKING_PASSWORD");
+const DRY = ["1", "true", "yes"].includes(env("DRY_RUN").toLowerCase());
+const PROJECTS = env("PROJECTS") ? env("PROJECTS").split(",").map((s) => s.trim()).filter(Boolean) : null;
+const FIELDS = env("FIELDS") ? env("FIELDS").split(",").map((s) => s.trim().toLowerCase()).filter((f) => SYNCABLE_FIELDS.includes(f)) : SYNCABLE_FIELDS;
+const REPORT = env("REPORT");
+const MAX_CONFLICTS = Number(env("MAX_CONFLICTS", "50"));
+
+const missing = [["MANGO_USER", MANGO_USER], ["MANGO_PASS", MANGO_PASS], ["BOOKING_USER", BOOKING_USER], ["BOOKING_PASSWORD", BOOKING_PASSWORD]].filter(([, v]) => !v).map(([k]) => k);
+if (missing.length) { console.error(`Missing env: ${missing.join(", ")}`); process.exit(2); }
+
+const log = (...a) => console.log(new Date().toISOString(), ...a);
+
+async function bookingCall(path, opts = {}, token) {
+  const res = await fetch(`${BOOKING}${path}`, {
+    ...opts,
+    headers: { Accept: "application/json", ...(opts.body ? { "Content-Type": "application/json" } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(opts.headers || {}) },
+  });
+  const text = await res.text();
+  let body = null; try { body = text ? JSON.parse(text) : null; } catch { body = { raw: text.slice(0, 200) }; }
+  if (!res.ok) throw new Error(`${opts.method || "GET"} ${path} → ${res.status} ${JSON.stringify(body).slice(0, 300)}`);
+  return body;
+}
+
+try {
+  // 1. Mango
+  const mango = createMangoClient({ baseUrl: env("MANGO_BASE_URL") || undefined, user: MANGO_USER, password: MANGO_PASS, maincode: env("MANGO_MAINCODE") || undefined });
+  const auth = await mango.login();
+  log(`Mango: logged in (${auth.method}, ${auth.maincode})`);
+  const datasets = await mango.fetchDatasets();
+  const study = analyzeUnits(datasets);
+  log(`Mango: ${study.summary.roomRows} units in ${study.summary.projectRows} projects / ${study.summary.buildingRows} buildings`);
+  const { rows: mangoRows, skipped } = mangoRowsToBooking(study.preview, { onlyProjects: PROJECTS });
+  if (skipped.unmappedProject) log(`⚠ Mango: ${skipped.unmappedProject} rows have a project name that is not in MANGO_PROJECT_MAP`);
+  log(`Mango: ${mangoRows.length} rows mapped to Booking projects${PROJECTS ? ` (limited to ${PROJECTS.join(", ")})` : ""}`);
+
+  // 2. Booking
+  const login = await bookingCall("/api/auth/login", { method: "POST", body: JSON.stringify({ username: BOOKING_USER, password: BOOKING_PASSWORD }) });
+  const token = login?.token;
+  if (!token) throw new Error("Booking login returned no token");
+  const rooms = (await bookingCall("/api/rooms", {}, token))?.data ?? [];
+  log(`Booking: ${rooms.length} rooms loaded`);
+
+  // 3. แผนการอัปเดต
+  const plan = planRoomSync(mangoRows, rooms, { fields: FIELDS });
+  const s = summarizePlan(plan);
+  log(`Plan (fields: ${FIELDS.join(", ")}): update ${s.update}, unchanged ${s.unchanged}, overwrite active bookings ${s.conflicts}, stale customer data ${s.staleCustomer}, only in Mango ${s.missingInBooking}, only in Booking ${s.missingInMango}`);
+  for (const [project, b] of Object.entries(plan.byProject)) log(`  ${project}: ${b.updates} rooms (price ${b.price}, status ${b.status}, layout ${b.layout})`);
+  for (const c of plan.conflicts.slice(0, 20)) log(`  ⚠ overwrite ${c.project}/${c.building}/${c.room}: ${c.bookingStatus} → ${c.mangoStatus}${c.customer ? ` (customer ${c.customer})` : ""}${c.bookingId ? ` [${c.bookingId}]` : ""}`);
+  if (plan.conflicts.length > 20) log(`  … and ${plan.conflicts.length - 20} more (see the report file)`);
+  if (plan.staleCustomer.length) log(`  ℹ ${plan.staleCustomer.length} rooms become Available but still hold customer data in Booking (this sync never touches customer fields — clear them in Room Management if needed)`);
+
+  if (REPORT) {
+    writeFileSync(REPORT, JSON.stringify({ generatedAt: new Date().toISOString(), dryRun: DRY, fields: FIELDS, projects: PROJECTS, summary: s, byProject: plan.byProject, conflicts: plan.conflicts, staleCustomer: plan.staleCustomer, missingInBooking: plan.missingInBooking, missingInMango: plan.missingInMango, updates: plan.updates.map((u) => ({ project: u.project, building: u.building, room: u.room, changed: u.changed })) }, null, 2));
+    log(`report: ${REPORT}`);
+  }
+
+  if (!plan.updates.length) { log("Nothing to update."); process.exit(0); }
+  if (MAX_CONFLICTS > 0 && plan.conflicts.length > MAX_CONFLICTS) {
+    console.error(`หยุดไว้ก่อน: จะทับการจองที่ยังใช้งานอยู่ ${plan.conflicts.length} ห้อง (เกิน MAX_CONFLICTS=${MAX_CONFLICTS}) — ตรวจรายงานก่อน แล้วรันซ้ำด้วย MAX_CONFLICTS ที่สูงขึ้นหรือ 0`);
+    process.exit(1);
+  }
+  if (DRY) { log("DRY_RUN: ไม่เขียนอะไรลง Booking"); process.exit(0); }
+
+  // 4. เขียนกลับด้วย import โหมด update (ไม่สร้างห้องใหม่)
+  const res = await bookingCall("/api/admin/rooms/import", { method: "POST", body: JSON.stringify({ rooms: plan.updates.map((u) => u.row), mode: "update" }) }, token);
+  log(`Done: updated ${res.updated}, skipped ${res.skipped}, total ${res.total}`);
+  if (res.skipped) log(`⚠ ${res.skipped} rows were skipped (room not found in Booking)`);
+} catch (e) {
+  console.error(`sync-mango-rooms failed: ${e instanceof Error ? e.message : String(e)}`);
+  process.exit(1);
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BOOKING_FIELDS, CookieJar, coverage, extractEmbeddedJson, extractEndpointHints, extractEndpoints, extractScriptSrcs, fillRate, findStringsContaining, indexLastTransaction, isReadOnlyEndpoint, isVendorScript, mapDataRows, mask, maskRow, parseLoginForm, proposeBookingStatus, resolveActionUrl, summarizeColumns, unwrap } from "./mangoProbe.mjs";
+import { BOOKING_FIELDS, CookieJar, coverage, extractEmbeddedJson, extractEndpointHints, extractEndpoints, extractScriptSrcs, fillRate, findStringsContaining, indexLastTransaction, indexMapStatuses, isReadOnlyEndpoint, isVendorScript, mapDataRows, mask, maskRow, parseLoginForm, proposeBookingStatus, resolveActionUrl, summarizeColumns, unwrap } from "./mangoProbe.mjs";
 
 const LOGIN_HTML = `<html><body>
 <form id="search" action="/x" method="get"><input type="text" name="q"></form>
@@ -384,5 +384,32 @@ describe("summarizeColumns", () => {
     const byCol = Object.fromEntries(summarizeColumns(rows, 1).map((c) => [c.column, c]));
     expect(byCol.status.values).toBeNull();
     expect(summarizeColumns(rows)[1].values).toEqual({ A: 1, H: 1 });
+  });
+});
+
+describe("indexMapStatuses", () => {
+  const rows = [
+    { room: "A101", area_code: "APOLLO", status_name: "ว่าง" },
+    { room: "101", area_code: "BARCELON", status_name: "Holding" },
+    { room: "302", area_code: "APOLLO", status_name: "ใบจอง" },
+  ];
+  it("เดาคอลัมน์ยูนิต สถานะ และอาคารได้", () => {
+    const idx = indexMapStatuses(rows);
+    expect(idx.unitKey).toBe("room");
+    expect(idx.statusKey).toBe("status_name");
+    expect(idx.buildingKey).toBe("area_code");
+  });
+  it("ทำดัชนีด้วยอาคาร+รหัสห้อง โดยตัดตัวอักษรนำหน้าออก", () => {
+    const idx = indexMapStatuses(rows);
+    expect(idx.byBuildingCode.get("APOLLO::101")).toBe("ว่าง");
+    expect(idx.byBuildingCode.get("BARCELON::101")).toBe("Holding");
+  });
+  it("ดัชนีรหัสห้องล้วนเก็บเฉพาะรหัสที่ไม่ซ้ำข้ามอาคาร", () => {
+    const idx = indexMapStatuses(rows);
+    expect(idx.byCode.has("101")).toBe(false);
+    expect(idx.byCode.get("302")).toBe("ใบจอง");
+  });
+  it("นับจำนวนแต่ละสถานะ", () => {
+    expect(indexMapStatuses(rows).tally).toEqual({ "ว่าง": 1, Holding: 1, "ใบจอง": 1 });
   });
 });

@@ -27,8 +27,8 @@
  */
 import { writeFileSync } from "node:fs";
 import { createMangoClient } from "./lib/mangoClient.mjs";
-import { analyzeUnits, mangoRowsToBooking } from "./lib/mangoProbe.mjs";
-import { PRICE_MODES, SYNCABLE_FIELDS, planRoomSync, summarizePlan } from "./lib/mangoSync.mjs";
+import { analyzeUnits, indexMapStatuses, mangoRowsToBooking, mapDataRows } from "./lib/mangoProbe.mjs";
+import { PRICE_MODES, SYNCABLE_FIELDS, applyMapStatuses, planRoomSync, summarizePlan } from "./lib/mangoSync.mjs";
 
 const env = (k, d = "") => (process.env[k] ?? d).trim();
 const MANGO_USER = env("MANGO_USER");
@@ -42,6 +42,8 @@ const FIELDS = env("FIELDS") ? env("FIELDS").split(",").map((s) => s.trim().toLo
 const PRICE_MODE = PRICE_MODES.includes(env("PRICE_MODE").toLowerCase()) ? env("PRICE_MODE").toLowerCase() : "ratio";
 const REPORT = env("REPORT");
 const MAX_CONFLICTS = Number(env("MAX_CONFLICTS", "50"));
+/** ใช้ mapeditor/mapdata เป็นตัวตัดสินสถานะ (ปิดด้วย MAP_STATUS=0) — ชุดธุรกรรมไม่มี Holding */
+const USE_MAP_STATUS = !["0", "false", "no"].includes(env("MAP_STATUS").toLowerCase());
 
 const missing = [["MANGO_USER", MANGO_USER], ["MANGO_PASS", MANGO_PASS], ["BOOKING_USER", BOOKING_USER], ["BOOKING_PASSWORD", BOOKING_PASSWORD]].filter(([, v]) => !v).map(([k]) => k);
 if (missing.length) { console.error(`Missing env: ${missing.join(", ")}`); process.exit(2); }
@@ -67,9 +69,41 @@ try {
   const datasets = await mango.fetchDatasets();
   const study = analyzeUnits(datasets);
   log(`Mango: ${study.summary.roomRows} units in ${study.summary.projectRows} projects / ${study.summary.buildingRows} buildings`);
-  const { rows: mangoRows, skipped } = mangoRowsToBooking(study.preview, { onlyProjects: PROJECTS });
+  const { rows: mangoRowsRaw, skipped } = mangoRowsToBooking(study.preview, { onlyProjects: PROJECTS });
   if (skipped.unmappedProject) log(`⚠ Mango: ${skipped.unmappedProject} rows have a project name that is not in MANGO_PROJECT_MAP`);
-  log(`Mango: ${mangoRows.length} rows mapped to Booking projects${PROJECTS ? ` (limited to ${PROJECTS.join(", ")})` : ""}`);
+  log(`Mango: ${mangoRowsRaw.length} rows mapped to Booking projects${PROJECTS ? ` (limited to ${PROJECTS.join(", ")})` : ""}`);
+
+  // 1b. สถานะจากหน้าผังโครงการ — แหล่งเดียวที่มี Holding (All_Transaction_Data ไม่มี)
+  let mangoRows = mangoRowsRaw;
+  let mapInfo = null;
+  if (USE_MAP_STATUS) {
+    const codes = [...new Set(study.rooms.map((r) => String(r.projectCode ?? "").trim()).filter(Boolean))];
+    const merged = { byBuildingCode: new Map(), byCode: new Map(), tally: {}, rows: 0 };
+    for (const code of codes) {
+      try {
+        const rows = mapDataRows(await mango.fetchMapData(code));
+        const idx = indexMapStatuses(rows);
+        for (const [k, v] of idx.byBuildingCode) merged.byBuildingCode.set(k, v);
+        for (const [k, v] of idx.byCode) if (!merged.byCode.has(k)) merged.byCode.set(k, v);
+        for (const [k, v] of Object.entries(idx.tally)) merged.tally[k] = (merged.tally[k] || 0) + v;
+        merged.rows += idx.rows;
+        log(`Mango map ${code}: ${idx.rows} units (unit=${idx.unitKey ?? "?"}, status=${idx.statusKey ?? "?"}, building=${idx.buildingKey ?? "?"})`);
+      } catch (e) {
+        log(`⚠ Mango map ${code}: อ่านไม่ได้ (${String(e?.message || e).slice(0, 120)}) — ใช้สถานะจากชุดธุรกรรมแทน`);
+      }
+    }
+    if (merged.rows) {
+      mapInfo = applyMapStatuses(mangoRowsRaw, merged);
+      mangoRows = mapInfo.rows;
+      log(`Mango map: ${merged.rows} units, matched ${mapInfo.matched}, unmatched ${mapInfo.unmatched}, status corrected ${mapInfo.changedStatus.length}`);
+      log(`  สถานะที่ Mango ส่งมา: ${Object.entries(merged.tally).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k}=${v}`).join(", ") || "(ไม่มี)"}`);
+      if (Object.keys(mapInfo.unknownStatuses).length) {
+        log(`  ⚠ สถานะที่ยังไม่รู้จัก ${Object.entries(mapInfo.unknownStatuses).map(([k, v]) => `"${k}"=${v}`).join(", ")} — ${mapInfo.skipped.length} ห้องจะไม่ถูกซิงก์สถานะ (ไม่เดา) เพิ่มค่าเหล่านี้ลง MANGO_MAP_STATUS เมื่อยืนยันความหมายแล้ว`);
+      }
+    } else {
+      log("⚠ Mango map: ไม่ได้ข้อมูลเลย — ใช้สถานะจากชุดธุรกรรมแทน (ห้อง Holding จะกลายเป็น Available)");
+    }
+  }
 
   // 2. Booking
   const login = await bookingCall("/api/auth/login", { method: "POST", body: JSON.stringify({ username: BOOKING_USER, password: BOOKING_PASSWORD }) });
@@ -89,7 +123,8 @@ try {
   if (plan.staleCustomer.length) log(`  ℹ ${plan.staleCustomer.length} rooms become Available but still hold customer data in Booking (this sync never touches customer fields — clear them in Room Management if needed)`);
 
   if (REPORT) {
-    writeFileSync(REPORT, JSON.stringify({ generatedAt: new Date().toISOString(), dryRun: DRY, fields: FIELDS, priceMode: PRICE_MODE, projects: PROJECTS, summary: s, byProject: plan.byProject, conflicts: plan.conflicts, staleCustomer: plan.staleCustomer, quotaPriceDrift: plan.quotaPriceDrift, missingInBooking: plan.missingInBooking, missingInMango: plan.missingInMango, updates: plan.updates.map((u) => ({ project: u.project, building: u.building, room: u.room, changed: u.changed })) }, null, 2));
+    writeFileSync(REPORT, JSON.stringify({ generatedAt: new Date().toISOString(), dryRun: DRY, fields: FIELDS, priceMode: PRICE_MODE, projects: PROJECTS, summary: s,
+      mapStatus: mapInfo ? { matched: mapInfo.matched, unmatched: mapInfo.unmatched, corrected: mapInfo.changedStatus.length, unknownStatuses: mapInfo.unknownStatuses, skipped: mapInfo.skipped } : null, byProject: plan.byProject, conflicts: plan.conflicts, staleCustomer: plan.staleCustomer, quotaPriceDrift: plan.quotaPriceDrift, missingInBooking: plan.missingInBooking, missingInMango: plan.missingInMango, updates: plan.updates.map((u) => ({ project: u.project, building: u.building, room: u.room, changed: u.changed })) }, null, 2));
     log(`report: ${REPORT}`);
   }
 

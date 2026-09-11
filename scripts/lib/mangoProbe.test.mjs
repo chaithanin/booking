@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BOOKING_FIELDS, CookieJar, coverage, extractEmbeddedJson, extractEndpointHints, extractEndpoints, extractScriptSrcs, fillRate, findStringsContaining, indexLastTransaction, isReadOnlyEndpoint, isVendorScript, mask, maskRow, parseLoginForm, proposeBookingStatus, resolveActionUrl, unwrap } from "./mangoProbe.mjs";
+import { BOOKING_FIELDS, CookieJar, coverage, extractEmbeddedJson, extractEndpointHints, extractEndpoints, extractScriptSrcs, fillRate, findStringsContaining, indexLastTransaction, isReadOnlyEndpoint, isVendorScript, mapDataRows, mask, maskRow, parseLoginForm, proposeBookingStatus, resolveActionUrl, summarizeColumns, unwrap } from "./mangoProbe.mjs";
 
 const LOGIN_HTML = `<html><body>
 <form id="search" action="/x" method="get"><input type="text" name="q"></form>
@@ -351,5 +351,38 @@ describe("findStringsContaining", () => {
   });
   it("คำค้นว่างคืนรายการว่าง", () => {
     expect(findStringsContaining(js, "")).toEqual([]);
+  });
+});
+
+describe("mapDataRows", () => {
+  it("แกะโครงสร้างที่ซ้อนตามชั้นออกมาเป็นรายการยูนิต", () => {
+    const payload = { success: true, error: null, data: { floors: [
+      { floor: 1, units: [{ room: "101", status: "A" }, { room: "102", status: "H" }] },
+      { floor: 2, units: [{ room: "201", status: "A" }] },
+    ] } };
+    const rows = mapDataRows(payload);
+    expect(rows).toHaveLength(3);
+    expect(rows.map((r) => r.room)).toEqual(["101", "102", "201"]);
+  });
+  it("รับ array ตรงๆ ได้ และตัดแถวที่ไม่ใช่ยูนิตออก", () => {
+    const rows = mapDataRows([{ unit_code: "A101" }, { legend: "สีเขียว" }]);
+    expect(rows).toHaveLength(1);
+  });
+  it("payload ที่ไม่มียูนิตคืนรายการว่าง", () => {
+    expect(mapDataRows({ data: { legend: [{ color: "green" }] } })).toEqual([]);
+  });
+});
+
+describe("summarizeColumns", () => {
+  const rows = [{ room: "101", status: "A", note: "" }, { room: "102", status: "H", note: "x" }];
+  it("บอก % ที่มีค่าและจำนวนค่าไม่ซ้ำของแต่ละคอลัมน์", () => {
+    const byCol = Object.fromEntries(summarizeColumns(rows).map((c) => [c.column, c]));
+    expect(byCol.status.distinct).toBe(2);
+    expect(byCol.note.fillRate).toBe(50);
+  });
+  it("แจกแจงค่าเฉพาะคอลัมน์ที่มีค่าไม่กี่แบบ", () => {
+    const byCol = Object.fromEntries(summarizeColumns(rows, 1).map((c) => [c.column, c]));
+    expect(byCol.status.values).toBeNull();
+    expect(summarizeColumns(rows)[1].values).toEqual({ A: 1, H: 1 });
   });
 });

@@ -144,6 +144,26 @@ export function createMangoClient(opts) {
     return getJson("Api/Public/LastTransaction", { maincode: MAINCODE, pre_event2: preEvent2, pre_event: preEvent }, { Referer: referer });
   }
 
+  /**
+   * ข้อมูลยูนิตของหน้าผังโครงการ (mapeditor/mapdata) — แหล่งที่หน้ารายการยูนิตใช้จริง
+   * เป็นแหล่งเดียวที่มีสถานะ Holding ซึ่ง All_Transaction_Data ไม่มี
+   * @param {string} preEvent2 รหัสโครงการ เช่น 2026001
+   * @param {{status?: string, area?: string, floor?: boolean|string}} opts
+   *   status ค่าว่าง = ทุกสถานะ (หน้าเว็บส่ง A ตอนเปิดแท็บว่าง)
+   *   area   ค่าว่าง = ทุกอาคาร
+   *   floor  true = แยกตามชั้น
+   */
+  async function fetchMapData(preEvent2, opts = {}) {
+    if (!jar.has("re_module")) jar.set("re_module", "REWEB");
+    const referer = `${BASE}/rex_trn_sale/trn_sale_020100_show_units?pre_event2=${encodeURIComponent(preEvent2)}`;
+    return getJson("mapeditor/mapdata", {
+      pre_event2: preEvent2,
+      status: opts.status ?? "",
+      area: opts.area ?? "",
+      floor: opts.floor === undefined ? "true" : String(opts.floor),
+    }, { Referer: referer });
+  }
+
   /** รายชื่อโครงการพร้อมรหัส pre_event2 (ไว้หาว่ารหัสของโครงการที่ต้องการคืออะไร) */
   async function listProjects() {
     const data = await getJson("RE/MasterX/ProjectData_ProjectModal", { show_zero_unit: "Y", show_unit: "N", text: "", skip: 0, take: "" });
@@ -157,5 +177,5 @@ export function createMangoClient(opts) {
     return [...seen.values()];
   }
 
-  return { base: BASE, maincode: MAINCODE, jar, request, getJson, checkAuth, login, fetchDatasets, fetchLastTransaction, listProjects, lastResponse };
+  return { base: BASE, maincode: MAINCODE, jar, request, getJson, checkAuth, login, fetchDatasets, fetchLastTransaction, fetchMapData, listProjects, lastResponse };
 }

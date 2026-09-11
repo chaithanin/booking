@@ -22,6 +22,7 @@ import { getSalesUsers } from "./constants/sales";
 import { formatCurrency, formatDisplayPrice, cn, getRoomPrice, getBookingFee, formatRoomType, APP_CACHE_BUSTER, parseRoomCode } from "./lib/utils";
 import { getMarinaFloorMap, getMarinaPlanUrl, isMarinaRoom } from "./marina";
 import { HARMONIA_FLOORS, HARMONIA_PROJECT_NAME, getHarmoniaFloorMap, getHarmoniaPlanUrl, harmoniaFloor } from "./harmonia";
+import { OLYMPUS_FLOORS, OLYMPUS_PROJECT_NAME, getOlympusFloorMap, getOlympusPlanUrl, olympusBuildingOf, olympusFloor } from "./olympus";
 import { useT } from "./i18n";
 import { ChangePasswordModal } from "./components/ChangePasswordModal";
 import {
@@ -1476,6 +1477,9 @@ export default function App() {
         } else if (activeProject === "harmonia") {
           const sf = parseInt(String(selectedFloor), 10);
           result = result.filter((r) => harmoniaFloor(r) === sf);
+        } else if (activeProject === "olympus") {
+          const sf = parseInt(String(selectedFloor), 10);
+          result = result.filter((r) => olympusFloor(r) === sf);
         } else {
           result = result.filter((r) => {
             const rf = String(r.Floor || "")
@@ -2807,7 +2811,7 @@ export default function App() {
                   </div>
                 )}
 
-                {activeProject === "harmonia" && (
+                {(activeProject === "harmonia" || activeProject === "olympus") && (
                   <div className="w-[62px] border-r flex flex-col items-center py-2 gap-1 overflow-y-auto shrink-0 transition-colors duration-500 bg-white border-slate-200">
                     <button
                       onClick={() => setSelectedFloor("ALL")}
@@ -2821,11 +2825,11 @@ export default function App() {
                       {t("ALL")}
                     </button>
                     <div className="w-8 border-t border-slate-200 my-1 shrink-0" />
-                    {HARMONIA_FLOORS.map((f) => {
-                      const count = visibleRooms.filter((r) => getProjectType(r) === "harmonia" && harmoniaFloor(r) === f).length;
+                    {(activeProject === "olympus" ? OLYMPUS_FLOORS : HARMONIA_FLOORS).map((f) => {
+                      const count = visibleRooms.filter((r) => getProjectType(r) === activeProject && (activeProject === "olympus" ? olympusFloor(r) : harmoniaFloor(r)) === f).length;
                       return (
                         <button
-                          key={`harmonia-floor-${f}`}
+                          key={`${activeProject}-floor-${f}`}
                           onClick={() => setSelectedFloor(String(f))}
                           className={cn(
                             "w-11 h-11 rounded-lg border font-display transition-all flex flex-col items-center justify-center shrink-0",
@@ -3137,6 +3141,70 @@ export default function App() {
                         </div>
                       </div>
                     </div>
+                  ) : activeProject === "olympus" && selectedFloor !== "ALL" ? (
+                    (() => {
+                      const floorRooms = visibleRooms.filter((r) => getProjectType(r) === "olympus" && olympusFloor(r) === parseInt(String(selectedFloor), 10));
+                      const buildingsOnFloor = [...new Set(floorRooms.map((r) => olympusBuildingOf(r)).filter(Boolean))].sort();
+                      const currentBuilding = selectedBuilding !== "ALL" && olympusBuildingOf({ Building: selectedBuilding }) ? olympusBuildingOf({ Building: selectedBuilding }) : buildingsOnFloor[0] || "APOLLO";
+                      const planRooms = floorRooms.filter((r) => olympusBuildingOf(r) === currentBuilding);
+                      return (
+                        <div className="h-full w-full overflow-y-auto p-2 sm:p-4">
+                          <div className="flex flex-col min-h-full">
+                            {/* Olympus: แปลนแยกรายอาคาร (ภาพเดียวทุกชั้น) + ตัวเลือกอาคาร */}
+                            <div className="bg-white border border-slate-200/90 rounded-2xl shadow-sm p-3 sm:p-4 mb-4 flex flex-wrap items-center justify-between gap-3">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="text-[11px] font-black uppercase tracking-wider text-slate-400 mr-1 flex items-center gap-1">
+                                  <Building2 size={13} className="text-[#c9a84c]" />
+                                  {t("Building:")}
+                                </span>
+                                {(buildingsOnFloor.length ? buildingsOnFloor : ["APOLLO", "BARCELON", "CORSICA", "DELOS", "EDEN", "FLORENCE"]).map((b) => {
+                                  const isActive = currentBuilding === b;
+                                  const count = floorRooms.filter((r) => olympusBuildingOf(r) === b).length;
+                                  return (
+                                    <button
+                                      key={`olympus-building-${b}`}
+                                      onClick={() => setSelectedBuilding(b)}
+                                      className={cn(
+                                        "px-3 py-1 rounded-xl font-display text-xs font-bold transition-all border cursor-pointer",
+                                        isActive
+                                          ? "bg-slate-900 text-white border-slate-900 shadow-sm"
+                                          : "bg-slate-50 text-slate-600 hover:text-slate-900 hover:bg-slate-100 border-slate-200"
+                                      )}
+                                    >
+                                      {b} <span className={cn("text-[10px] font-medium", isActive ? "text-white/70" : "text-slate-400")}>({count})</span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                              <div className="text-xs font-bold text-slate-500">
+                                {t("Floor")} <span className="text-slate-900 font-black">{selectedFloor}</span> {t("Plan View")}
+                              </div>
+                            </div>
+
+                            <div className="relative flex-1 min-h-0 lg:min-h-[70vh] flex items-start lg:items-center justify-center">
+                              <FloorPlan
+                                rooms={planRooms}
+                                buildingMap={getOlympusFloorMap(currentBuilding, planRooms)}
+                                onRoomClick={(room) => {
+                                  if ((room.Status === "Available" || room.Status === "Waiting Payment") && saleUser) {
+                                    toggleRoomSelection(room);
+                                  } else {
+                                    setSelectedRoom(room);
+                                  }
+                                }}
+                                selectedRooms={selectedRooms}
+                                projectName={`${OLYMPUS_PROJECT_NAME} - ${currentBuilding} - Floor ${selectedFloor}`}
+                                backgroundUrl={(() => {
+                                  const url = getOlympusPlanUrl(currentBuilding);
+                                  return url ? `${url}?v=${APP_CACHE_BUSTER}` : undefined;
+                                })()}
+                                fallbackUrl="/OPL.jpg"
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })()
                   ) : activeProject === "harmonia" && selectedFloor !== "ALL" ? (
                     <div className="h-full w-full overflow-y-auto p-2 sm:p-4">
                       <div className="flex flex-col min-h-full">

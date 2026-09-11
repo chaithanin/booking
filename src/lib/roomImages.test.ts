@@ -1,0 +1,55 @@
+import { describe, it, expect } from 'vitest';
+import { classifyImage, getHardcodedImages, getRoomPreview, summarizeRoomImages } from './roomImages';
+import type { Room } from '../types';
+
+const room = (o: Partial<Room>): Room => ({
+  Project: '', Building: '', Floor: '', Room: '', Status: 'Available', Size: '', View: '', Price: 0, Type: '', LastUpdate: '', Note: '', ...o,
+} as Room);
+
+describe('classifyImage', () => {
+  it('treats plans / renders / placeholders as plan', () => {
+    expect(classifyImage('/soon.jpg')).toBe('plan');
+    expect(classifyImage('/T/TA002.jpg')).toBe('plan');
+    expect(classifyImage('/LA.jpg')).toBe('plan');
+    expect(classifyImage('/MARINA/Studio.jpg')).toBe('plan');
+    expect(classifyImage('https://storage.googleapis.com/x/room-layouts/Harmonia%20City%20Garden/Unit%20Plan/One%20Bedroom.jpg')).toBe('plan');
+    expect(classifyImage('https://storage.googleapis.com/x/room-layouts/City%20Garden%20Tower/1304/ChatGPT%20Image%20Jun%2026.png')).toBe('plan');
+    expect(classifyImage('https://storage.googleapis.com/x/room-layouts/City%20Garden%20Tower/1720/UNI_01_1BR_A%20-%20City%20Garden%20Tower.jpg')).toBe('plan');
+    expect(classifyImage('https://storage.googleapis.com/x/room-layouts/City%20Garden%20Pattaya/CGP%20A604/2Bedroom70.png')).toBe('plan');
+  });
+  it('treats photos and uploads as photo', () => {
+    expect(classifyImage('/ROOM2/The Cloud Pattaya/308/2.jpg')).toBe('photo');
+    expect(classifyImage('https://storage.googleapis.com/x/room-layouts/City%20Garden%20Pattaya/A604/LINE_NOTE_260610_1.jpg')).toBe('photo');
+    expect(classifyImage('https://storage.googleapis.com/bucket/room-details/abc.jpg')).toBe('photo');
+    expect(classifyImage('data:image/jpeg;base64,AAAA')).toBe('photo');
+    expect(classifyImage('')).toBe('none');
+  });
+});
+
+describe('summarizeRoomImages', () => {
+  it('finds hardcoded photos for known rooms', () => {
+    const r = room({ Project: 'The Cloud Pattaya', Building: 'A', Room: '308' });
+    expect(getHardcodedImages(r).length).toBeGreaterThan(0);
+    const s = summarizeRoomImages(r);
+    expect(s.photos.length).toBeGreaterThan(0);
+    expect(s.sources).toContain('hardcoded');
+  });
+  it('marks Marina rooms with only a type plan as no photo', () => {
+    const r = room({ Project: 'Marina Golden Bay Victoria', Building: 'A', Room: '101', Type: 'Studio' });
+    expect(getRoomPreview(r)).toMatch(/Studio\.jpg$/);
+    const s = summarizeRoomImages(r);
+    expect(s.photos).toEqual([]);
+    expect(s.plans.length).toBe(1);
+  });
+  it('counts RoomDetail uploads and Room.imageUrl as photos', () => {
+    const r = room({ Project: 'Marina Golden Bay Victoria', Building: 'A', Room: '102', Type: 'Studio', ImageUrl: 'https://cdn/x/102.jpg' });
+    expect(summarizeRoomImages(r).sources).toEqual(['room.imageUrl']);
+    const s = summarizeRoomImages(room({ Project: 'X', Building: 'B', Room: '5' }), ['https://storage.googleapis.com/b/room-details/k.jpg']);
+    expect(s.photos.length).toBe(1);
+    expect(s.sources).toEqual(['room-details']);
+  });
+  it('returns nothing but the placeholder plan for an unknown room', () => {
+    const s = summarizeRoomImages(room({ Project: 'Unknown Project', Building: 'Z', Room: '9' }));
+    expect(s.photos).toEqual([]);
+  });
+});

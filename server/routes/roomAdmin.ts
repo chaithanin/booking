@@ -5,11 +5,14 @@ import { prisma } from "../db";
 import { requireFunction, userHasFunction, type AuthedRequest } from "../auth";
 import { buildBookingEvent, enqueueBookingEvent, scheduleDelivery } from "../lib/webhooks";
 import { canonicalProjectName, normalizeStatus, toClientRoom } from "../lib/rooms";
+import { summarizeRoomImages } from "../../src/lib/roomImages";
+import type { Room as ClientRoomShape } from "../../src/types";
 
 /**
  * Room Management API (หน้า Room Management)
  *   GET   /api/admin/rooms/list      — รายการห้องแบบแบ่งหน้า + ค้นหา/กรอง/เรียง ฝั่งเซิร์ฟเวอร์
  *   GET   /api/admin/rooms/facets    — ค่าตัวกรอง (โครงการ / ตึกตามโครงการ / ชั้น / ประเภท / โควตา / สถานะ)
+ *   GET   /api/admin/rooms/missing-images — รายงานห้องที่ยังไม่มีรูปห้องจริง (รวมทุกแหล่ง: RoomDetail, Room.imageUrl, รูปที่ฝังในโค้ด)
  *   GET   /api/admin/rooms/:id       — ห้องเดียว (พร้อม version)
  *   PATCH /api/admin/rooms/:id       — แก้ไขบางฟิลด์ + ตรวจ version (optimistic concurrency) + audit log
  *   GET   /api/admin/rooms/:id/history — ประวัติการแก้ไขรายฟิลด์
@@ -114,6 +117,52 @@ roomAdminRouter.get("/api/admin/rooms/facets", requireFunction("room.view"), asy
       statuses: statuses.map((s) => ({ name: s.status, count: s._count._all })),
     },
   });
+});
+
+/**
+ * GET /api/admin/rooms/missing-images?project=&scope=photo|any
+ * รายงานห้องที่ยังไม่มีรูป — รวมรูปจากทุกแหล่งเหมือนหน้า RoomDetailsModal:
+ *   RoomDetail.images (อัปโหลดเอง), Room.imageUrl, รูปที่ฝังในโค้ด (/ROOM2, NAS map), แปลนตามประเภท (Marina, LOVEIT, LUMINA, Harmonia)
+ * scope=photo (ค่าเริ่มต้น) = ห้องที่ไม่มี "รูปห้องจริง" (นับเฉพาะรูปถ่าย ไม่นับแปลน/เรนเดอร์)
+ * scope=any            = ห้องที่ไม่มีรูปอะไรเลย (แม้แต่แปลน)
+ * ไม่นับห้องประเภท Lobby/Robby
+ */
+roomAdminRouter.get("/api/admin/rooms/missing-images", requireFunction("room.view"), async (req, res) => {
+  const scope = String(req.query.scope || "photo") === "any" ? "any" : "photo";
+  const projectFilter = String(req.query.project || "").trim();
+  const where: Prisma.RoomWhereInput = projectFilter ? { project: { equals: projectFilter, mode: "insensitive" } } : {};
+  const [rooms, details] = await Promise.all([
+    prisma.room.findMany({ where, orderBy: [{ project: "asc" }, { building: "asc" }, { sortOrder: "asc" }, { room: "asc" }] }),
+    prisma.roomDetail.findMany({ select: { key: true, images: true } }),
+  ]);
+  const detailMap = new Map<string, string[]>();
+  for (const d of details) {
+    const imgs = Array.isArray(d.images) ? (d.images as unknown[]).map(String).filter(Boolean) : [];
+    if (imgs.length) detailMap.set(d.key, imgs);
+  }
+  const summary: Record<string, { total: number; noPhoto: number; noImage: number }> = {};
+  const rows: Record<string, unknown>[] = [];
+  for (const r of rooms) {
+    const c = toClientRoom(r);
+    const type = String(c.Type || "").trim().toLowerCase();
+    if (type === "lobby" || type === "robby") continue; // ไม่ใช่ห้องจริง
+    const proj = c.Project || "";
+    const s = (summary[proj] ||= { total: 0, noPhoto: 0, noImage: 0 });
+    s.total++;
+    const key = `${c.Project}_${c.Building}_${c.Room}`;
+    const img = summarizeRoomImages(c as unknown as ClientRoomShape, detailMap.get(key) ?? []);
+    const noPhoto = img.photos.length === 0;
+    const noImage = noPhoto && img.plans.length === 0;
+    if (noPhoto) s.noPhoto++;
+    if (noImage) s.noImage++;
+    if (scope === "photo" ? !noPhoto : !noImage) continue;
+    rows.push({
+      Project: proj, Building: c.Building, Floor: c.Floor, Room: c.Room, Type: c.Type, Size: c.Size, View: c.View,
+      Status: c.Status, Quota: c.Quota || "", Note: c.Note || "",
+      Photos: img.photos.length, Plans: img.plans.length, "Plan image": img.plans[0] || "",
+    });
+  }
+  res.json({ status: "success", scope, total: rooms.length, count: rows.length, summary, data: rows });
 });
 
 roomAdminRouter.get("/api/admin/rooms/:id/history", requireFunction("room.view"), async (req, res) => {

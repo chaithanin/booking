@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as XLSX from 'xlsx';
 import {
   Download, Upload, Edit2, Trash2, X, Check, Search, RefreshCw, FileSpreadsheet, AlertTriangle,
-  ChevronUp, ChevronDown, ChevronsUpDown, ChevronLeft, ChevronRight, History, Clock, Save, Merge,
+  ChevronUp, ChevronDown, ChevronsUpDown, ChevronLeft, ChevronRight, History, Clock, Save, Merge, ImageOff,
 } from 'lucide-react';
 import { Room } from '../types';
 import { apiFetch, ApiError, SESSION_EXPIRED_MESSAGE } from '../lib/apiClient';
@@ -384,6 +384,30 @@ export const RoomManager: React.FC<RoomManagerProps> = ({ currentUser, can, onRo
     }
   };
 
+  const [exportingMissing, setExportingMissing] = useState(false);
+  /** รายงานห้องที่ยังไม่มีรูปห้องจริง (ตามโครงการที่กรองอยู่) → ดาวน์โหลด Excel */
+  const exportMissingImages = async () => {
+    setExportingMissing(true);
+    try {
+      const qs = new URLSearchParams({ scope: 'photo' });
+      if (project) qs.set('project', project);
+      const res = await apiFetch<{ count: number; total: number; summary: Record<string, { total: number; noPhoto: number; noImage: number }>; data: Record<string, unknown>[] }>(`/api/admin/rooms/missing-images?${qs}`);
+      if (!res.data.length) { showToast('ok', 'Every room already has a photo.'); return; }
+      const stamp = new Date().toISOString().slice(0, 10);
+      const scope = project ? project.replace(/[^A-Za-z0-9]+/g, '-') : 'all-projects';
+      const summaryRows = Object.entries(res.summary).map(([Project, v]) => ({ Project, 'Total rooms': v.total, 'No photo': v.noPhoto, 'No image at all': v.noImage }));
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(res.data), 'No photo');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(summaryRows), 'Summary');
+      XLSX.writeFile(wb, `rooms-without-photos-${scope}-${stamp}.xlsx`, { bookType: 'xlsx' });
+      showToast('ok', `${res.count.toLocaleString()} of ${res.total.toLocaleString()} rooms have no photo.`);
+    } catch (e) {
+      showToast('error', e instanceof Error ? e.message : 'Report failed');
+    } finally {
+      setExportingMissing(false);
+    }
+  };
+
   const [merging, setMerging] = useState(false);
   /** รวมโครงการที่ชื่อต่างกันแค่ตัวพิมพ์ใหญ่/เล็ก (เช่น MARINA… กับ Marina…) ให้เป็นโครงการเดียว */
   const mergeProjects = async () => {
@@ -508,6 +532,7 @@ export const RoomManager: React.FC<RoomManagerProps> = ({ currentUser, can, onRo
               <button onClick={() => exportRooms('xlsx')} className={cn(btnCls, 'bg-slate-900 text-white border-slate-900 hover:bg-slate-800')} title="Export filtered rooms to Excel"><Download size={13} /> Export</button>
               <button onClick={() => exportRooms('csv')} className={cn(btnCls, 'bg-white text-slate-700 border-slate-300 hover:border-slate-900')} title="Export filtered rooms to CSV">CSV</button>
               <button onClick={exportTemplate} className={cn(btnCls, 'bg-white text-slate-700 border-slate-300 hover:border-slate-900')} title="Download an import template"><FileSpreadsheet size={13} /> Template</button>
+              <button onClick={exportMissingImages} disabled={exportingMissing} className={cn(btnCls, 'bg-white text-amber-700 border-amber-300 hover:border-amber-600', exportingMissing && 'opacity-60')} title={`Download the list of rooms that still have no real photo${project ? ` in ${project}` : ''}`}><ImageOff size={13} /> {exportingMissing ? 'Checking…' : 'No photo'}</button>
               <label className={cn(btnCls, 'bg-[#c9a84c] text-black border-[#c9a84c] hover:brightness-95 cursor-pointer')} title="Import from Excel / CSV / JSON">
                 <Upload size={13} /> Import
                 <input ref={fileInput} type="file" accept=".xlsx,.xls,.csv,.json" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) readFile(f); }} />

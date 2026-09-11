@@ -170,3 +170,16 @@ export function proposeBookingStatus(tx) {
   if (yes(tx?.book_status)) return "Reserved";
   return "Available";
 }
+
+/** รายชื่อบริษัท (maincode/mainname) ที่ฝังอยู่ในหน้า login ของ Mango: compData: JSON.parse(`[...]`) */
+export function parseCompanies(html) {
+  const m = String(html).match(/compData\s*:\s*JSON\.parse\(\s*`([\s\S]*?)`\s*\)/);
+  if (!m) return [];
+  try {
+    const arr = JSON.parse(m[1]);
+    return Array.isArray(arr) ? arr.map((c) => ({ maincode: String(c.maincode ?? "").trim(), mainname: String(c.mainname ?? "").trim() })).filter((c) => c.maincode) : [];
+  } catch { return []; }
+}
+
+/** หน้า login เป็นแบบ Vue ที่ยิง authentication/login_do (ไม่ใช่ฟอร์ม ASP.NET) หรือไม่ */
+export const usesLoginDo = (html) => /login_do/i.test(String(html));

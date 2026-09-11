@@ -6,6 +6,7 @@
  *
  * ตัวเลือก (env):
  *   MANGO_BASE_URL   ค่าเริ่มต้น https://chaithanin.mangoanywhere.com/production.re
+ *   MANGO_MAINCODE   รหัสบริษัทที่ login (หน้า login มีให้เลือก MG1–MG6; ค่าเริ่มต้น MG1 = บริษัท ไชยธนินทร์ จำกัด)
  *   MANGO_PROJECTS   รหัสโครงการ (pre_event2) คั่นด้วย , เพื่อจำกัด All_Transaction_Data (ค่าว่าง = ทุกโครงการที่มีสิทธิ์)
  *   OUT              ไฟล์รายงาน JSON (ค่าเริ่มต้น mango-probe-report.json) — ตัวอย่างข้อมูลถูกปิดบังชื่อลูกค้า/เบอร์โทรแล้ว
  *   SAMPLES          จำนวนแถวตัวอย่างต่อชุดข้อมูลในรายงาน (ค่าเริ่มต้น 3, 0 = ไม่เก็บตัวอย่าง)
@@ -15,12 +16,13 @@
  * และมีค่ากี่ % — exit code 1 ถ้าฟิลด์ที่ขาดไม่ได้หาไม่เจอ, 2 ถ้า login/เรียก endpoint ไม่ได้
  */
 import { writeFileSync } from "node:fs";
-import { CookieJar, coverage, fieldNames, maskRow, parseLoginForm, proposeBookingStatus, resolveActionUrl, unwrap } from "./lib/mangoProbe.mjs";
+import { CookieJar, coverage, fieldNames, maskRow, parseCompanies, parseLoginForm, proposeBookingStatus, resolveActionUrl, unwrap, usesLoginDo } from "./lib/mangoProbe.mjs";
 
 const env = (k, d = "") => (process.env[k] ?? d).trim();
 const BASE = env("MANGO_BASE_URL", "https://chaithanin.mangoanywhere.com/production.re").replace(/\/$/, "");
 const USER = env("MANGO_USER");
 const PASS = env("MANGO_PASS");
+const MAINCODE = env("MANGO_MAINCODE", "MG1");
 const PROJECTS = env("MANGO_PROJECTS");
 const OUT = env("OUT", "mango-probe-report.json");
 const SAMPLES = Math.max(0, Number(env("SAMPLES", "3")) || 0);
@@ -60,25 +62,66 @@ async function getJson(path, params = {}) {
   return unwrap(JSON.parse(text), path);
 }
 
+/** ตรวจว่า session ใช้ได้: /api/public/AuthStatus ต้องตอบ JSON (ไม่ถูก redirect ไปหน้า login) */
+async function checkAuth() {
+  const auth = await request(`${BASE}/api/public/AuthStatus`);
+  const text = await auth.text();
+  const ok = auth.ok && !/login/i.test(auth.url || "") && /json/i.test(auth.headers.get("content-type") || "");
+  let status = null; try { status = unwrap(JSON.parse(text)); } catch { /* ไม่ใช่ envelope */ }
+  return { ok, status, http: auth.status, text: text.slice(0, 120).replace(/\s+/g, " ") };
+}
+
+/**
+ * login แบบหน้า Vue ของ Mango: POST authentication/login_do {userid, userpass, maincode}
+ * (ไม่ทราบแน่ว่า $_post ส่ง JSON หรือ form-urlencoded → ลอง JSON ก่อน ถ้าไม่ใช่ envelope ค่อยลอง form)
+ */
+async function loginDo(html) {
+  const companies = parseCompanies(html);
+  if (companies.length && !companies.some((c) => c.maincode === MAINCODE)) {
+    throw new Error(`MANGO_MAINCODE=${MAINCODE} ไม่อยู่ในรายการบริษัทของหน้า login: ${companies.map((c) => `${c.maincode}=${c.mainname}`).join(", ")}`);
+  }
+  const payload = { userid: USER, userpass: PASS, maincode: MAINCODE };
+  const url = `${BASE}/authentication/login_do`;
+  const attempts = [
+    { kind: "json", body: JSON.stringify(payload), type: "application/json;charset=UTF-8" },
+    { kind: "form", body: new URLSearchParams(payload).toString(), type: "application/x-www-form-urlencoded; charset=UTF-8" },
+  ];
+  let last = "";
+  for (const a of attempts) {
+    const res = await request(url, { method: "POST", body: a.body, headers: { "Content-Type": a.type, Referer: `${BASE}/Authentication/Login`, Accept: "application/json, text/plain, */*" } });
+    const text = await res.text();
+    let d = null; try { d = JSON.parse(text); } catch { /* ไม่ใช่ JSON */ }
+    if (d && typeof d === "object" && "success" in d) {
+      if (d.success) return { method: "login_do", sent: a.kind, companies, expireHours: d.expire_hours ?? null };
+      const why = d.error_type === "ChangePassword" ? `รหัสผ่านหมดอายุ ระบบให้เปลี่ยนรหัสผ่านก่อน (${d.error})` : `${d.error ?? "unknown"}${d.error_type ? ` [${d.error_type}]` : ""}`;
+      throw new Error(`login_do ปฏิเสธ (${a.kind}): ${why}`);
+    }
+    last = `${a.kind}: HTTP ${res.status} ${text.slice(0, 120).replace(/\s+/g, " ")}`;
+  }
+  throw new Error(`login_do ไม่ตอบ envelope {success} — ${last}`);
+}
+
+/** login แบบฟอร์ม ASP.NET ดั้งเดิม (เผื่อ deployment อื่นที่ไม่ใช่หน้า Vue) */
+async function loginForm(html, loginUrl) {
+  const form = parseLoginForm(html);
+  if (!form) throw new Error(`ไม่พบ login form ที่ ${loginUrl} — path เปลี่ยน หรือถูก redirect`);
+  if (!form.userField || !form.passField) throw new Error(`อ่าน field ของ login form ไม่ออก: ${Object.keys(form.fields).join(", ") || "(ไม่มี input ที่มี name)"}`);
+  const body = new URLSearchParams({ ...form.fields, [form.userField]: USER, [form.passField]: PASS });
+  await request(resolveActionUrl(BASE, form.action), {
+    method: form.method, body, headers: { "Content-Type": "application/x-www-form-urlencoded", Referer: loginUrl, Accept: "text/html,*/*", "X-Requested-With": "" },
+  });
+  return { method: "form", fields: Object.keys(form.fields), userField: form.userField };
+}
+
 async function login() {
   const loginUrl = `${BASE}/Authentication/Login`;
   const page = await request(loginUrl, { headers: { Accept: "text/html,*/*", "X-Requested-With": "" } });
   const html = await page.text();
-  const form = parseLoginForm(html);
-  if (!form) throw new Error(`ไม่พบ login form ที่ ${loginUrl} (HTTP ${page.status}) — path เปลี่ยน หรือถูก redirect`);
-  if (!form.userField || !form.passField) throw new Error(`อ่าน field ของ login form ไม่ออก: ${Object.keys(form.fields).join(", ")}`);
-  const body = new URLSearchParams({ ...form.fields, [form.userField]: USER, [form.passField]: PASS });
-  const res = await request(resolveActionUrl(BASE, form.action), {
-    method: form.method, body, headers: { "Content-Type": "application/x-www-form-urlencoded", Referer: loginUrl, Accept: "text/html,*/*", "X-Requested-With": "" },
-  });
-  const after = await res.text();
-  const stillLogin = /type\s*=\s*["']?password/i.test(after) && /login/i.test(res.url || "");
-  const auth = await request(`${BASE}/api/public/AuthStatus`);
-  const authText = await auth.text();
-  const ok = auth.ok && !/login/i.test(auth.url || "") && /json/i.test(auth.headers.get("content-type") || "");
-  if (!ok || stillLogin) throw new Error(`login ไม่สำเร็จ (AuthStatus HTTP ${auth.status}: ${authText.slice(0, 120).replace(/\s+/g, " ")}) — ตรวจ user/password`);
-  let status = null; try { status = unwrap(JSON.parse(authText)); } catch { /* ไม่ใช่ envelope */ }
-  return { fields: Object.keys(form.fields), userField: form.userField, cookies: jar.size, authStatus: status };
+  if (!page.ok) throw new Error(`GET ${loginUrl} → HTTP ${page.status}`);
+  const info = usesLoginDo(html) ? await loginDo(html) : await loginForm(html, loginUrl);
+  const auth = await checkAuth();
+  if (!auth.ok) throw new Error(`login ผ่านแต่ AuthStatus ยังไม่ยอมรับ session (HTTP ${auth.http}: ${auth.text})`);
+  return { ...info, maincode: MAINCODE, cookies: jar.size, authStatus: auth.status };
 }
 
 const report = { base: BASE, user: USER.replace(/^(.).*(.)$/, "$1***$2"), startedAt: new Date().toISOString(), steps: [], datasets: {}, coverage: [], samples: {}, statusProposal: null, errors: [] };

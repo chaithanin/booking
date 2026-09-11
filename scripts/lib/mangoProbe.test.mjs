@@ -103,3 +103,14 @@ describe("proposeBookingStatus", () => {
     expect(proposeBookingStatus({})).toBe("Available");
   });
 });
+
+describe("parseCompanies / usesLoginDo", () => {
+  const html = "data: { compData: JSON.parse(`[{\"maincode\":\"MG1\",\"mainname\":\"บริษัท ไชยธนินทร์ จำกัด \"},{\"maincode\":\"MG2\",\"mainname\":\"B\"}]`), formData: { userid: '', userpass: '', maincode: '' } } $_post(f, 'authentication/login_do', d => {})";
+  it("reads the company list from the Vue login page", async () => {
+    const { parseCompanies, usesLoginDo } = await import("./mangoProbe.mjs");
+    expect(parseCompanies(html)).toEqual([{ maincode: "MG1", mainname: "บริษัท ไชยธนินทร์ จำกัด" }, { maincode: "MG2", mainname: "B" }]);
+    expect(usesLoginDo(html)).toBe(true);
+    expect(parseCompanies("<html>no vue</html>")).toEqual([]);
+    expect(usesLoginDo(LOGIN_HTML)).toBe(false);
+  });
+});

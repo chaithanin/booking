@@ -119,6 +119,10 @@ describe("mapMangoStatus", () => {
     expect(mapMangoStatus("C")).toBe("Waiting Payment");
     expect(mapMangoStatus("D")).toBe("Booked");
   });
+  it("T (โอน) และ P (จองล่วงหน้า) ถือเป็นขายแล้ว ตามที่ผู้ดูแลระบบยืนยัน", () => {
+    expect(mapMangoStatus("T")).toBe("Booked");
+    expect(mapMangoStatus("P")).toBe("Booked");
+  });
   it("แปลงสถานะที่เป็นข้อความได้ด้วย", () => {
     expect(mapMangoStatus("ว่าง")).toBe("Available");
     expect(mapMangoStatus("Holding")).toBe("Pending");

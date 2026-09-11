@@ -58,6 +58,9 @@ export class CookieJar {
       else this.cookies.set(name, value);
     }
   }
+  /** ตั้ง cookie เองสำหรับค่าที่เซิร์ฟเวอร์ไม่ได้ส่งมาแต่หน้าเว็บมี (เช่น re_module=REWEB) */
+  set(name, value) { this.cookies.set(String(name), String(value)); }
+  has(name) { return this.cookies.has(String(name)); }
   header() { return [...this.cookies].map(([k, v]) => `${k}=${v}`).join("; "); }
   get size() { return this.cookies.size; }
 }

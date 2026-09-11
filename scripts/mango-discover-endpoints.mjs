@@ -14,7 +14,8 @@
  *   PAGE      หน้าที่จะดู (ค่าเริ่มต้น rex_trn_sale/trn_sale_020100_show_units — หน้ารายการยูนิตที่มีแท็บ Holding)
  *   PROJECT   รหัสโครงการ (pre_event2) ที่จะใส่ใน query string
  *   TRY       1 = ลองยิง GET ทุก endpoint ที่ดูเป็นการอ่าน แล้วรายงานว่าได้กี่แถวและมีคอลัมน์อะไร
- *   SCRIPTS   0 = ไม่ต้องตามไปสแกนไฟล์ .js (ค่าเริ่มต้นสแกน สูงสุด 20 ไฟล์)
+ *   SCRIPTS       0 = ไม่ต้องตามไปสแกนไฟล์ .js
+ *   SCRIPT_LIMIT  จำนวนไฟล์ .js สูงสุดที่จะสแกน (ค่าเริ่มต้น 80 — ไฟล์ของแอปถูกจัดขึ้นก่อนไลบรารี)
  *   SAVE_HTML ไฟล์ที่จะเก็บ HTML ของหน้าไว้ดูเอง
  *   OUT       ไฟล์ JSON (ค่าเริ่มต้น mango-endpoints.json)
  *
@@ -22,7 +23,7 @@
  */
 import { writeFileSync } from "node:fs";
 import { createMangoClient } from "./lib/mangoClient.mjs";
-import { extractEmbeddedJson, extractEndpoints, extractScriptSrcs, maskRow, unwrap } from "./lib/mangoProbe.mjs";
+import { extractEmbeddedJson, extractEndpoints, extractScriptSrcs, isVendorScript, maskRow, unwrap } from "./lib/mangoProbe.mjs";
 
 const env = (k, d = "") => (process.env[k] ?? d).trim();
 const USER = env("MANGO_USER");
@@ -31,6 +32,7 @@ const PAGE = env("PAGE", "rex_trn_sale/trn_sale_020100_show_units");
 const PROJECT = env("PROJECT") || env("MANGO_PROJECTS");
 const TRY = ["1", "true", "yes"].includes(env("TRY").toLowerCase());
 const SCAN_SCRIPTS = !["0", "false", "no"].includes(env("SCRIPTS").toLowerCase());
+const SCRIPT_LIMIT = Math.max(1, Number(env("SCRIPT_LIMIT", "80")) || 80);
 const SAVE_HTML = env("SAVE_HTML");
 const OUT = env("OUT", "mango-endpoints.json");
 
@@ -71,8 +73,31 @@ try {
   if (/Authentication\/Login/i.test(res.url || "")) console.log("⚠️  ถูกเด้งไปหน้า login — บัญชีอาจไม่มีสิทธิ์เข้าหน้านี้");
   if (SAVE_HTML) { writeFileSync(SAVE_HTML, html); log(`เก็บ HTML ไว้ที่ ${SAVE_HTML}`); }
 
-  /* 1. ข้อมูลที่ฝังมากับหน้าโดยตรง */
-  const embedded = extractEmbeddedJson(html);
+  const embedded = extractEmbeddedJson(html);   // ไฟล์ .js ที่สแกนทีหลังจะเติมเข้ามาอีก
+
+  /* 2 + 3. endpoint ในหน้าและในไฟล์ .js ที่หน้าโหลด */
+  let endpoints = extractEndpoints(html, PAGE);
+  const allSrcs = SCAN_SCRIPTS ? extractScriptSrcs(html, PAGE) : [];
+  const srcs = allSrcs.slice(0, SCRIPT_LIMIT);
+  if (srcs.length) {
+    console.log(`\n── สแกนไฟล์ .js ที่หน้านี้โหลด (${srcs.length} จาก ${allSrcs.length} ไฟล์ ไฟล์ของแอปมาก่อนไลบรารี) ──`);
+    for (const src of srcs) {
+      try {
+        const jsUrl = new URL(src, url).toString();
+        const r = await client.request(jsUrl, { headers: { Accept: "*/*", "X-Requested-With": "" } });
+        const js = await r.text();
+        const found = extractEndpoints(js, src);
+        const fresh = found.filter((f) => !endpoints.some((e) => e.path.toLowerCase() === f.path.toLowerCase()));
+        endpoints = endpoints.concat(fresh);
+        const embeddedHere = extractEmbeddedJson(js);
+        if (embeddedHere.length) embedded.push(...embeddedHere.map((e) => ({ ...e, name: `${e.name} @ ${src}` })));
+        const names = fresh.slice(0, 4).map((f) => f.path).join(", ");
+        console.log(`  ${isVendorScript(src) ? "lib " : "แอป"} ${src.slice(0, 70).padEnd(70)} ${String(js.length).padStart(9)} ตัวอักษร  ใหม่ ${fresh.length}${names ? `: ${names}` : ""}`);
+      } catch (e) { console.log(`  ${src} — อ่านไม่ได้: ${String(e?.message || e).slice(0, 60)}`); }
+    }
+  }
+
+  /* ข้อมูลที่ฝังมากับหน้าและในไฟล์ .js */
   console.log(`\n── ข้อมูลที่ฝังมากับหน้า (${embedded.length} ชุด) ──`);
   if (!embedded.length) console.log("  ไม่พบ");
   for (const e of embedded.slice(0, 10)) {
@@ -91,23 +116,6 @@ try {
     }
   }
 
-  /* 2 + 3. endpoint ในหน้าและในไฟล์ .js ที่หน้าโหลด */
-  let endpoints = extractEndpoints(html, PAGE);
-  const srcs = SCAN_SCRIPTS ? extractScriptSrcs(html).slice(0, 20) : [];
-  if (srcs.length) {
-    console.log(`\n── สแกนไฟล์ .js ที่หน้านี้โหลด (${srcs.length} ไฟล์) ──`);
-    for (const src of srcs) {
-      try {
-        const jsUrl = new URL(src, url).toString();
-        const r = await client.request(jsUrl, { headers: { Accept: "*/*", "X-Requested-With": "" } });
-        const js = await r.text();
-        const found = extractEndpoints(js, src);
-        const fresh = found.filter((f) => !endpoints.some((e) => e.path.toLowerCase() === f.path.toLowerCase()));
-        endpoints = endpoints.concat(fresh);
-        console.log(`  ${src} — ${js.length.toLocaleString()} ตัวอักษร, endpoint ใหม่ ${fresh.length}`);
-      } catch (e) { console.log(`  ${src} — อ่านไม่ได้: ${String(e?.message || e).slice(0, 60)}`); }
-    }
-  }
 
   endpoints.sort((a, b) => Number(b.readOnly) - Number(a.readOnly) || a.path.localeCompare(b.path));
   const readable = endpoints.filter((e) => e.readOnly);

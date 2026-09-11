@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BOOKING_FIELDS, CookieJar, coverage, extractEmbeddedJson, extractEndpoints, extractScriptSrcs, fillRate, indexLastTransaction, isReadOnlyEndpoint, mask, maskRow, parseLoginForm, proposeBookingStatus, resolveActionUrl, unwrap } from "./mangoProbe.mjs";
+import { BOOKING_FIELDS, CookieJar, coverage, extractEmbeddedJson, extractEndpoints, extractScriptSrcs, fillRate, indexLastTransaction, isReadOnlyEndpoint, isVendorScript, mask, maskRow, parseLoginForm, proposeBookingStatus, resolveActionUrl, unwrap } from "./mangoProbe.mjs";
 
 const LOGIN_HTML = `<html><body>
 <form id="search" action="/x" method="get"><input type="text" name="q"></form>
@@ -302,5 +302,23 @@ describe("extractEmbeddedJson", () => {
   it("ข้ามชุดที่ว่างและสตริงที่ parse ไม่ได้", () => {
     expect(extractEmbeddedJson(html).some((e) => e.name === "empty")).toBe(false);
     expect(extractEmbeddedJson("<script>var x = JSON.parse(`[{oops}]`);</script>")).toEqual([]);
+  });
+});
+
+describe("extractScriptSrcs: ลำดับการสแกน", () => {
+  const html = `
+    <script src="/production.re/VueJS_Scripts/vue.js"></script>
+    <script src="/production.re/scripts/lodash.js"></script>
+    <script src="/production.re/VueJS_Scripts/common.js"></script>
+    <script src="/production.re/VueJS_Scripts/trn_sale/trn_sale_020100.js"></script>`;
+  it("ดันไฟล์ของหน้านั้นขึ้นก่อน แล้วไฟล์ของแอป แล้วค่อยไลบรารี", () => {
+    const order = extractScriptSrcs(html, "rex_trn_sale/trn_sale_020100_show_units");
+    expect(order[0]).toContain("trn_sale_020100.js");
+    expect(order[1]).toContain("common.js");
+    expect(order.slice(2).every((s) => /vue\.js|lodash/.test(s))).toBe(true);
+  });
+  it("isVendorScript แยกไลบรารีออกจากไฟล์ของแอป", () => {
+    expect(isVendorScript("/production.re/scripts/lodash.js")).toBe(true);
+    expect(isVendorScript("/production.re/VueJS_Scripts/common.js")).toBe(false);
   });
 });

@@ -248,6 +248,7 @@ if (report.unitStudy) {
   console.log("ประเภทห้อง (unit_type_name):", JSON.stringify(u.unitTypes));
   console.log("แบบห้อง (unit_style_name):", JSON.stringify(u.unitStyles));
   console.log("รูปแบบเลขห้อง (room):", JSON.stringify(u.roomPatterns));
+  console.log("รูปแบบเลขห้องรายโครงการ:", JSON.stringify(u.roomPatternsByProject));
   console.log("จับคู่: มีราคา", u.roomsWithPrice, "/", u.roomRows, "· มีธุรกรรม", u.roomsWithTransaction, "· สถานะ (ข้อเสนอ)", JSON.stringify(u.statusCounts));
 }
 if (report.statusProposal) console.log("สถานะ (ข้อเสนอ):", JSON.stringify(report.statusProposal.counts));

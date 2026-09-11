@@ -1,0 +1,195 @@
+#!/usr/bin/env node
+/**
+ * ตรวจสอบว่า Mango RE (chaithanin.mangoanywhere.com/production.re) ให้ข้อมูลที่ระบบ Booking ต้องใช้ครบไหม — อ่านอย่างเดียว (GET เท่านั้น)
+ *
+ *   MANGO_USER=… MANGO_PASS=… node scripts/mango-re-probe.mjs
+ *
+ * ตัวเลือก (env):
+ *   MANGO_BASE_URL   ค่าเริ่มต้น https://chaithanin.mangoanywhere.com/production.re
+ *   MANGO_PROJECTS   รหัสโครงการ (pre_event2) คั่นด้วย , เพื่อจำกัด All_Transaction_Data (ค่าว่าง = ทุกโครงการที่มีสิทธิ์)
+ *   OUT              ไฟล์รายงาน JSON (ค่าเริ่มต้น mango-probe-report.json) — ตัวอย่างข้อมูลถูกปิดบังชื่อลูกค้า/เบอร์โทรแล้ว
+ *   SAMPLES          จำนวนแถวตัวอย่างต่อชุดข้อมูลในรายงาน (ค่าเริ่มต้น 3, 0 = ไม่เก็บตัวอย่าง)
+ *   TIMEOUT_MS       ค่าเริ่มต้น 120000
+ *
+ * ผลลัพธ์: ตารางว่าแต่ละคอลัมน์นำเข้าห้องของ Booking (Project, Room, Building, Floor, Price, Status, …) หาได้จาก dataset/field ไหนของ Mango
+ * และมีค่ากี่ % — exit code 1 ถ้าฟิลด์ที่ขาดไม่ได้หาไม่เจอ, 2 ถ้า login/เรียก endpoint ไม่ได้
+ */
+import { writeFileSync } from "node:fs";
+import { CookieJar, coverage, fieldNames, maskRow, parseLoginForm, proposeBookingStatus, resolveActionUrl, unwrap } from "./lib/mangoProbe.mjs";
+
+const env = (k, d = "") => (process.env[k] ?? d).trim();
+const BASE = env("MANGO_BASE_URL", "https://chaithanin.mangoanywhere.com/production.re").replace(/\/$/, "");
+const USER = env("MANGO_USER");
+const PASS = env("MANGO_PASS");
+const PROJECTS = env("MANGO_PROJECTS");
+const OUT = env("OUT", "mango-probe-report.json");
+const SAMPLES = Math.max(0, Number(env("SAMPLES", "3")) || 0);
+const TIMEOUT = Number(env("TIMEOUT_MS", "120000")) || 120000;
+if (!USER || !PASS) { console.error("Missing env: MANGO_USER / MANGO_PASS (ห้ามฝังในโค้ด — ใส่ผ่าน environment variable)"); process.exit(2); }
+
+const log = (...a) => console.log(new Date().toISOString(), ...a);
+const jar = new CookieJar();
+const UA = "Mozilla/5.0 (compatible; Booking-MangoProbe/1.0)";
+
+/** fetch ที่ส่ง/เก็บ cookie เอง และตาม redirect เอง (เพื่อเก็บ cookie จาก 302 ด้วย) */
+async function request(url, opts = {}, hops = 0) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), TIMEOUT);
+  try {
+    const res = await fetch(url, {
+      ...opts, redirect: "manual", signal: ctrl.signal,
+      headers: { "User-Agent": UA, Accept: "application/json, text/html, */*", "X-Requested-With": "XMLHttpRequest", ...(jar.size ? { Cookie: jar.header() } : {}), ...(opts.headers || {}) },
+    });
+    jar.absorb(res.headers.getSetCookie ? res.headers.getSetCookie() : []);
+    if ([301, 302, 303, 307, 308].includes(res.status) && hops < 5) {
+      const loc = res.headers.get("location");
+      if (loc) return request(new URL(loc, url).toString(), { method: "GET" }, hops + 1);
+    }
+    return res;
+  } finally { clearTimeout(t); }
+}
+
+async function getJson(path, params = {}) {
+  const url = new URL(`${BASE}/${path.replace(/^\//, "")}`);
+  for (const [k, v] of Object.entries(params)) url.searchParams.set(k, String(v));
+  const res = await request(url.toString());
+  const text = await res.text();
+  const ct = res.headers.get("content-type") || "";
+  if (!res.ok) throw new Error(`GET ${path} → HTTP ${res.status} ${text.slice(0, 200)}`);
+  if (!/json/i.test(ct)) throw new Error(`GET ${path} ไม่ได้ตอบ JSON (${ct || "no content-type"}; session หลุดหรือไม่มีสิทธิ์?) ${text.slice(0, 120).replace(/\s+/g, " ")}`);
+  return unwrap(JSON.parse(text), path);
+}
+
+async function login() {
+  const loginUrl = `${BASE}/Authentication/Login`;
+  const page = await request(loginUrl, { headers: { Accept: "text/html,*/*", "X-Requested-With": "" } });
+  const html = await page.text();
+  const form = parseLoginForm(html);
+  if (!form) throw new Error(`ไม่พบ login form ที่ ${loginUrl} (HTTP ${page.status}) — path เปลี่ยน หรือถูก redirect`);
+  if (!form.userField || !form.passField) throw new Error(`อ่าน field ของ login form ไม่ออก: ${Object.keys(form.fields).join(", ")}`);
+  const body = new URLSearchParams({ ...form.fields, [form.userField]: USER, [form.passField]: PASS });
+  const res = await request(resolveActionUrl(BASE, form.action), {
+    method: form.method, body, headers: { "Content-Type": "application/x-www-form-urlencoded", Referer: loginUrl, Accept: "text/html,*/*", "X-Requested-With": "" },
+  });
+  const after = await res.text();
+  const stillLogin = /type\s*=\s*["']?password/i.test(after) && /login/i.test(res.url || "");
+  const auth = await request(`${BASE}/api/public/AuthStatus`);
+  const authText = await auth.text();
+  const ok = auth.ok && !/login/i.test(auth.url || "") && /json/i.test(auth.headers.get("content-type") || "");
+  if (!ok || stillLogin) throw new Error(`login ไม่สำเร็จ (AuthStatus HTTP ${auth.status}: ${authText.slice(0, 120).replace(/\s+/g, " ")}) — ตรวจ user/password`);
+  let status = null; try { status = unwrap(JSON.parse(authText)); } catch { /* ไม่ใช่ envelope */ }
+  return { fields: Object.keys(form.fields), userField: form.userField, cookies: jar.size, authStatus: status };
+}
+
+const report = { base: BASE, user: USER.replace(/^(.).*(.)$/, "$1***$2"), startedAt: new Date().toISOString(), steps: [], datasets: {}, coverage: [], samples: {}, statusProposal: null, errors: [] };
+const datasets = {};
+async function step(name, fn) {
+  const t0 = Date.now();
+  try {
+    const out = await fn();
+    const ms = Date.now() - t0;
+    report.steps.push({ name, ok: true, ms, ...(out && typeof out === "object" && !Array.isArray(out) ? { info: out } : {}) });
+    log(`OK   ${name} (${ms} ms)${out && out.summary ? ` — ${out.summary}` : ""}`);
+    return out;
+  } catch (e) {
+    const ms = Date.now() - t0;
+    report.steps.push({ name, ok: false, ms, error: e.message });
+    report.errors.push(`${name}: ${e.message}`);
+    log(`FAIL ${name} (${ms} ms) — ${e.message}`);
+    return null;
+  }
+}
+const record = (name, rows) => {
+  const list = Array.isArray(rows) ? rows : [];
+  datasets[name] = list;
+  report.datasets[name] = { rows: list.length, fields: fieldNames(list) };
+  if (SAMPLES) report.samples[name] = list.slice(0, SAMPLES).map(maskRow);
+  return list;
+};
+
+// 1. login
+const auth = await step("login", login);
+if (!auth) { finish(2); }
+
+// 2. โครงการ
+await step("projects (RE_Master_data/projectmodal3)", async () => {
+  const rows = record("projects", await getJson("RE_Master_data/projectmodal3", { skip: 0, take: 200, show_unit: "false", show_project: "true", check_rights: "true", re_only: "true", show_close: "false", search_text: "" }));
+  return { summary: `${rows.length} โครงการ: ${rows.map((p) => `${p.pre_event2 ?? p.maincode ?? "?"} ${p.name ?? ""}`.trim()).join(" | ").slice(0, 300)}`, count: rows.length };
+});
+
+// 3. จำนวนยูนิตแยกสถานะ
+await step("unit status count (rex_master_center_data/mas_center_unit_status_count)", async () => {
+  const rows = record("unit_status_count", await getJson("rex_master_center_data/mas_center_unit_status_count"));
+  return { summary: `${rows.length} แถว`, count: rows.length };
+});
+
+// 4. โครงการ + ยูนิต (unit master — ตัวเดียวที่น่าจะมี ตึก/ชั้น/ประเภท/ขนาด)
+await step("units (RE/MasterX/ProjectData_ProjectModal show_unit=Y)", async () => {
+  const data = await getJson("RE/MasterX/ProjectData_ProjectModal", { show_zero_unit: "Y", show_unit: "Y", text: "", skip: 0, take: "" });
+  // รูปแบบไม่แน่ชัด: อาจเป็น array ของยูนิต, หรือ {projects, units}, หรือโครงการที่มี units ซ้อนอยู่
+  let units = [];
+  if (Array.isArray(data)) {
+    const nested = data.flatMap((p) => (Array.isArray(p?.units) ? p.units.map((u) => ({ __project: p.pre_event2 ?? p.maincode ?? p.name, ...u })) : Array.isArray(p?.unit) ? p.unit : []));
+    units = nested.length ? nested : data;
+  } else if (data && typeof data === "object") {
+    const arr = Object.entries(data).filter(([, v]) => Array.isArray(v)).sort((a, b) => b[1].length - a[1].length)[0];
+    units = arr ? arr[1] : [];
+    for (const [k, v] of Object.entries(data)) if (Array.isArray(v) && v !== units) record(`units_${k}`, v);
+  }
+  record("units", units);
+  return { summary: `${units.length} แถว, ฟิลด์: ${fieldNames(units).slice(0, 25).join(", ")}`, count: units.length, shape: Array.isArray(data) ? "array" : typeof data };
+});
+
+// 5. ก้อนข้อมูลหลัก
+await step("All_Transaction_Data (re/reportx/All_Transaction_Data)", async () => {
+  const bundle = await getJson("re/reportx/All_Transaction_Data", { pre_event2_arr: PROJECTS });
+  if (!bundle || typeof bundle !== "object") throw new Error("รูปแบบไม่ใช่ object");
+  const parts = [];
+  for (const [k, v] of Object.entries(bundle)) { if (Array.isArray(v)) { record(k, v); parts.push(`${k}=${v.length}`); } else report.datasets[k] = { value: v }; }
+  return { summary: parts.join(", "), keys: Object.keys(bundle) };
+});
+
+// 6. แคตตาล็อกรายงาน (เผื่อหา endpoint เพิ่ม)
+await step("report catalog (rex_rpt/MenuReportReadList)", async () => {
+  const rows = record("report_catalog", await getJson("rex_rpt/MenuReportReadList"));
+  return { summary: `${rows.length} รายงาน`, count: rows.length };
+});
+
+// 7. เทียบกับฟิลด์ที่ Booking ต้องใช้
+report.coverage = coverage(datasets);
+if (datasets.transaction?.length) {
+  const counts = {};
+  for (const tx of datasets.transaction) { const s = proposeBookingStatus(tx); counts[s] = (counts[s] || 0) + 1; }
+  report.statusProposal = { note: "ข้อเสนอการแปลงสถานะ (cancel→Available, transfer→Booked, contract→Waiting Payment, book→Reserved) — ต้องยืนยันความหมายของค่าใน Mango ก่อนใช้จริง", counts };
+}
+// ห้องที่ไม่มีราคาตั้งขาย / ราคาที่ไม่มีห้อง (ตรวจความสอดคล้องระหว่าง pricelist กับ unit master)
+if (datasets.units?.length && datasets.pricelist?.length) {
+  const unitKey = fieldNames(datasets.units).find((f) => /^pre_event$|^unit(_?(no|code|name))?$/i.test(f));
+  if (unitKey) {
+    const units = new Set(datasets.units.map((u) => String(u[unitKey] ?? "").trim()).filter(Boolean));
+    const priced = new Set(datasets.pricelist.map((p) => String(p.pre_event ?? "").trim()).filter(Boolean));
+    report.consistency = { unitKey, units: units.size, priced: priced.size, unitsWithoutPrice: [...units].filter((u) => !priced.has(u)).length, pricesWithoutUnit: [...priced].filter((u) => !units.has(u)).length };
+  }
+}
+
+console.log("\nฟิลด์ที่ Booking ต้องใช้ ← แหล่งใน Mango RE");
+console.log("Field         Req  Status   Source (fill %)");
+for (const c of report.coverage) {
+  const src = c.found.slice(0, 3).map((f) => `${f.dataset}.${f.field} ${Math.round(f.fill * 100)}%${f.how === "guess" ? "?" : ""}`).join(", ") || "-";
+  console.log(`${c.field.padEnd(13)} ${c.required ? "yes " : "no  "} ${c.status.padEnd(8)} ${src}`);
+}
+console.log("(? = เดาจากชื่อฟิลด์ ต้องเปิดดูค่าจริงยืนยัน)");
+if (report.statusProposal) console.log("สถานะ (ข้อเสนอ):", JSON.stringify(report.statusProposal.counts));
+if (report.consistency) console.log("units vs pricelist:", JSON.stringify(report.consistency));
+
+const missingRequired = report.coverage.filter((c) => c.required && c.status === "missing").map((c) => c.field);
+finish(report.errors.length && !datasets.transaction ? 2 : missingRequired.length ? 1 : 0, missingRequired);
+
+function finish(code, missingRequired = []) {
+  report.finishedAt = new Date().toISOString();
+  report.missingRequired = missingRequired;
+  report.exitCode = code;
+  writeFileSync(OUT, JSON.stringify(report, null, 2));
+  log(`รายงาน: ${OUT}${missingRequired.length ? ` — ฟิลด์จำเป็นที่ยังหาไม่เจอ: ${missingRequired.join(", ")}` : ""}${report.errors.length ? ` — ผิดพลาด ${report.errors.length} ขั้น` : ""}`);
+  process.exit(code);
+}

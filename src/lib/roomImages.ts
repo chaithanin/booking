@@ -1,6 +1,7 @@
 import { Room } from '../types';
 import { getMarinaRoomTypeImage } from '../marina';
 import { getHarmoniaRoomTypeImage, isHarmoniaRoom } from '../harmonia';
+import { getOlympusRoomTypeImage, isOlympusRoom } from '../olympus';
 import { getImagesForProjectAndRoom } from '../imageMap';
 import room2Files from '../constants/room2_files.json';
 
@@ -102,6 +103,11 @@ export const getRoomPreview = (room: Room, extraImages: string[] = []) => {
     if (isHarmoniaRoom(room)) {
       const harmoniaImg = getHarmoniaRoomTypeImage(room);
       if (harmoniaImg) return harmoniaImg;
+    }
+
+    if (isOlympusRoom(room)) {
+      const olympusImg = getOlympusRoomTypeImage(room);
+      if (olympusImg) return olympusImg;
     }
 
     const roomType = String(room.Type || '').trim();
@@ -332,6 +338,7 @@ const PLAN_PATTERNS: RegExp[] = [
   /^\/L[ABC]\.jpg$/i,              // LUMINA house types
   /\/MARINA\//i,                   // Marina unit-type plans
   /\/HARMONIA\//i,                 // Harmonia unit-type plans / floor plans
+  /\/OLYMPUS\//i,                  // Olympus unit-type plans / building plans
   /Unit(%20| )Plan/i,              // Harmonia unit plans
   /ChatGPT/i,                      // AI renders
   /\/UNI_\d+_/i,                   // CGT unit plans

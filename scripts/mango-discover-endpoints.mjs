@@ -16,6 +16,7 @@
  *   TRY       1 = ลองยิง GET ทุก endpoint ที่ดูเป็นการอ่าน แล้วรายงานว่าได้กี่แถวและมีคอลัมน์อะไร
  *   SCRIPTS       0 = ไม่ต้องตามไปสแกนไฟล์ .js
  *   SCRIPT_LIMIT  จำนวนไฟล์ .js สูงสุดที่จะสแกน (ค่าเริ่มต้น 80 — ไฟล์ของแอปถูกจัดขึ้นก่อนไลบรารี)
+ *   PAGE_TOKEN คำที่ใช้ค้นในทุกไฟล์ (ค่าเริ่มต้น: ตัวเลขในชื่อหน้า เช่น 020100)
  *   SAVE_HTML ไฟล์ที่จะเก็บ HTML ของหน้าไว้ดูเอง
  *   OUT       ไฟล์ JSON (ค่าเริ่มต้น mango-endpoints.json)
  *
@@ -23,7 +24,7 @@
  */
 import { writeFileSync } from "node:fs";
 import { createMangoClient } from "./lib/mangoClient.mjs";
-import { extractEmbeddedJson, extractEndpoints, extractScriptSrcs, isVendorScript, maskRow, unwrap } from "./lib/mangoProbe.mjs";
+import { extractEmbeddedJson, extractEndpointHints, extractEndpoints, findStringsContaining, extractScriptSrcs, isVendorScript, maskRow, unwrap } from "./lib/mangoProbe.mjs";
 
 const env = (k, d = "") => (process.env[k] ?? d).trim();
 const USER = env("MANGO_USER");
@@ -74,6 +75,16 @@ try {
   if (SAVE_HTML) { writeFileSync(SAVE_HTML, html); log(`เก็บ HTML ไว้ที่ ${SAVE_HTML}`); }
 
   const embedded = extractEmbeddedJson(html);   // ไฟล์ .js ที่สแกนทีหลังจะเติมเข้ามาอีก
+  const hints = { prefixes: new Set(), dataPaths: new Set(), byToken: new Set() };
+  // รหัสหน้าจอ เช่น 020100 — ชื่อ action ของหน้านั้นมักมีรหัสเดียวกันฝังอยู่
+  const PAGE_TOKEN = env("PAGE_TOKEN") || (PAGE.match(/\d{4,}/)?.[0] ?? "");
+  const collectHints = (text) => {
+    const h = extractEndpointHints(text);
+    for (const p of h.prefixes) hints.prefixes.add(p);
+    for (const d of h.dataPaths) hints.dataPaths.add(d);
+    if (PAGE_TOKEN) for (const v of findStringsContaining(text, PAGE_TOKEN)) hints.byToken.add(v);
+  };
+  collectHints(html);
 
   /* 2 + 3. endpoint ในหน้าและในไฟล์ .js ที่หน้าโหลด */
   let endpoints = extractEndpoints(html, PAGE);
@@ -89,12 +100,26 @@ try {
         const found = extractEndpoints(js, src);
         const fresh = found.filter((f) => !endpoints.some((e) => e.path.toLowerCase() === f.path.toLowerCase()));
         endpoints = endpoints.concat(fresh);
+        collectHints(js);
         const embeddedHere = extractEmbeddedJson(js);
         if (embeddedHere.length) embedded.push(...embeddedHere.map((e) => ({ ...e, name: `${e.name} @ ${src}` })));
         const names = fresh.slice(0, 4).map((f) => f.path).join(", ");
         console.log(`  ${isVendorScript(src) ? "lib " : "แอป"} ${src.slice(0, 70).padEnd(70)} ${String(js.length).padStart(9)} ตัวอักษร  ใหม่ ${fresh.length}${names ? `: ${names}` : ""}`);
       } catch (e) { console.log(`  ${src} — อ่านไม่ได้: ${String(e?.message || e).slice(0, 60)}`); }
     }
+  }
+
+  /* เบาะแสจากการค้นหาแบบหลวม — URL ที่ประกอบจากการต่อสตริง */
+  const dataPaths = [...hints.dataPaths].filter((d) => !d.endsWith("/"));
+  const dataPrefixes = [...hints.prefixes].filter((p) => /_data\/$/.test(p));
+  if (dataPaths.length || dataPrefixes.length) {
+    console.log(`\n── เบาะแสแบบหลวม (controller ที่ลงท้ายด้วย _data) ──`);
+    for (const p of dataPrefixes) console.log(`  prefix  ${p}   (URL ถูกประกอบตอนรัน ชื่อ action อยู่ในตัวแปร)`);
+    for (const d of dataPaths) console.log(`  path    ${d}`);
+  }
+  if (hints.byToken.size) {
+    console.log(`\n── สตริงที่มีรหัสหน้าจอ "${PAGE_TOKEN}" อยู่ข้างใน (${hints.byToken.size}) ──`);
+    for (const v of [...hints.byToken].sort()) console.log(`  ${v}`);
   }
 
   /* ข้อมูลที่ฝังมากับหน้าและในไฟล์ .js */
@@ -149,6 +174,7 @@ try {
 
   writeFileSync(OUT, JSON.stringify({
     page: PAGE, project: PROJECT,
+    hints: { prefixes: [...hints.prefixes], dataPaths: [...hints.dataPaths], byToken: [...hints.byToken] },
     embedded: embedded.map((e) => ({ name: e.name, rows: e.rows, columns: e.columns, samples: e.data.slice(0, 3).map(maskRow) })),
     endpoints, tried,
   }, null, 2));

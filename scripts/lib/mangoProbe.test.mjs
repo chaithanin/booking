@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BOOKING_FIELDS, CookieJar, coverage, extractEmbeddedJson, extractEndpoints, extractScriptSrcs, fillRate, indexLastTransaction, isReadOnlyEndpoint, isVendorScript, mask, maskRow, parseLoginForm, proposeBookingStatus, resolveActionUrl, unwrap } from "./mangoProbe.mjs";
+import { BOOKING_FIELDS, CookieJar, coverage, extractEmbeddedJson, extractEndpointHints, extractEndpoints, extractScriptSrcs, fillRate, findStringsContaining, indexLastTransaction, isReadOnlyEndpoint, isVendorScript, mask, maskRow, parseLoginForm, proposeBookingStatus, resolveActionUrl, unwrap } from "./mangoProbe.mjs";
 
 const LOGIN_HTML = `<html><body>
 <form id="search" action="/x" method="get"><input type="text" name="q"></form>
@@ -320,5 +320,36 @@ describe("extractScriptSrcs: ลำดับการสแกน", () => {
   it("isVendorScript แยกไลบรารีออกจากไฟล์ของแอป", () => {
     expect(isVendorScript("/production.re/scripts/lodash.js")).toBe(true);
     expect(isVendorScript("/production.re/VueJS_Scripts/common.js")).toBe(false);
+  });
+});
+
+describe("extractEndpointHints", () => {
+  const js = `var base = "rex_trn_sale_data/"; var u = base + action;
+    $_post(f, 'rex_trn_sale_data/BottomRequestNew'); var mime = 'application/json';
+    var api = "api/Public/"; var x = 'rex_master_data/UnitList';`;
+  it("เก็บ prefix ที่ลงท้ายด้วย / ไว้เป็นเบาะแส", () => {
+    const { prefixes } = extractEndpointHints(js);
+    expect(prefixes).toContain("rex_trn_sale_data/");
+    expect(prefixes).toContain("api/Public/");
+    expect(prefixes).not.toContain("application/json");
+  });
+  it("รวบรวมทุก path ใต้ controller ที่ลงท้ายด้วย _data", () => {
+    const { dataPaths } = extractEndpointHints(js);
+    expect(dataPaths).toContain("rex_trn_sale_data/BottomRequestNew");
+    expect(dataPaths).toContain("rex_master_data/UnitList");
+  });
+});
+
+describe("findStringsContaining", () => {
+  const js = `var a='trn_sale_020100_show_units'; var b='rex_trn_sale_data/ShowUnits020100';
+    var c='ไม่เกี่ยว'; var d="020100";`;
+  it("คืนทุกสตริงที่มีคำนั้นอยู่ข้างใน", () => {
+    const found = findStringsContaining(js, "020100");
+    expect(found).toContain("trn_sale_020100_show_units");
+    expect(found).toContain("rex_trn_sale_data/ShowUnits020100");
+    expect(found).not.toContain("ไม่เกี่ยว");
+  });
+  it("คำค้นว่างคืนรายการว่าง", () => {
+    expect(findStringsContaining(js, "")).toEqual([]);
   });
 });

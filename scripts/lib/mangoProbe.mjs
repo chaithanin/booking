@@ -305,6 +305,42 @@ export function extractEndpoints(html, source = "page") {
   return [...found.values()].sort((a, b) => Number(b.readOnly) - Number(a.readOnly) || a.path.localeCompare(b.path));
 }
 
+/**
+ * ค้นหาแบบหลวม: เบาะแสของ endpoint ที่ตัวจับแบบเข้มมองไม่เห็น
+ * เช่น URL ที่ประกอบจากการต่อสตริง ("rex_trn_sale_data/" + action) ซึ่งพบมากใน bundle ที่ถูก minify
+ * คืน { prefixes, dataPaths } — prefixes คือสตริงที่ลงท้ายด้วย / (ชื่อ controller)
+ * dataPaths คือทุก path ที่อยู่ใต้ controller ที่ลงท้ายด้วย _data ตามแบบแผนของ Mango
+ */
+export function extractEndpointHints(text) {
+  const body = String(text || "");
+  const prefixes = new Set();
+  const dataPaths = new Set();
+  for (const m of body.matchAll(/['"`]([A-Za-z][\w.\-]*(?:\/[\w.\-]+)*\/)['"`]/g)) {
+    const p = m[1];
+    if (p.length < 4 || p.length > 120) continue;
+    if (/^(https?:)?\/\//i.test(p)) continue;
+    if (/^(application|text|image|audio|video|font|multipart|model)\//i.test(p)) continue;
+    prefixes.add(p);
+  }
+  for (const m of body.matchAll(/([A-Za-z][\w]*_data)\/([\w]*)/g)) dataPaths.add(m[2] ? `${m[1]}/${m[2]}` : `${m[1]}/`);
+  return { prefixes: [...prefixes].sort(), dataPaths: [...dataPaths].sort() };
+}
+
+/**
+ * หาสตริงทุกตัวที่มีคำที่กำหนดอยู่ข้างใน — ใช้ค้นด้วยรหัสหน้าจอ (เช่น 020100)
+ * เพราะชื่อ action ของหน้านั้นมักมีรหัสเดียวกันฝังอยู่
+ */
+export function findStringsContaining(text, needle, limit = 60) {
+  const n = String(needle || "").trim();
+  if (!n) return [];
+  const out = new Set();
+  for (const m of String(text || "").matchAll(/['"`]([^'"`\n]{3,120})['"`]/g)) {
+    if (m[1].toLowerCase().includes(n.toLowerCase())) out.add(m[1]);
+    if (out.size >= limit) break;
+  }
+  return [...out].sort();
+}
+
 /** ไลบรารีของบุคคลที่สาม — ไม่มี endpoint ของ Mango อยู่ในนั้น ข้ามไปเพื่อไม่ให้กินโควตาการสแกน */
 export const VENDOR_SCRIPT_PATTERNS = [
   /jquery/i, /\bvue(\.min)?\.js/i, /lodash/i, /moment/i, /axios/i, /bootstrap/i, /toastr/i,

@@ -4,7 +4,7 @@ import { prisma } from "../db";
 import { optionalAuth, requireAdmin, requireAuth, requireFunction, type AuthedRequest } from "../auth";
 import { createHash } from "node:crypto";
 import { buildBookingEvent, enqueueBookingEvent, scheduleDelivery } from "../lib/webhooks";
-import { FQ_LIMIT_PERCENT, INACTIVE_NOTE, canonicalProjectName, disambiguateRoomCodes, isQuotaControlled, normalizeImportRow, normalizeStatus, pickProvided, providedFields, toClientRoom } from "../lib/rooms";
+import { FQ_LIMIT_PERCENT, INACTIVE_NOTE, canonicalProjectName, disambiguateRoomCodes, isQuotaControlled, normalizeImportRow, normalizeStatus, pickProvided, planShortRoomCodes, providedFields, toClientRoom } from "../lib/rooms";
 import { buildingResolver } from "../lib/projects";
 
 export const roomsRouter = Router();
@@ -440,6 +440,54 @@ roomsRouter.delete("/api/admin/rooms/project/:name", requireAdmin, requireFuncti
   const result = await prisma.room.deleteMany({ where: { project: { in: names } } });
   console.log(JSON.stringify({ severity: "WARNING", message: `[rooms] deleted ALL ${result.count} rooms of ${names.join(" / ")} by ${req.user?.uid}` }));
   res.json({ status: "success", deleted: result.count, projects: names });
+});
+
+/**
+ * POST /api/admin/rooms/renumber — ย่อรหัสห้องให้สั้นลง (APOLLO323 → A323)
+ * body: { project, prefixes?: { APOLLO: "A" }, dryRun?: true, confirm?: "<ชื่อโครงการ>" }
+ * dryRun (ค่าเริ่มต้น) = แสดงรายการที่จะเปลี่ยนอย่างเดียว; เขียนจริงต้อง dryRun:false + confirm ตรงชื่อโครงการ
+ * อัปเดตรหัสอาคารใน Project Management ให้ตรงกันด้วย เพื่อให้การนำเข้าครั้งต่อไปใช้รหัสสั้น
+ */
+roomsRouter.post("/api/admin/rooms/renumber", requireFunction("room.edit"), async (req: AuthedRequest, res) => {
+  const project = String(req.body?.project ?? "").trim();
+  if (!project) return res.status(400).json({ error: "project required" });
+  const prefixes = (req.body?.prefixes && typeof req.body.prefixes === "object" ? req.body.prefixes : {}) as Record<string, string>;
+  const dryRun = req.body?.dryRun !== false;
+  const rooms = await prisma.room.findMany({ where: { project: { equals: project, mode: "insensitive" } }, select: { id: true, project: true, building: true, room: true } });
+  if (!rooms.length) return res.status(404).json({ error: `No rooms found for project "${project}"` });
+
+  let plan;
+  try {
+    plan = planShortRoomCodes(rooms, prefixes);
+  } catch (e) {
+    return res.status(400).json({ error: (e as Error).message });
+  }
+  const summary = { project: rooms[0].project, rooms: rooms.length, rename: plan.renames.length, unchanged: plan.unchanged, conflicts: plan.conflicts.length, prefixes: plan.prefixes };
+
+  if (dryRun) return res.json({ status: "success", dryRun: true, ...summary, renames: plan.renames.slice(0, 2000), conflictList: plan.conflicts.slice(0, 200) });
+  if (String(req.body?.confirm ?? "").trim().toLowerCase() !== rooms[0].project.trim().toLowerCase()) {
+    return res.status(400).json({ error: `confirm must equal the project name ("${rooms[0].project}")` });
+  }
+  if (plan.conflicts.length) return res.status(409).json({ error: "Refusing to renumber while codes would collide", conflicts: plan.conflicts.slice(0, 200) });
+  if (!plan.renames.length) return res.json({ status: "success", renamed: 0, ...summary });
+
+  const user = req.user!;
+  await prisma.$transaction(async (tx) => {
+    // เปลี่ยนเป็นรหัสชั่วคราวก่อน กันชนกับรหัสเดิมของห้องอื่นระหว่างทาง
+    for (const r of plan.renames) await tx.room.update({ where: { id: r.id! }, data: { room: `~tmp~${r.id}` } });
+    for (const r of plan.renames) {
+      await tx.room.update({ where: { id: r.id! }, data: { room: r.to, updatedBy: user.name || user.uid, version: { increment: 1 } } });
+      await tx.roomAudit.create({ data: { roomId: r.id!, roomCode: r.to, project: rooms[0].project, field: "room", oldValue: r.from, newValue: r.to, userId: user.uid, userName: user.name || user.uid, ip: String(req.ip || "") } });
+    }
+    // รหัสอาคารใน Project Management ต้องตรงกัน ไม่งั้นการนำเข้าครั้งหน้าจะกลับไปใช้รหัสยาว
+    const p = await tx.project.findFirst({ where: { name: { equals: rooms[0].project, mode: "insensitive" } }, select: { id: true } });
+    if (p) for (const [name, code] of Object.entries(plan.prefixes)) {
+      await tx.building.updateMany({ where: { projectId: p.id, name: { equals: name, mode: "insensitive" } }, data: { code } });
+    }
+  }, { timeout: 120_000 });
+
+  console.log(JSON.stringify({ severity: "NOTICE", message: `[rooms] renumbered ${plan.renames.length} rooms of ${rooms[0].project} by ${user.uid}` }));
+  res.json({ status: "success", renamed: plan.renames.length, ...summary });
 });
 
 roomsRouter.get("/api/admin/rooms", requireFunction("room.view"), async (_req, res) => {

@@ -159,16 +159,85 @@ export function maskRow(row) {
 }
 
 /**
- * แปลงสถานะธุรกรรมของ Mango เป็นสถานะห้องของ Booking (ข้อเสนอ — ต้องยืนยันความหมายของค่ากับผู้ใช้งาน Mango ก่อนใช้จริง)
- *   ยกเลิก → Available, โอนแล้ว → Booked (SOLD), ทำสัญญาแล้ว → Waiting Payment (BOOKED), จองแล้ว → Reserved, อื่นๆ → Available
+ * แปลงสถานะธุรกรรมของ Mango เป็นสถานะห้องของ Booking
+ * ลำดับขั้นใน Mango: ว่าง → Holding → จองล่วงหน้า → ใบจอง → สัญญา → ดาวน์ → โอน
+ *   ยกเลิก        → Available
+ *   โอนแล้ว       → Booked        (สถานะกลาง SOLD — ขายแล้ว)
+ *   ดาวน์แล้ว     → Booked        (สถานะกลาง SOLD — ถือว่าขายแล้ว)
+ *   ทำสัญญาแล้ว   → Waiting Payment (สถานะกลาง BOOKED — รอชำระ)
+ *   ใบจอง         → Reserved
+ *   อื่นๆ          → Available
+ *   Holding       → Pending        (มาจาก Api/Public/LastTransaction — All_Transaction_Data ไม่มีข้อมูลนี้)
  */
 export function proposeBookingStatus(tx) {
   const yes = (v) => v === true || v === 1 || /^(y|yes|true|1|t)$/i.test(String(v ?? "").trim());
   if (yes(tx?.cancel_status)) return "Available";
   if (yes(tx?.transfer_status)) return "Booked";
+  if (yes(tx?.down_status)) return "Booked";
   if (yes(tx?.contract_status)) return "Waiting Payment";
   if (yes(tx?.book_status)) return "Reserved";
+  if (yes(tx?.hold_status) || yes(tx?.holding_status) || yes(tx?.hold_flag)) return "Pending";
   return "Available";
+}
+
+/** ชื่อคอลัมน์ที่อาจเป็น "รหัสยูนิต" ใน Api/Public/LastTransaction (เรียงตามความน่าเชื่อถือ) */
+export const LAST_TX_UNIT_KEYS = ["unit_code", "unitcode", "unit_no", "unitno", "refcode", "ref_code", "unit_name", "unitname", "room", "room_no", "unit"];
+
+/** ชื่อคอลัมน์ที่อาจเป็น "สถานะเป็นข้อความ" ใน Api/Public/LastTransaction */
+export const LAST_TX_STATUS_KEYS = ["status_name", "statusname", "trn_status", "status_text", "sale_status", "status_desc", "last_status", "status"];
+
+/** คำที่บอกว่าแถวนี้คือ Holding (ทั้งไทยและอังกฤษ ตามที่เห็นในหน้าจอ Mango) */
+export const HOLDING_PATTERNS = [/holding/i, /โฮลด/, /ฮลด/, /^hold$/i, /จองชั่วคราว/];
+
+/** เลือกคอลัมน์แรกที่มีค่าจริงในชุดแถว (ใช้เดาชื่อฟิลด์ของ endpoint ที่ยังไม่เคยเห็น schema) */
+export function pickKey(rows, candidates) {
+  const list = Array.isArray(rows) ? rows.slice(0, 200) : [];
+  if (!list.length) return null;
+  const keys = new Set();
+  for (const r of list) if (r && typeof r === "object") for (const k of Object.keys(r)) keys.add(k.toLowerCase());
+  for (const c of candidates) {
+    if (!keys.has(c)) continue;
+    const real = Object.keys(list.find((r) => r && typeof r === "object") || {}).find((k) => k.toLowerCase() === c);
+    if (real && list.some((r) => String(r?.[real] ?? "").trim() !== "")) return real;
+  }
+  return null;
+}
+
+/** ทำให้ payload ของ LastTransaction เป็น array ของแถว ไม่ว่าจะห่อมาแบบไหน */
+export function lastTransactionRows(payload) {
+  const body = unwrap(payload, "Api/Public/LastTransaction");
+  if (Array.isArray(body)) return body;
+  if (body && typeof body === "object") {
+    const arrays = Object.values(body).filter((v) => Array.isArray(v)).sort((a, b) => b.length - a.length);
+    if (arrays.length) return arrays[0];
+  }
+  return [];
+}
+
+/**
+ * ทำดัชนีธุรกรรมล่าสุดต่อยูนิต และบอกว่ายูนิตไหนอยู่สถานะ Holding
+ * คืน { unitKey, statusKey, byUnit: Map<string, row>, holding: Set<string>, statuses: Record<string, number> }
+ * รหัสยูนิตถูก normalize (ตัดช่องว่าง/ขีด และเป็นตัวพิมพ์ใหญ่) เพื่อให้จับคู่กับรหัสห้องของ Booking ได้
+ */
+export function indexLastTransaction(payload) {
+  const rows = lastTransactionRows(payload);
+  const unitKey = pickKey(rows, LAST_TX_UNIT_KEYS);
+  const statusKey = pickKey(rows, LAST_TX_STATUS_KEYS);
+  const norm = (v) => String(v ?? "").trim().toUpperCase().replace(/[\s_-]+/g, "");
+  const byUnit = new Map();
+  const holding = new Set();
+  const statuses = {};
+  for (const r of rows) {
+    if (!r || typeof r !== "object") continue;
+    const code = unitKey ? norm(r[unitKey]) : "";
+    if (code && !byUnit.has(code)) byUnit.set(code, r);
+    const label = statusKey ? String(r[statusKey] ?? "").trim() : "";
+    if (label) statuses[label] = (statuses[label] || 0) + 1;
+    const isHolding = HOLDING_PATTERNS.some((re) => re.test(label))
+      || r.hold_status === true || r.hold_status === 1 || /^(y|yes|true|1|t)$/i.test(String(r.hold_status ?? "").trim());
+    if (isHolding && code) holding.add(code);
+  }
+  return { unitKey, statusKey, byUnit, holding, statuses, rows: rows.length };
 }
 
 /** รายชื่อบริษัท (maincode/mainname) ที่ฝังอยู่ในหน้า login ของ Mango: compData: JSON.parse(`[...]`) */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Room as DbRoom } from "@prisma/client";
-import { canonicalProjectName, maskClientRoom, normalizeImportRow, normalizeStatus, pickProvided, providedFields, toClientRoom, disambiguateRoomCodes } from "./rooms";
+import { canonicalProjectName, maskClientRoom, normalizeImportRow, normalizeStatus, pickProvided, providedFields, toClientRoom, disambiguateRoomCodes, planShortRoomCodes } from "./rooms";
 
 const dbRoom = (over: Partial<DbRoom> = {}): DbRoom => ({
   id: "r1", project: "Project LOVEIT", building: "A", floor: "1", room: "A101", status: "Booked", size: "26", sizeValue: 26, view: "",
@@ -124,5 +124,41 @@ describe("disambiguateRoomCodes", () => {
     const r = disambiguateRoomCodes(rows, [{ projectName: "OLYMPUS CITY GARDEN", name: "Building A", code: "AP" }]);
     expect(r.prefixes["OLYMPUS CITY GARDEN"]).toEqual({ "Building A": "AP", "Building B": "B", BELLA: "BE", BARCELON: "BA" });
     expect(r.rows.map((x) => x.room)).toEqual(["AP101", "B101", "BE101", "BA101"]);
+  });
+});
+
+describe("planShortRoomCodes", () => {
+  const room = (building: string, room: string, id = `${building}-${room}`) => ({ id, project: "OLYMPUS", building, room });
+  it("shortens building-name prefixes to a unique letter", () => {
+    const plan = planShortRoomCodes([
+      room("APOLLO", "APOLLO323"), room("APOLLO", "APOLLO324"),
+      room("BARCELON", "BARCELON102"), room("CORSICA", "CORSICA101"),
+      room("DELOS", "DELOS807"), room("EDEN", "EDEN105"), room("FLORENCE", "FLORENCE201"),
+    ]);
+    expect(plan.prefixes).toEqual({ APOLLO: "A", BARCELON: "B", CORSICA: "C", DELOS: "D", EDEN: "E", FLORENCE: "F" });
+    expect(plan.renames.map((r) => `${r.from}→${r.to}`)).toEqual([
+      "APOLLO323→A323", "APOLLO324→A324", "BARCELON102→B102", "CORSICA101→C101", "DELOS807→D807", "EDEN105→E105", "FLORENCE201→F201",
+    ]);
+    expect(plan.conflicts).toEqual([]);
+  });
+  it("keeps combined codes and leaves already-short codes alone", () => {
+    const plan = planShortRoomCodes([room("APOLLO", "APOLLO809-810"), room("APOLLO", "A101"), room("APOLLO", "APOLLO102")]);
+    expect(plan.renames.map((r) => `${r.from}→${r.to}`)).toEqual(["APOLLO809-810→A809-810", "APOLLO102→A102"]);
+    expect(plan.unchanged).toBe(1);
+  });
+  it("accepts an explicit prefix map", () => {
+    const plan = planShortRoomCodes([room("APOLLO", "APOLLO101"), room("BARCELON", "BARCELON101")], { APOLLO: "APL", BARCELON: "BCN" });
+    expect(plan.prefixes).toEqual({ APOLLO: "APL", BARCELON: "BCN" });
+    expect(plan.renames.map((r) => r.to)).toEqual(["APL101", "BCN101"]);
+  });
+  it("reports a conflict instead of overwriting an existing code", () => {
+    const plan = planShortRoomCodes([room("APOLLO", "APOLLO101"), room("APOLLO", "A101")]);
+    expect(plan.renames).toEqual([]);
+    expect(plan.conflicts[0]).toMatchObject({ from: "APOLLO101", to: "A101", reason: "a different room already uses that code" });
+  });
+  it("never renames rooms whose code is not letters followed by digits", () => {
+    const plan = planShortRoomCodes([room("LUMINA", "PLOT 7"), room("LUMINA", "L7")]);
+    expect(plan.renames).toEqual([]);
+    expect(plan.unchanged).toBe(2);
   });
 });

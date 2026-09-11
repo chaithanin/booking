@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as XLSX from 'xlsx';
 import {
   Download, Upload, Edit2, Trash2, X, Check, Search, RefreshCw, FileSpreadsheet, AlertTriangle,
-  ChevronUp, ChevronDown, ChevronsUpDown, ChevronLeft, ChevronRight, History, Clock, Save, Merge, ImageOff,
+  ChevronUp, ChevronDown, ChevronsUpDown, ChevronLeft, ChevronRight, History, Clock, Save, Merge, ImageOff, Scissors,
 } from 'lucide-react';
 import { Room } from '../types';
 import { apiFetch, ApiError, SESSION_EXPIRED_MESSAGE } from '../lib/apiClient';
@@ -410,6 +410,34 @@ export const RoomManager: React.FC<RoomManagerProps> = ({ currentUser, can, onRo
     }
   };
 
+  const [renumbering, setRenumbering] = useState(false);
+  /** ย่อรหัสห้องของโครงการที่เลือก (APOLLO323 → A323) — ดูรายการก่อน แล้วค่อยยืนยัน */
+  const shortenUnitCodes = async () => {
+    if (!project) return;
+    setRenumbering(true);
+    try {
+      type Plan = { rename: number; unchanged: number; conflicts: number; prefixes: Record<string, string>; renames: { from: string; to: string }[]; conflictList?: { from: string; to: string; reason: string }[] };
+      const plan = await apiFetch<Plan>('/api/admin/rooms/renumber', { method: 'POST', body: JSON.stringify({ project }) });
+      if (plan.conflicts > 0) {
+        const sample = (plan.conflictList ?? []).slice(0, 5).map((c) => `${c.from} → ${c.to} (${c.reason})`).join('\n');
+        showToast('error', `Cannot shorten: ${plan.conflicts} unit codes would collide.\n${sample}`);
+        return;
+      }
+      if (plan.rename === 0) { showToast('ok', 'Unit codes are already as short as they can be.'); return; }
+      const map = Object.entries(plan.prefixes).map(([b, p]) => `${b} → ${p}`).join(', ');
+      const sample = plan.renames.slice(0, 6).map((r) => `${r.from} → ${r.to}`).join('\n');
+      if (!window.confirm(`Shorten ${plan.rename} unit codes in ${project}?\n\nBuilding prefixes: ${map}\n\n${sample}${plan.rename > 6 ? `\n…and ${plan.rename - 6} more` : ''}\n\nOld codes are kept in each room's history.`)) return;
+      const res = await apiFetch<{ renamed: number }>('/api/admin/rooms/renumber', { method: 'POST', body: JSON.stringify({ project, dryRun: false, confirm: project }) });
+      showToast('ok', `Shortened ${res.renamed} unit codes in ${project}.`);
+      await Promise.all([load(), loadFacets()]);
+      onRoomsChanged?.();
+    } catch (e) {
+      showToast('error', e instanceof Error ? e.message : 'Renumber failed');
+    } finally {
+      setRenumbering(false);
+    }
+  };
+
   const [merging, setMerging] = useState(false);
   /** รวมโครงการที่ชื่อต่างกันแค่ตัวพิมพ์ใหญ่/เล็ก (เช่น MARINA… กับ Marina…) ให้เป็นโครงการเดียว */
   const mergeProjects = async () => {
@@ -544,7 +572,10 @@ export const RoomManager: React.FC<RoomManagerProps> = ({ currentUser, can, onRo
             </>
           )}
           {can.remove && project && (
+            <>
+            <button onClick={shortenUnitCodes} disabled={renumbering} className={cn(btnCls, 'bg-white text-slate-700 border-slate-300 hover:border-slate-900', renumbering && 'opacity-60')} title={`Shorten unit codes in ${project} (APOLLO323 → A323) — shows the list before changing anything`}><Scissors size={13} /> {renumbering ? 'Checking…' : 'Shorten unit codes'}</button>
             <button onClick={deleteProject} className={cn(btnCls, 'bg-white text-rose-600 border-rose-200 hover:bg-rose-50')} title={`Delete every room of ${project} (before re-importing the whole project)`}><Trash2 size={13} /> Delete all in {project}</button>
+            </>
           )}
           <button onClick={() => { load(); loadFacets(); }} className={cn(btnCls, 'bg-white text-slate-500 border-slate-200 hover:text-slate-900')} title="Reload"><RefreshCw size={13} className={loading ? 'animate-spin' : ''} /></button>
         </div>

@@ -295,8 +295,11 @@ export const MAP_UNIT_KEYS = ["room", "unit_number", "unit_no", "unit_code", "un
 /** ชื่อคอลัมน์ที่อาจเป็น "สถานะ" ใน mapdata — unitstatus คือตัวจริงที่ยืนยันแล้ว */
 export const MAP_STATUS_KEYS = ["unitstatus", "unit_status", "status_name", "statusname", "sale_status", "status"];
 
+/** ชื่อคอลัมน์ที่อาจเป็น "พื้นที่" ใน mapdata — land_space_final คือพื้นที่สุดท้ายที่ใช้ทำสัญญา */
+export const MAP_SIZE_KEYS = ["land_space_final", "land_space", "unit_area", "area_size", "size"];
+
 /**
- * ทำดัชนีสถานะรายยูนิตจาก mapeditor/mapdata
+ * ทำดัชนีสถานะและพื้นที่รายยูนิตจาก mapeditor/mapdata
  * เดาชื่อคอลัมน์เองเพราะ schema ยังไม่คงที่ แล้วคืนดัชนีสองชั้น
  *   byBuildingCode: "อาคาร::รหัสห้อง" → สถานะดิบ (แม่นกว่า ใช้ก่อน)
  *   byCode:         "รหัสห้อง" → สถานะดิบ (เฉพาะรหัสที่ไม่ซ้ำข้ามอาคาร)
@@ -307,9 +310,13 @@ export function indexMapStatuses(rows) {
   const unitKey = pickKey(list, MAP_UNIT_KEYS);
   const statusKey = pickKey(list, MAP_STATUS_KEYS);
   const buildingKey = pickKey(list, MAP_BUILDING_KEYS);
+  const sizeKey = pickKey(list, MAP_SIZE_KEYS);
   const code = (v) => String(v ?? "").trim().toUpperCase().replace(/\s+/g, "").replace(/^[A-Z]+/, "");
+  const num = (v) => { const n = parseFloat(String(v ?? "").replace(/[^0-9.\-]/g, "")); return isNaN(n) || n <= 0 ? null : n; };
   const byBuildingCode = new Map();
+  const sizeByBuildingCode = new Map();
   const counts = new Map();
+  const sizeCounts = new Map();
   const tally = {};
   for (const r of list) {
     if (!r || typeof r !== "object" || !unitKey) continue;
@@ -317,14 +324,22 @@ export function indexMapStatuses(rows) {
     if (!c) continue;
     const raw = statusKey ? String(r[statusKey] ?? "").trim() : "";
     if (raw) tally[raw] = (tally[raw] || 0) + 1;
+    const size = sizeKey ? num(r[sizeKey]) : null;
     const b = buildingKey ? String(r[buildingKey] ?? "").trim().toUpperCase() : "";
-    if (b) byBuildingCode.set(`${b}::${c}`, raw);
+    if (b) {
+      byBuildingCode.set(`${b}::${c}`, raw);
+      if (size !== null) sizeByBuildingCode.set(`${b}::${c}`, size);
+    }
     const prev = counts.get(c);
     counts.set(c, prev ? { raw: prev.raw, n: prev.n + 1 } : { raw, n: 1 });
+    const prevSize = sizeCounts.get(c);
+    sizeCounts.set(c, prevSize ? { size: prevSize.size, n: prevSize.n + 1 } : { size, n: 1 });
   }
   const byCode = new Map();
   for (const [c, v] of counts) if (v.n === 1) byCode.set(c, v.raw);
-  return { unitKey, statusKey, buildingKey, byBuildingCode, byCode, tally, rows: list.length };
+  const sizeByCode = new Map();
+  for (const [c, v] of sizeCounts) if (v.n === 1 && v.size !== null) sizeByCode.set(c, v.size);
+  return { unitKey, statusKey, buildingKey, sizeKey, byBuildingCode, byCode, sizeByBuildingCode, sizeByCode, tally, rows: list.length };
 }
 
 /**

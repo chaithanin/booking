@@ -451,3 +451,28 @@ describe("summarizeColumns: นับค่าไม่ซ้ำจริง", (
     expect(byCol.unitstatus.values).toEqual({ "0": 15, H: 15 });
   });
 });
+
+describe("indexMapStatuses: พื้นที่", () => {
+  const rows = [
+    { room: "101", area: "A", unitstatus: "0", land_space: "25.00", land_space_final: "26.50" },
+    { room: "101", area: "D", unitstatus: "H", land_space: "30", land_space_final: "31.2" },
+    { room: "777", area: "B", unitstatus: "D", land_space: "40", land_space_final: "41" },
+  ];
+  it("เลือก land_space_final เป็นคอลัมน์พื้นที่", () => {
+    expect(indexMapStatuses(rows).sizeKey).toBe("land_space_final");
+  });
+  it("ทำดัชนีพื้นที่ด้วยอาคาร+รหัสห้อง", () => {
+    const idx = indexMapStatuses(rows);
+    expect(idx.sizeByBuildingCode.get("A::101")).toBe(26.5);
+    expect(idx.sizeByBuildingCode.get("D::101")).toBe(31.2);
+  });
+  it("ดัชนีรหัสห้องล้วนเก็บเฉพาะรหัสที่ไม่ซ้ำ", () => {
+    const idx = indexMapStatuses(rows);
+    expect(idx.sizeByCode.has("101")).toBe(false);
+    expect(idx.sizeByCode.get("777")).toBe(41);
+  });
+  it("ข้ามพื้นที่ที่เป็นศูนย์หรือว่าง", () => {
+    const idx = indexMapStatuses([{ room: "201", area: "A", unitstatus: "0", land_space_final: "0" }]);
+    expect(idx.sizeByBuildingCode.size).toBe(0);
+  });
+});

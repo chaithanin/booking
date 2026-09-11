@@ -11,7 +11,7 @@
 export const ACTIVE_STATUSES = ["Pending", "Waiting Payment", "Reserved", "Booked"];
 
 /** ฟิลด์ที่ซิงก์ได้ (เลือกผ่าน env FIELDS) */
-export const SYNCABLE_FIELDS = ["price", "status", "layout"];
+export const SYNCABLE_FIELDS = ["price", "status", "layout", "size"];
 
 /**
  * Mango มีราคาเดียว (pricelist.asking_price) แต่ Booking แยกราคาตามโควตา TC / FQ / TQ
@@ -70,7 +70,7 @@ export function mapMangoStatus(value) {
 }
 
 /**
- * เอาสถานะจาก mapeditor/mapdata มาทับสถานะที่คำนวณจาก All_Transaction_Data
+ * เอาสถานะและพื้นที่จาก mapeditor/mapdata มาทับค่าที่คำนวณจาก All_Transaction_Data
  * เพราะชุดธุรกรรมไม่มี Holding ห้องที่ Mango ถือ Holding อยู่จึงออกมาเป็น Available
  *
  * กติกา
@@ -84,33 +84,44 @@ export function mapMangoStatus(value) {
 export function applyMapStatuses(mangoRows, index) {
   const byBuildingCode = index?.byBuildingCode ?? new Map();
   const byCode = index?.byCode ?? new Map();
+  const sizeByBuildingCode = index?.sizeByBuildingCode ?? new Map();
+  const sizeByCode = index?.sizeByCode ?? new Map();
   const rows = [];
   const changedStatus = [];
   const unknown = new Map();
   const skipped = [];
   let matched = 0;
   let unmatched = 0;
+  let sizeFilled = 0;
 
   for (const m of mangoRows) {
     const code = comparableCode(m.Room);
     const building = String(m.Building ?? "").trim().toUpperCase();
-    const raw = byBuildingCode.has(`${building}::${code}`) ? byBuildingCode.get(`${building}::${code}`)
+    const key = `${building}::${code}`;
+    const raw = byBuildingCode.has(key) ? byBuildingCode.get(key)
       : byCode.has(code) ? byCode.get(code) : undefined;
-    if (raw === undefined) { unmatched++; rows.push(m); continue; }
+
+    // พื้นที่มีเฉพาะใน mapdata — unit master ไม่ส่งมา
+    const size = sizeByBuildingCode.has(key) ? sizeByBuildingCode.get(key)
+      : sizeByCode.has(code) ? sizeByCode.get(code) : null;
+    const withSize = size === null ? {} : { Size: size };
+    if (size !== null) sizeFilled++;
+
+    if (raw === undefined) { unmatched++; rows.push({ ...m, ...withSize }); continue; }
     matched++;
     const mapped = mapMangoStatus(raw);
     if (!mapped) {
       unknown.set(raw, (unknown.get(raw) || 0) + 1);
       skipped.push({ project: m.Project, building: m.Building, room: m.Room, mangoStatus: raw });
-      rows.push({ ...m, Status: "" });
+      rows.push({ ...m, ...withSize, Status: "" });
       continue;
     }
     if (mapped !== m.Status) changedStatus.push({ project: m.Project, building: m.Building, room: m.Room, from: m.Status, to: mapped });
-    rows.push({ ...m, Status: mapped });
+    rows.push({ ...m, ...withSize, Status: mapped });
   }
 
   return {
-    rows, matched, unmatched,
+    rows, matched, unmatched, sizeFilled,
     changedStatus,
     skipped,
     unknownStatuses: Object.fromEntries([...unknown].sort((a, b) => b[1] - a[1])),
@@ -171,6 +182,14 @@ export function planRoomSync(mangoRows, bookingRooms, opts = {}) {
       if (rounded !== null && !samePrice(rounded, cur.PriceTC ?? cur.Price)) changed.price = { from: numOf(cur.PriceTC ?? cur.Price), to: rounded };
     }
     if (fields.has("status") && m.Status && !sameText(m.Status, cur.Status)) changed.status = { from: cur.Status, to: m.Status };
+    if (fields.has("size")) {
+      // พื้นที่ถือว่าเท่ากันเมื่อต่างกันไม่ถึง 0.01 ตร.ม. (ทั้งสองระบบเก็บทศนิยมคนละจำนวนตำแหน่ง)
+      const target = numOf(m.Size);
+      const current = numOf(cur.SizeValue ?? cur.Size);
+      if (target !== null && target > 0 && (current === null || Math.abs(target - current) >= 0.01)) {
+        changed.size = { from: current, to: target };
+      }
+    }
     if (fields.has("layout")) {
       if (m.Type && !sameText(m.Type, cur.Type)) changed.type = { from: cur.Type, to: m.Type };
       if (String(m.Floor ?? "") !== "" && !sameText(m.Floor, cur.Floor)) changed.floor = { from: cur.Floor, to: String(m.Floor) };
@@ -205,6 +224,7 @@ export function planRoomSync(mangoRows, bookingRooms, opts = {}) {
       }
     }
     if (changed.status) row.Status = changed.status.to;
+    if (changed.size) row.Size = String(changed.size.to);
     if (changed.type) row.Type = changed.type.to;
     if (changed.floor) row.Floor = changed.floor.to;
 
@@ -233,11 +253,12 @@ export function planRoomSync(mangoRows, bookingRooms, opts = {}) {
 
   const byProject = {};
   for (const u of updates) {
-    const b = (byProject[u.project] ||= { updates: 0, price: 0, status: 0, layout: 0 });
+    const b = (byProject[u.project] ||= { updates: 0, price: 0, status: 0, layout: 0, size: 0 });
     b.updates++;
     if (u.changed.price) b.price++;
     if (u.changed.status) b.status++;
     if (u.changed.type || u.changed.floor) b.layout++;
+    if (u.changed.size) b.size++;
   }
   return { updates, conflicts, staleCustomer, quotaPriceDrift, missingInBooking, missingInMango, unchanged, byProject, priceMode };
 }

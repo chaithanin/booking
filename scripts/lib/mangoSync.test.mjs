@@ -181,3 +181,47 @@ describe("applyMapStatuses", () => {
     expect(plan.unchanged).toBe(1);
   });
 });
+
+describe("ซิงก์พื้นที่", () => {
+  const index = {
+    byBuildingCode: new Map([["A::101", "0"], ["A::102", "0"]]),
+    byCode: new Map(),
+    sizeByBuildingCode: new Map([["A::101", 26.5], ["A::102", 30]]),
+    sizeByCode: new Map(),
+  };
+  const mangoRows = [
+    { Project: "P", Building: "A", Room: "A101", Status: "Available" },
+    { Project: "P", Building: "A", Room: "A102", Status: "Available" },
+  ];
+  const booking = [
+    { Project: "P", Building: "A", Room: "A101", Status: "Available", Size: "25", SizeValue: 25 },
+    { Project: "P", Building: "A", Room: "A102", Status: "Available", Size: "30", SizeValue: 30 },
+  ];
+  it("ติดพื้นที่จาก mapdata มากับแถว", () => {
+    const out = applyMapStatuses(mangoRows, index);
+    expect(out.rows[0].Size).toBe(26.5);
+    expect(out.sizeFilled).toBe(2);
+  });
+  it("อัปเดตเฉพาะห้องที่พื้นที่ต่างจริง", () => {
+    const plan = planRoomSync(applyMapStatuses(mangoRows, index).rows, booking, { fields: ["size"] });
+    expect(plan.updates).toHaveLength(1);
+    expect(plan.updates[0].room).toBe("A101");
+    expect(plan.updates[0].changed.size).toEqual({ from: 25, to: 26.5 });
+    expect(plan.updates[0].row.Size).toBe("26.5");
+    expect(plan.unchanged).toBe(1);
+  });
+  it("ต่างกันไม่ถึง 0.01 ตร.ม. ถือว่าเท่ากัน", () => {
+    const idx = { byBuildingCode: new Map([["A::101", "0"]]), byCode: new Map(), sizeByBuildingCode: new Map([["A::101", 25.004]]), sizeByCode: new Map() };
+    const plan = planRoomSync(applyMapStatuses([mangoRows[0]], idx).rows, [booking[0]], { fields: ["size"] });
+    expect(plan.updates).toHaveLength(0);
+  });
+  it("ไม่มีพื้นที่ใน Mango ก็ไม่แตะของเดิม", () => {
+    const idx = { byBuildingCode: new Map([["A::101", "0"]]), byCode: new Map(), sizeByBuildingCode: new Map(), sizeByCode: new Map() };
+    const plan = planRoomSync(applyMapStatuses([mangoRows[0]], idx).rows, [booking[0]], { fields: ["size"] });
+    expect(plan.updates).toHaveLength(0);
+  });
+  it("ไม่เลือก size ใน FIELDS ก็ไม่เขียนพื้นที่", () => {
+    const plan = planRoomSync(applyMapStatuses(mangoRows, index).rows, booking, { fields: ["status"] });
+    expect(plan.updates).toHaveLength(0);
+  });
+});

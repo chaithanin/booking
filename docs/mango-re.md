@@ -258,7 +258,14 @@ gcloud scheduler jobs pause  mango-room-sync-schedule --location=$REGION
 gcloud scheduler jobs resume mango-room-sync-schedule --location=$REGION
 ```
 
-**หลัง deploy Booking ทุกครั้ง** ต้องชี้ Job ไปที่ image ใหม่:
+**หลัง deploy Booking ทุกครั้ง Cloud Build ชี้ Job ไป image ใหม่ให้เอง**
+ขั้น `sync-jobs` ใน `cloudbuild.yaml` ทำงานหลังผ่าน health check แล้วเท่านั้น
+อัปเดตเฉพาะ image ส่วน env, secret, ตารางเวลา และ service account ของ Job คงเดิม
+
+รายชื่อ Job อยู่ใน substitution `_SYNC_JOBS` (ค่าเริ่มต้น `mango-room-sync agency-care-sync`)
+Job ที่ยังไม่ถูกสร้างจะถูกข้าม ไม่ทำให้ build ล้ม
+
+สั่งเองได้เมื่อต้องการ เช่นตอนย้อน image กลับ
 
 ```bash
 gcloud run jobs update mango-room-sync --region=$REGION --image=$IMAGE

@@ -7,6 +7,7 @@ substitutions:
   _REPO: booking
   _SQL_INSTANCE: booking-db
   _SERVICE_ACCOUNT: booking-run
+  _SYNC_JOBS: 'mango-room-sync agency-care-sync'   # Cloud Run Job ที่ต้องชี้ไป image ใหม่ทุก deploy (เว้นวรรคคั่น, ว่าง = ไม่ทำ)
 options:
   logging: CLOUD_LOGGING_ONLY
   dynamicSubstitutions: true
@@ -80,6 +81,27 @@ steps:
           sleep 5
         done
         echo "Health check failed: $$BODY"; exit 1
+
+  # ชี้ Cloud Run Job ของงานซิงก์ไป image ใหม่ หลังผ่าน health check แล้วเท่านั้น
+  # อัปเดตเฉพาะ image — env, secret, ตารางเวลา และ service account ของ Job คงเดิม
+  # Job ที่ยังไม่ถูกสร้างจะถูกข้าม ไม่ทำให้ build ล้ม
+  - id: sync-jobs
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        set -uo pipefail
+        IMAGE=${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/${_SERVICE}:${_TAG}
+        for JOB in ${_SYNC_JOBS}; do
+          if ! gcloud run jobs describe "$$JOB" --region=${_REGION} >/dev/null 2>&1; then
+            echo "ข้าม $$JOB (ยังไม่มี Job นี้)"
+            continue
+          fi
+          echo "อัปเดต $$JOB → $$IMAGE"
+          gcloud run jobs update "$$JOB" --region=${_REGION} --image="$$IMAGE" \
+            || echo "อัปเดต $$JOB ไม่สำเร็จ — ต้องสั่งเองด้วย gcloud run jobs update $$JOB --region=${_REGION} --image=$$IMAGE"
+        done
 
 images:
   - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/${_SERVICE}:${_TAG}

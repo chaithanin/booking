@@ -243,6 +243,70 @@ export function indexLastTransaction(payload) {
   return { unitKey, statusKey, byUnit, holding, statuses, rows: rows.length };
 }
 
+/**
+ * ทำให้คำตอบของ mapeditor/mapdata เป็น array ของแถวยูนิต
+ * โครงสร้างอาจซ้อนกัน (floor=true ทำให้ข้อมูลถูกจัดกลุ่มตามชั้น) จึงไล่เก็บทุกระดับ
+ * แล้วเลือกชุดที่มีคอลัมน์หน้าตาเหมือนยูนิตและมีแถวมากที่สุด
+ */
+export function mapDataRows(payload) {
+  const body = unwrap(payload, "mapeditor/mapdata");
+  const looksLikeUnit = (row) => row && typeof row === "object" && !Array.isArray(row)
+    && Object.keys(row).some((k) => /^(room|unit|unit_code|unitcode|unit_no|refcode|pre_event)$/i.test(k));
+  const groups = [];
+  const walk = (node, depth = 0) => {
+    if (depth > 6 || !node) return;
+    if (Array.isArray(node)) {
+      const objects = node.filter((r) => r && typeof r === "object" && !Array.isArray(r));
+      if (objects.length && objects.some(looksLikeUnit)) groups.push(objects.filter(looksLikeUnit));
+      for (const item of node) walk(item, depth + 1);
+      return;
+    }
+    if (typeof node === "object") for (const v of Object.values(node)) walk(v, depth + 1);
+  };
+  walk(body);
+  if (!groups.length) {
+    if (Array.isArray(body)) return body.filter((r) => r && typeof r === "object");
+    return [];
+  }
+  // รวมทุกกลุ่มแล้วตัดแถวซ้ำด้วยการเทียบทั้งอ็อบเจกต์ (ชุดซ้อนกันจะให้แถวเดียวกัน)
+  const seen = new Set();
+  const out = [];
+  for (const g of groups) for (const r of g) {
+    const key = JSON.stringify(r);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(r);
+  }
+  return out;
+}
+
+/**
+ * สรุปคอลัมน์ของชุดข้อมูล: คอลัมน์ไหนมีค่าไม่กี่แบบ (เช่นรหัสสถานะ) และแต่ละแบบมีกี่แถว
+ * ใช้หาว่าคอลัมน์ไหนคือสถานะ และรหัสสถานะของ Mango มีอะไรบ้าง
+ */
+export function summarizeColumns(rows, maxDistinct = 15) {
+  const list = Array.isArray(rows) ? rows : [];
+  const cols = [...new Set(list.flatMap((r) => (r && typeof r === "object" ? Object.keys(r) : [])))];
+  return cols.map((col) => {
+    const tally = new Map();
+    let filled = 0;
+    for (const r of list) {
+      const raw = r?.[col];
+      const v = raw === null || raw === undefined ? "" : String(raw).trim();
+      if (v !== "") filled++;
+      if (tally.size <= maxDistinct + 1) tally.set(v || "(ว่าง)", (tally.get(v || "(ว่าง)") || 0) + 1);
+    }
+    const distinct = tally.size;
+    return {
+      column: col,
+      filled,
+      fillRate: list.length ? Math.round((filled / list.length) * 100) : 0,
+      distinct,
+      values: distinct <= maxDistinct ? Object.fromEntries([...tally].sort((a, b) => b[1] - a[1])) : null,
+    };
+  });
+}
+
 /** รายชื่อบริษัท (maincode/mainname) ที่ฝังอยู่ในหน้า login ของ Mango: compData: JSON.parse(`[...]`) */
 export function parseCompanies(html) {
   const m = String(html).match(/compData\s*:\s*JSON\.parse\(\s*`([\s\S]*?)`\s*\)/);

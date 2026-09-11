@@ -22,9 +22,12 @@ describe("planRoomSync", () => {
     );
     expect(plan.updates).toHaveLength(1);
     const u = plan.updates[0];
-    expect(u.changed.price).toEqual({ from: 2000000, to: 2626816.5 });
+    expect(u.changed.price).toEqual({ from: 2000000, to: 2626817 }); // ปัดเป็นจำนวนเต็มบาท
     expect(u.changed.status).toEqual({ from: "Available", to: "Booked" });
-    expect(u.row).toEqual({ Project: "OLYMPUS", Building: "APOLLO", Room: "A101", Price: 2626816.5, "Price TC": 2626816.5, "Price FQ": 2626816.5, "Price TQ": 2626816.5, Status: "Booked" });
+    // โหมดเริ่มต้น tc: เขียนเฉพาะราคาหลัก + TC (ห้องนี้ FQ/TQ เท่ากับ TC อยู่แล้ว จึงไม่มี drift)
+    // โหมดเริ่มต้น ratio: ห้องนี้ทุกโควตาเท่ากันอยู่แล้ว ราคาใหม่จึงเท่ากันทุกช่อง
+    expect(u.row).toEqual({ Project: "OLYMPUS", Building: "APOLLO", Room: "A101", Price: 2626817, "Price TC": 2626817, "Price FQ": 2626817, "Price TQ": 2626817, Status: "Booked" });
+    expect(plan.quotaPriceDrift).toEqual([]);
     expect(u.row.Customer).toBeUndefined();
     expect(plan.conflicts).toEqual([]);
   });
@@ -79,5 +82,31 @@ describe("planRoomSync — stale customer data", () => {
       [{ Project: "OLYMPUS", Building: "APOLLO", Room: "A103", Status: "Reserved", Customer: "", Mobile: "", BookingID: "" }],
     );
     expect(plan.staleCustomer).toEqual([]);
+  });
+});
+
+describe("planRoomSync — quota prices (Mango has one price, Booking has TC/FQ/TQ)", () => {
+  const mango = [{ Project: "Project LOVEIT", Building: "A", Room: "101", Price: "3000000", Status: "Available" }];
+  const booking = [{ Project: "Project LOVEIT", Building: "A", Room: "A101", Status: "Available", Price: 2890000, PriceTC: 2890000, PriceFQ: 3121200, PriceTQ: 2890000 }];
+  it("tc mode never touches FQ/TQ and reports the drift", () => {
+    const plan = planRoomSync(mango, booking, { priceMode: "tc" });
+    expect(plan.updates[0].row).toMatchObject({ Price: 3000000, "Price TC": 3000000 });
+    expect(plan.updates[0].row["Price FQ"]).toBeUndefined();
+    expect(plan.updates[0].row["Price TQ"]).toBeUndefined();
+    expect(plan.quotaPriceDrift[0]).toMatchObject({ room: "A101", oldTC: 2890000, newTC: 3000000, keptFQ: 3121200, suggestedFQ: 3240000 });
+  });
+  it("ratio mode (default) keeps the quota premium", () => {
+    const plan = planRoomSync(mango, booking);
+    expect(plan.updates[0].row).toMatchObject({ "Price TC": 3000000, "Price FQ": 3240000, "Price TQ": 3000000 });
+    expect(plan.quotaPriceDrift).toEqual([]);
+  });
+  it("all mode writes one price everywhere", () => {
+    const plan = planRoomSync(mango, booking, { priceMode: "all" });
+    expect(plan.updates[0].row).toMatchObject({ "Price TC": 3000000, "Price FQ": 3000000, "Price TQ": 3000000 });
+  });
+  it("leaves equal quota prices equal", () => {
+    const plan = planRoomSync(mango, [{ ...booking[0], PriceFQ: 2890000 }]);
+    expect(plan.updates[0].row).toMatchObject({ "Price TC": 3000000, "Price FQ": 3000000, "Price TQ": 3000000 });
+    expect(plan.quotaPriceDrift).toEqual([]);
   });
 });

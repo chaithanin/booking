@@ -127,14 +127,34 @@ node scripts/mango-to-booking.mjs mango-probe-report-units-preview.csv
 | `DRY_RUN=1` | ดูผลอย่างเดียว ไม่เขียน — **ใช้กับรอบแรกเสมอ** |
 | `PROJECTS` | จำกัดโครงการ เช่น `"OLYMPUS,Project LOVEIT"` |
 | `FIELDS` | เลือกสิ่งที่ซิงก์ จาก `price,status,layout` (ค่าเริ่มต้น: ทั้งสาม) |
+| `PRICE_MODE` | Mango มีราคาเดียว แต่ Booking แยกราคาตามโควตา — ดูหัวข้อถัดไป (ค่าเริ่มต้น `ratio`) |
 | `REPORT` | เขียนรายงานละเอียดเป็นไฟล์ JSON |
 | `MAX_CONFLICTS` | ถ้าจะทับการจองที่ยังใช้งานอยู่เกินจำนวนนี้ ให้หยุดไว้ก่อน (ค่าเริ่มต้น 50, `0` = ไม่จำกัด) |
+
+### ราคาโควตา TC / FQ / TQ
+
+Mango เก็บราคาเดียว (`pricelist.asking_price`) แต่ Booking แยกราคาตามโควตา และบางโครงการตั้งไม่เท่ากัน
+เช่น LOVEIT ตั้ง FQ สูงกว่า TC 8% (TC 2,890,000 / FQ 3,121,200) `PRICE_MODE` จึงคุมว่าจะเขียนอย่างไร
+
+| โหมด | ผลลัพธ์ |
+|---|---|
+| `ratio` (ค่าเริ่มต้น) | คงสัดส่วนโควตาเดิม — TC ใหม่จาก Mango, FQ ใหม่ = TC ใหม่ × (FQ เดิม ÷ TC เดิม) ห้องที่ทุกโควตาเท่ากันอยู่แล้วก็ยังเท่ากัน |
+| `tc` | เขียนเฉพาะราคาหลักและ TC ไม่แตะ FQ/TQ เลย (ระวัง: FQ อาจกลายเป็นต่ำกว่า TC) ห้องที่สัดส่วนเพี้ยนจะถูกรายงานในหัวข้อ `quotaPriceDrift` |
+| `all` | เขียนราคาเดียวกันลงทุกโควตา — **ส่วนต่างโควตาต่างชาติจะหายไป** |
+
+ราคาจาก Mango ถูกปัดเป็นจำนวนเต็มบาทก่อนบันทึกเสมอ
 
 ### ลองก่อนใช้จริง
 
 ```bash
 export MANGO_USER=... MANGO_PASS=... BOOKING_USER=... BOOKING_PASSWORD=...
 DRY_RUN=1 REPORT=sync-report.json npm run mango:sync
+```
+
+ดูตัวอย่างราคาที่จะเปลี่ยนก่อนรันจริง:
+
+```bash
+node -e 'const r=require("./sync-report.json");console.log(r.updates.filter(u=>u.changed.price).slice(0,10).map(u=>`${u.project}/${u.building}/${u.room}: ${u.changed.price.from} → ${u.changed.price.to}`).join("\n"))'
 ```
 
 อ่านบรรทัดสรุปและ `sync-report.json` ให้ครบก่อน โดยเฉพาะ `conflicts` (ห้องที่จะถูกทับ) และ

@@ -18,13 +18,17 @@
  *   DRY_RUN=1                              ดูผลอย่างเดียว ไม่เขียน (แนะนำสำหรับรอบแรก)
  *   PROJECTS="OLYMPUS,Project LOVEIT"      จำกัดโครงการ (ชื่อฝั่ง Booking)
  *   FIELDS="price,status,layout"           เลือกสิ่งที่ซิงก์ (ค่าเริ่มต้น: ทั้งสาม)
+ *   PRICE_MODE=ratio|tc|all                Mango มีราคาเดียว แต่ Booking แยก TC/FQ/TQ:
+ *                                            ratio (ค่าเริ่มต้น) คงสัดส่วนโควตาเดิม (FQ ใหม่ = ราคาใหม่ × FQ เดิม ÷ TC เดิม)
+ *                                            tc เขียนเฉพาะราคาหลัก+TC ไม่แตะ FQ/TQ
+ *                                            all เขียนราคาเดียวกันทุกโควตา (ส่วนต่างโควตาหายไป)
  *   REPORT=path.json                       เขียนรายงานละเอียดเป็นไฟล์
  *   MAX_CONFLICTS=50                       ถ้าจะทับการจองมากกว่านี้ ให้หยุดไว้ก่อน (กันข้อมูลเพี้ยน) 0 = ไม่จำกัด
  */
 import { writeFileSync } from "node:fs";
 import { createMangoClient } from "./lib/mangoClient.mjs";
 import { analyzeUnits, mangoRowsToBooking } from "./lib/mangoProbe.mjs";
-import { SYNCABLE_FIELDS, planRoomSync, summarizePlan } from "./lib/mangoSync.mjs";
+import { PRICE_MODES, SYNCABLE_FIELDS, planRoomSync, summarizePlan } from "./lib/mangoSync.mjs";
 
 const env = (k, d = "") => (process.env[k] ?? d).trim();
 const MANGO_USER = env("MANGO_USER");
@@ -35,6 +39,7 @@ const BOOKING_PASSWORD = env("BOOKING_PASSWORD");
 const DRY = ["1", "true", "yes"].includes(env("DRY_RUN").toLowerCase());
 const PROJECTS = env("PROJECTS") ? env("PROJECTS").split(",").map((s) => s.trim()).filter(Boolean) : null;
 const FIELDS = env("FIELDS") ? env("FIELDS").split(",").map((s) => s.trim().toLowerCase()).filter((f) => SYNCABLE_FIELDS.includes(f)) : SYNCABLE_FIELDS;
+const PRICE_MODE = PRICE_MODES.includes(env("PRICE_MODE").toLowerCase()) ? env("PRICE_MODE").toLowerCase() : "ratio";
 const REPORT = env("REPORT");
 const MAX_CONFLICTS = Number(env("MAX_CONFLICTS", "50"));
 
@@ -74,16 +79,17 @@ try {
   log(`Booking: ${rooms.length} rooms loaded`);
 
   // 3. แผนการอัปเดต
-  const plan = planRoomSync(mangoRows, rooms, { fields: FIELDS });
+  const plan = planRoomSync(mangoRows, rooms, { fields: FIELDS, priceMode: PRICE_MODE });
   const s = summarizePlan(plan);
-  log(`Plan (fields: ${FIELDS.join(", ")}): update ${s.update}, unchanged ${s.unchanged}, overwrite active bookings ${s.conflicts}, stale customer data ${s.staleCustomer}, only in Mango ${s.missingInBooking}, only in Booking ${s.missingInMango}`);
+  log(`Plan (fields: ${FIELDS.join(", ")}, price mode: ${PRICE_MODE}): update ${s.update}, unchanged ${s.unchanged}, overwrite active bookings ${s.conflicts}, stale customer data ${s.staleCustomer}, only in Mango ${s.missingInBooking}, only in Booking ${s.missingInMango}`);
   for (const [project, b] of Object.entries(plan.byProject)) log(`  ${project}: ${b.updates} rooms (price ${b.price}, status ${b.status}, layout ${b.layout})`);
   for (const c of plan.conflicts.slice(0, 20)) log(`  ⚠ overwrite ${c.project}/${c.building}/${c.room}: ${c.bookingStatus} → ${c.mangoStatus}${c.customer ? ` (customer ${c.customer})` : ""}${c.bookingId ? ` [${c.bookingId}]` : ""}`);
   if (plan.conflicts.length > 20) log(`  … and ${plan.conflicts.length - 20} more (see the report file)`);
+  if (plan.quotaPriceDrift.length) log(`  ℹ ${plan.quotaPriceDrift.length} rooms have quota prices (FQ/TQ) different from TC; PRICE_MODE=${PRICE_MODE} leaves them as they are — use PRICE_MODE=ratio to keep the quota premium`);
   if (plan.staleCustomer.length) log(`  ℹ ${plan.staleCustomer.length} rooms become Available but still hold customer data in Booking (this sync never touches customer fields — clear them in Room Management if needed)`);
 
   if (REPORT) {
-    writeFileSync(REPORT, JSON.stringify({ generatedAt: new Date().toISOString(), dryRun: DRY, fields: FIELDS, projects: PROJECTS, summary: s, byProject: plan.byProject, conflicts: plan.conflicts, staleCustomer: plan.staleCustomer, missingInBooking: plan.missingInBooking, missingInMango: plan.missingInMango, updates: plan.updates.map((u) => ({ project: u.project, building: u.building, room: u.room, changed: u.changed })) }, null, 2));
+    writeFileSync(REPORT, JSON.stringify({ generatedAt: new Date().toISOString(), dryRun: DRY, fields: FIELDS, priceMode: PRICE_MODE, projects: PROJECTS, summary: s, byProject: plan.byProject, conflicts: plan.conflicts, staleCustomer: plan.staleCustomer, quotaPriceDrift: plan.quotaPriceDrift, missingInBooking: plan.missingInBooking, missingInMango: plan.missingInMango, updates: plan.updates.map((u) => ({ project: u.project, building: u.building, room: u.room, changed: u.changed })) }, null, 2));
     log(`report: ${REPORT}`);
   }
 

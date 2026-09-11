@@ -253,6 +253,45 @@ export function parseCompanies(html) {
   } catch { return []; }
 }
 
+/** คำที่บอกว่า endpoint นั้นเขียนข้อมูล — ห้ามยิงทดสอบเด็ดขาด */
+export const WRITE_ENDPOINT_PATTERNS = [
+  /_do\b/i, /save/i, /update/i, /insert/i, /delete/i, /remove/i, /cancel/i, /create/i,
+  /edit/i, /upload/i, /import/i, /submit/i, /approve/i, /confirm/i, /post\b/i, /add\b/i,
+  /set_/i, /_set\b/i, /send/i, /pay/i, /void/i, /close/i, /lock/i, /gen_/i, /print/i,
+];
+
+/** endpoint นั้นปลอดภัยที่จะลองยิงแบบ GET ไหม (ไม่มีคำที่ส่อว่าเป็นการเขียน) */
+export const isReadOnlyEndpoint = (path) => !WRITE_ENDPOINT_PATTERNS.some((re) => re.test(String(path)));
+
+/**
+ * ดึงรายชื่อ endpoint ที่หน้าเว็บของ Mango เรียก จากโค้ด JS ที่ฝังอยู่ในหน้า
+ * จับทั้งรูปแบบ $_post(f, 'path'), $_get('path'), axios.get('path'), url: 'path'
+ * และสตริงใดๆ ที่หน้าตาเหมือน path ของ endpoint (มี / และไม่ใช่ไฟล์ static)
+ */
+export function extractEndpoints(html) {
+  const text = String(html || "");
+  const found = new Map();
+  const add = (raw, how) => {
+    let p = String(raw || "").trim().replace(/^[.~]?\//, "").replace(/^production\.re\//i, "");
+    if (!p || p.length > 200) return;
+    if (/^(https?:)?\/\//i.test(raw) && !/mangoanywhere/i.test(raw)) return;   // ปลายทางภายนอก
+    if (!p.includes("/")) return;
+    if (/\.(js|css|png|jpe?g|gif|svg|ico|woff2?|ttf|map|html?)(\?|$)/i.test(p)) return;
+    if (/[\s<>{}$`]/.test(p)) return;                                            // มีตัวแปรแทรก ใช้ไม่ได้ตรงๆ
+    if (!/^[A-Za-z][\w.\-]*(\/[\w.\-]+)+$/.test(p)) return;
+    const key = p.toLowerCase();
+    if (!found.has(key)) found.set(key, { path: p, how, readOnly: isReadOnlyEndpoint(p) });
+  };
+
+  for (const m of text.matchAll(/\$_post\s*\([^,]+,\s*['"`]([^'"`]+)['"`]/g)) add(m[1], "$_post");
+  for (const m of text.matchAll(/\$_get\s*\(\s*['"`]([^'"`]+)['"`]/g)) add(m[1], "$_get");
+  for (const m of text.matchAll(/axios\s*\.\s*(get|post)\s*\(\s*['"`]([^'"`]+)['"`]/g)) add(m[2], `axios.${m[1]}`);
+  for (const m of text.matchAll(/\burl\s*:\s*['"`]([^'"`]+)['"`]/g)) add(m[1], "url:");
+  for (const m of text.matchAll(/['"`]([A-Za-z][\w.\-]*(?:\/[\w.\-]+)+)['"`]/g)) add(m[1], "string");
+
+  return [...found.values()].sort((a, b) => Number(b.readOnly) - Number(a.readOnly) || a.path.localeCompare(b.path));
+}
+
 /** หน้า login เป็นแบบ Vue ที่ยิง authentication/login_do (ไม่ใช่ฟอร์ม ASP.NET) หรือไม่ */
 export const usesLoginDo = (html) => /login_do/i.test(String(html));
 

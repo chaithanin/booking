@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BOOKING_FIELDS, CookieJar, coverage, fillRate, indexLastTransaction, mask, maskRow, parseLoginForm, proposeBookingStatus, resolveActionUrl, unwrap } from "./mangoProbe.mjs";
+import { BOOKING_FIELDS, CookieJar, coverage, extractEndpoints, fillRate, indexLastTransaction, isReadOnlyEndpoint, mask, maskRow, parseLoginForm, proposeBookingStatus, resolveActionUrl, unwrap } from "./mangoProbe.mjs";
 
 const LOGIN_HTML = `<html><body>
 <form id="search" action="/x" method="get"><input type="text" name="q"></form>
@@ -228,5 +228,42 @@ describe("proposeBookingStatus: Holding", () => {
   });
   it("ใบจองชนะ Holding", () => {
     expect(proposeBookingStatus({ hold_status: "Y", book_status: "Y" })).toBe("Reserved");
+  });
+});
+
+describe("extractEndpoints", () => {
+  const html = `
+    <script>
+      var f = {};
+      $_post(f, 'authentication/login_do', function(d){});
+      $_get('Api/Public/LastTransaction');
+      axios.get('re/reportx/All_Transaction_Data');
+      var opt = { url: 'RE/MasterX/ProjectData_ProjectModal' };
+      var save = 'rex_trn_sale/trn_sale_020100_save_unit';
+      var css = '/content/site.css';
+      var ext = 'https://cdn.example.com/lib/vue.js';
+      var tmpl = 'rex/\${code}/list';
+    </script>`;
+  it("ดึง endpoint จากทุกรูปแบบการเรียก", () => {
+    const paths = extractEndpoints(html).map((e) => e.path);
+    expect(paths).toContain("Api/Public/LastTransaction");
+    expect(paths).toContain("re/reportx/All_Transaction_Data");
+    expect(paths).toContain("RE/MasterX/ProjectData_ProjectModal");
+  });
+  it("แยก endpoint ที่เป็นการเขียนออกจากการอ่าน", () => {
+    const byPath = Object.fromEntries(extractEndpoints(html).map((e) => [e.path, e.readOnly]));
+    expect(byPath["authentication/login_do"]).toBe(false);
+    expect(byPath["rex_trn_sale/trn_sale_020100_save_unit"]).toBe(false);
+    expect(byPath["Api/Public/LastTransaction"]).toBe(true);
+  });
+  it("ข้ามไฟล์ static ปลายทางภายนอก และสตริงที่มีตัวแปรแทรก", () => {
+    const paths = extractEndpoints(html).map((e) => e.path);
+    expect(paths).not.toContain("content/site.css");
+    expect(paths.some((p) => /cdn\.example\.com/.test(p))).toBe(false);
+    expect(paths.some((p) => p.includes("$"))).toBe(false);
+  });
+  it("isReadOnlyEndpoint จับคำที่ส่อว่าเขียน", () => {
+    expect(isReadOnlyEndpoint("re/reportx/All_Transaction_Data")).toBe(true);
+    expect(isReadOnlyEndpoint("rex/unit_delete")).toBe(false);
   });
 });

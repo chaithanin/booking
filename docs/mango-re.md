@@ -126,7 +126,8 @@ node scripts/mango-to-booking.mjs mango-probe-report-units-preview.csv
 | `BOOKING_USER` / `BOOKING_PASSWORD` | บัญชี Booking ที่มีสิทธิ์ `room.import_export` |
 | `DRY_RUN=1` | ดูผลอย่างเดียว ไม่เขียน — **ใช้กับรอบแรกเสมอ** |
 | `PROJECTS` | จำกัดโครงการ เช่น `"OLYMPUS,Project LOVEIT"` |
-| `FIELDS` | เลือกสิ่งที่ซิงก์ จาก `price,status,layout` (ค่าเริ่มต้น: ทั้งสาม) |
+| `FIELDS` | เลือกสิ่งที่ซิงก์ จาก `price,status,layout` (**ค่าเริ่มต้น: `status` อย่างเดียว** — ดูหัวข้อ 12) |
+| `MAP_STATUS` | `0` = ไม่ต้องอ่านสถานะจาก `mapeditor/mapdata` (ไม่แนะนำ — ห้อง Holding จะกลายเป็น Available) |
 | `PRICE_MODE` | Mango มีราคาเดียว แต่ Booking แยกราคาตามโควตา — ดูหัวข้อถัดไป (ค่าเริ่มต้น `ratio`) |
 | `REPORT` | เขียนรายงานละเอียดเป็นไฟล์ JSON |
 | `MAX_CONFLICTS` | ถ้าจะทับการจองที่ยังใช้งานอยู่เกินจำนวนนี้ ให้หยุดไว้ก่อน (ค่าเริ่มต้น 50, `0` = ไม่จำกัด) |
@@ -201,15 +202,60 @@ gcloud run jobs execute mango-room-sync --region=$REGION --wait
 gcloud logging read 'resource.type=cloud_run_job AND resource.labels.job_name=mango-room-sync' --limit=40 --format='value(textPayload)'
 ```
 
-เมื่อผล DRY_RUN ถูกต้องแล้ว ปิด dry-run และตั้งเวลา 06:00 ทุกวัน (เวลาไทย)
+เมื่อผล DRY_RUN ถูกต้องแล้ว ปิด dry-run
 
 ```bash
 gcloud run jobs update mango-room-sync --region=$REGION --update-env-vars=DRY_RUN=0
+```
 
-gcloud scheduler jobs create http mango-room-sync-daily \
-  --location=$REGION --schedule="0 6 * * *" --time-zone="Asia/Bangkok" \
+**ล้างของค้างก่อนรอบแรก** ตอนนี้มี 99 ห้องที่ Booking บอกว่าขายแล้วแต่ Mango บอกยังไม่ถึงขั้นนั้น
+ซึ่งเกินเพดาน `MAX_CONFLICTS=50` ถ้าไม่ล้างก่อน Job จะหยุดทุกรอบโดยไม่เขียนอะไรเลย
+รันมือครั้งเดียวเพื่อให้สองระบบตรงกัน
+
+```bash
+MAX_CONFLICTS=0 npm run mango:sync
+```
+
+หลังรอบนี้สองระบบจะตรงกันแล้ว รอบถัดๆ ไปจึงมี conflict น้อยมาก เพดาน 50 กลับมาทำหน้าที่
+เป็นเบรกกันข้อมูลเพี้ยนยกชุดได้ตามปกติ
+
+### ตั้งเวลา 4 รอบต่อวัน — 09:00 / 11:00 / 13:00 / 15:00 (เวลาไทย)
+
+```bash
+gcloud scheduler jobs create http mango-room-sync-schedule \
+  --location=$REGION --schedule="0 9,11,13,15 * * *" --time-zone="Asia/Bangkok" \
   --uri="https://$REGION-run.googleapis.com/apis/run.googleapis.com/v1/namespaces/$PROJECT_ID/jobs/mango-room-sync:run" \
   --http-method=POST --oauth-service-account-email=$SA
+```
+
+ถ้าเคยสร้างตัวรายวันไว้แล้ว ให้แก้เวลาแทนการสร้างใหม่ (อย่าให้มีสองตัวยิง Job เดียวกัน)
+
+```bash
+gcloud scheduler jobs update http mango-room-sync-daily \
+  --location=$REGION --schedule="0 9,11,13,15 * * *" --time-zone="Asia/Bangkok"
+```
+
+ตรวจว่าตั้งถูกและดูรอบถัดไป
+
+```bash
+gcloud scheduler jobs list --location=$REGION
+gcloud scheduler jobs describe mango-room-sync-schedule --location=$REGION \
+  --format='value(schedule, timeZone, scheduleTime, state)'
+```
+
+สั่งให้รันทันทีเพื่อทดสอบ โดยไม่ต้องรอถึงเวลา
+
+```bash
+gcloud scheduler jobs run mango-room-sync-schedule --location=$REGION
+gcloud logging read 'resource.type=cloud_run_job AND resource.labels.job_name=mango-room-sync' \
+  --limit=40 --format='value(textPayload)'
+```
+
+หยุดชั่วคราวและเปิดใหม่
+
+```bash
+gcloud scheduler jobs pause  mango-room-sync-schedule --location=$REGION
+gcloud scheduler jobs resume mango-room-sync-schedule --location=$REGION
 ```
 
 **หลัง deploy Booking ทุกครั้ง** ต้องชี้ Job ไปที่ image ใหม่:

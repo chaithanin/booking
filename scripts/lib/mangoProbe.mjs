@@ -1,0 +1,172 @@
+/**
+ * ส่วนที่ไม่ต้องต่อเน็ตของตัวตรวจสอบ Mango RE (scripts/mango-re-probe.mjs) — แยกไว้ให้เขียนเทสได้
+ *   - parseLoginForm / resolveActionUrl : อ่านฟอร์ม login ของ ASP.NET (ชื่อ field ไม่คงที่ + __RequestVerificationToken)
+ *   - CookieJar                          : เก็บ session cookie ให้ fetch (Node ไม่มี cookie jar ในตัว)
+ *   - unwrap                             : แกะ envelope {success, error, data}
+ *   - BOOKING_FIELDS + coverage          : เทียบว่าข้อมูลที่ Booking ต้องใช้ หาได้จากชุดข้อมูลไหน/ฟิลด์ไหนของ Mango
+ *   - mask                               : ปิดบังชื่อลูกค้า/เบอร์โทรในตัวอย่างที่บันทึกลงรายงาน
+ */
+
+const attr = (tag, name) => {
+  const m = tag.match(new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i"));
+  return m ? (m[1] ?? m[2] ?? m[3] ?? "") : undefined;
+};
+const decode = (s) => String(s).replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">");
+
+/** อ่านฟอร์ม login: action, ค่า input ทุกตัว (รวม hidden), และชื่อ field ของ user/password */
+export function parseLoginForm(html) {
+  const forms = [...String(html).matchAll(/<form\b[^>]*>[\s\S]*?<\/form>/gi)].map((m) => m[0]);
+  const form = forms.find((f) => /type\s*=\s*["']?password/i.test(f)) || forms[0];
+  if (!form) return null;
+  const open = form.match(/<form\b[^>]*>/i)[0];
+  const fields = {};
+  let userField = null;
+  let passField = null;
+  for (const tag of form.match(/<(?:input|select)\b[^>]*>/gi) || []) {
+    const name = attr(tag, "name");
+    if (!name) continue;
+    const type = (attr(tag, "type") || "text").toLowerCase();
+    if (type === "submit" || type === "button" || type === "image") continue;
+    if (type === "password") passField = passField || name;
+    else if ((type === "text" || type === "email") && !userField) userField = name;
+    else if (type === "checkbox" && attr(tag, "checked") === undefined) continue;
+    fields[name] = decode(attr(tag, "value") ?? "");
+  }
+  return { action: decode(attr(open, "action") ?? ""), method: (attr(open, "method") || "post").toUpperCase(), fields, userField, passField };
+}
+
+/** URL ปลายทางของฟอร์ม: absolute → ใช้ตามนั้น, ขึ้นต้น "/" → ต่อกับ origin, อื่นๆ → ต่อกับ base */
+export function resolveActionUrl(base, action) {
+  const b = String(base).replace(/\/$/, "");
+  if (!action) return `${b}/Authentication/Login`;
+  if (/^https?:\/\//i.test(action)) return action;
+  if (action.startsWith("/")) return new URL(b).origin + action;
+  return `${b}/${action}`;
+}
+
+export class CookieJar {
+  constructor() { this.cookies = new Map(); }
+  /** รับค่า Set-Cookie (array) จาก response */
+  absorb(setCookies) {
+    for (const line of setCookies || []) {
+      const first = String(line).split(";")[0];
+      const i = first.indexOf("=");
+      if (i <= 0) continue;
+      const name = first.slice(0, i).trim();
+      const value = first.slice(i + 1).trim();
+      if (/;\s*max-age=0\b/i.test(line) || /expires=Thu, 01 Jan 1970/i.test(line)) this.cookies.delete(name);
+      else this.cookies.set(name, value);
+    }
+  }
+  header() { return [...this.cookies].map(([k, v]) => `${k}=${v}`).join("; "); }
+  get size() { return this.cookies.size; }
+}
+
+/** แกะ {success, error, data}; ถ้าไม่ใช่ envelope คืน body ตามเดิม */
+export function unwrap(body, path = "") {
+  if (body && typeof body === "object" && !Array.isArray(body) && "success" in body) {
+    if (!body.success) throw new Error(`${path} error: ${JSON.stringify(body.error ?? null).slice(0, 300)}`);
+    return body.data;
+  }
+  return body;
+}
+
+/**
+ * ฟิลด์ที่ Booking ต้องใช้ (คอลัมน์นำเข้าห้อง) → แหล่งที่คาดว่าจะหาได้ใน Mango
+ *   sources: [dataset, field] ที่รู้ชื่อแน่แล้ว (จาก Mango_RE_API_findings.md)
+ *   guess:   regex ค้นหาชื่อฟิลด์ในทุก dataset เมื่อไม่รู้ชื่อแน่ (unit master ยังไม่เคยเปิดดู)
+ *   required: ขาดไม่ได้สำหรับการนำเข้าห้อง
+ */
+export const BOOKING_FIELDS = [
+  { field: "Project", required: true, sources: [["projects", "name"], ["projects", "pre_event2"], ["transaction", "pre_event2"]], guess: /^(project|proj|pre_event2)/i },
+  { field: "Room", required: true, sources: [["pricelist", "pre_event"], ["transaction", "pre_event"], ["units", "pre_event"]], guess: /^(unit|room|pre_event$|unit_?(no|code|name))/i },
+  { field: "Building", required: true, sources: [], guess: /(building|tower|bldg|block)/i },
+  { field: "Floor", required: true, sources: [], guess: /floor|storey|level/i },
+  { field: "Type", required: false, sources: [], guess: /(unit_?type|room_?type|model|type_?name|^type$)/i },
+  { field: "Size", required: false, sources: [], guess: /(area|size|sqm|sq_?m|usable)/i },
+  { field: "View", required: false, sources: [], guess: /view/i },
+  { field: "Direction", required: false, sources: [], guess: /(direction|facing|orient)/i },
+  { field: "Price", required: true, sources: [["pricelist", "asking_price"], ["transaction", "amount"], ["transaction", "netamount"]], guess: /(price|amount)/i },
+  { field: "Quota", required: false, sources: [], guess: /(quota|nation|foreign|thai|ownership)/i },
+  { field: "Status", required: true, sources: [["transaction", "book_status"], ["transaction", "contract_status"], ["transaction", "transfer_status"], ["transaction", "cancel_status"], ["units", "status"]], guess: /status/i },
+  { field: "Customer", required: false, sources: [["transaction", "customer_name"]], guess: /(customer|buyer|cust)/i },
+  { field: "Mobile", required: false, sources: [], guess: /(mobile|phone|tel)/i },
+  { field: "Sale", required: false, sources: [["transaction", "salename"], ["transaction", "salecode"]], guess: /(sale(s)?_?(name|code|man|person)|^sale)/i },
+  { field: "Agency", required: false, sources: [], guess: /(agent|agency|broker|referr)/i },
+  { field: "BookingID", required: false, sources: [["transaction", "book_number"], ["transaction", "docno"]], guess: /(book_?(no|number|id)|docno)/i },
+  { field: "BookingTime", required: false, sources: [["transaction", "book_date"]], guess: /book_?date/i },
+  { field: "Note", required: false, sources: [], guess: /(remark|note|comment)/i },
+  { field: "Image", required: false, sources: [], guess: /(image|photo|picture|img)/i },
+];
+
+const isEmpty = (v) => v === null || v === undefined || String(v).trim() === "";
+
+/** อัตราฟิลด์ที่มีค่า (0–1) */
+export function fillRate(rows, field) {
+  if (!rows?.length) return 0;
+  let n = 0;
+  for (const r of rows) if (!isEmpty(r?.[field])) n++;
+  return n / rows.length;
+}
+
+/** ชื่อฟิลด์ทั้งหมดของ dataset (รวมจากทุกแถว ไม่ใช่แค่แถวแรก) */
+export function fieldNames(rows, limit = 500) {
+  const keys = new Set();
+  for (const r of (rows || []).slice(0, limit)) if (r && typeof r === "object") for (const k of Object.keys(r)) keys.add(k);
+  return [...keys];
+}
+
+/**
+ * ตรวจว่าแต่ละฟิลด์ที่ Booking ต้องใช้ หาได้จากไหน
+ * @param datasets {name: rows[]}  เช่น {projects, units, transaction, pricelist, ...}
+ * @returns [{field, required, found: [{dataset, field, fill}], status: "ok"|"partial"|"missing"}]
+ */
+export function coverage(datasets) {
+  const out = [];
+  for (const spec of BOOKING_FIELDS) {
+    const found = [];
+    const seen = new Set();
+    const push = (ds, f, how) => {
+      const rows = datasets[ds];
+      if (!Array.isArray(rows) || !rows.length) return;
+      const key = `${ds}.${f}`;
+      if (seen.has(key) || !fieldNames(rows).includes(f)) return;
+      seen.add(key);
+      found.push({ dataset: ds, field: f, fill: Number(fillRate(rows, f).toFixed(3)), how });
+    };
+    for (const [ds, f] of spec.sources) push(ds, f, "known");
+    for (const [ds, rows] of Object.entries(datasets)) for (const f of fieldNames(rows)) if (spec.guess.test(f)) push(ds, f, "guess");
+    const best = Math.max(0, ...found.map((f) => f.fill));
+    out.push({ field: spec.field, required: spec.required, found, status: best >= 0.5 ? "ok" : best > 0 ? "partial" : "missing" });
+  }
+  return out;
+}
+
+/** ปิดบังข้อมูลส่วนบุคคลในตัวอย่างที่บันทึกลงรายงาน (ชื่อลูกค้า/เบอร์โทร/อีเมล/เลขบัตร) */
+export function mask(value, key = "") {
+  const k = String(key).toLowerCase();
+  const s = String(value ?? "");
+  if (!s) return s;
+  if (/(customer|buyer|cust|contact)/.test(k) && /name/.test(k)) return s.length <= 2 ? "**" : `${s.slice(0, 1)}${"*".repeat(Math.min(6, s.length - 1))}`;
+  if (/(mobile|phone|tel|email|mail|id_?card|citizen|passport|address|line_?id)/.test(k)) return s.length <= 4 ? "****" : `${"*".repeat(s.length - 4)}${s.slice(-4)}`;
+  return s;
+}
+
+export function maskRow(row) {
+  const out = {};
+  for (const [k, v] of Object.entries(row || {})) out[k] = mask(v, k);
+  return out;
+}
+
+/**
+ * แปลงสถานะธุรกรรมของ Mango เป็นสถานะห้องของ Booking (ข้อเสนอ — ต้องยืนยันความหมายของค่ากับผู้ใช้งาน Mango ก่อนใช้จริง)
+ *   ยกเลิก → Available, โอนแล้ว → Booked (SOLD), ทำสัญญาแล้ว → Waiting Payment (BOOKED), จองแล้ว → Reserved, อื่นๆ → Available
+ */
+export function proposeBookingStatus(tx) {
+  const yes = (v) => v === true || v === 1 || /^(y|yes|true|1|t)$/i.test(String(v ?? "").trim());
+  if (yes(tx?.cancel_status)) return "Available";
+  if (yes(tx?.transfer_status)) return "Booked";
+  if (yes(tx?.contract_status)) return "Waiting Payment";
+  if (yes(tx?.book_status)) return "Reserved";
+  return "Available";
+}

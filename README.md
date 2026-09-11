@@ -142,3 +142,7 @@ legacy-nextjs/               # แอปเวอร์ชันแรก (Next.
 ## Integration API
 
 ระบบภายนอก (Agency Care ฯลฯ) ดึงข้อมูลจาก Booking ด้วย API key ผ่าน `/api/integration/v1/*` (อ่านอย่างเดียว, สร้างคีย์ที่ Menu → Integrations) — ดู [docs/integration-api.md](docs/integration-api.md)
+
+## Mango RE (ตรวจสอบข้อมูลต้นทาง)
+
+`npm run mango:probe` (ต้องมี `MANGO_USER`/`MANGO_PASS`) ตรวจแบบอ่านอย่างเดียวว่า Mango RE ให้ข้อมูลที่ใช้นำเข้าห้องครบไหม และอยู่ที่ dataset/field ไหน — ดู [docs/mango-re.md](docs/mango-re.md)

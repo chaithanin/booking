@@ -31,6 +31,18 @@ model UserPermission {
   updatedAt DateTime @updatedAt
 }
 
+/// template สิทธิ์ที่ผู้ดูแลสร้างเอง (นอกเหนือจาก preset ในโค้ด) — โครงสร้าง projects/functions เหมือน UserPermission
+model PermissionTemplate {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String   @default("")
+  projects    Json     @default("{}")
+  functions   Json     @default("{}")
+  createdBy   String   @default("")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
 /// สิทธิ์เอเจนซี่ต่อโครงการ — id = `${agencyId}_${projectId}`
 model AgencyPermission {
   id             String   @id

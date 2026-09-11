@@ -1720,7 +1720,8 @@ export default function App() {
 
   const hasPermission = (fnId: string) => {
     if (saleUser?.isAdmin) return true; // Admins can do everything
-    if (!userPermissions) return true; // Fallback if not loaded
+    if (!saleUser) return false;
+    if (!userPermissions) return !fnId.startsWith("admin."); // ยังไม่ได้ตั้งสิทธิ์ = ใช้งานฟีเจอร์ทั่วไปได้ ยกเว้นหมวด Administration
     return !!userPermissions.functions[fnId];
   };
 
@@ -2089,7 +2090,7 @@ export default function App() {
                                 </button>
                               )}
 
-                              {saleUser?.isAdmin && (
+                              {saleUser && hasPermission("admin.users") && (
                                 <button
                                   onClick={() => { setViewMode("user-manager"); setIsHeaderMenuOpen(false); }}
                                   className={cn(
@@ -2128,7 +2129,7 @@ export default function App() {
                                 </button>
                               )}
 
-                              {saleUser?.isAdmin && (
+                              {saleUser && hasPermission("admin.integrations") && (
                                 <button
                                   onClick={() => { setViewMode("integrations"); setIsHeaderMenuOpen(false); }}
                                   className={cn(
@@ -2141,7 +2142,7 @@ export default function App() {
                                 </button>
                               )}
 
-                              {saleUser?.isAdmin && (
+                              {saleUser && hasPermission("admin.agency_permissions") && (
                                 <button
                                   onClick={() => { setViewMode("agency-permissions"); setIsHeaderMenuOpen(false); }}
                                   className={cn(
@@ -2154,6 +2155,7 @@ export default function App() {
                                 </button>
                               )}
 
+                              {saleUser && hasPermission("quotation.approve") && (
                               <button
                                 onClick={() => { setViewMode("quotation-approvals"); setIsHeaderMenuOpen(false); }}
                                 className={cn(
@@ -2163,6 +2165,7 @@ export default function App() {
                               >
                                 📝 Quotation Approvals
                               </button>
+                              )}
 
                               <button
                                 onClick={() => { setViewMode("mango-data"); setIsHeaderMenuOpen(false); }}
@@ -2614,7 +2617,7 @@ export default function App() {
                     price: !!saleUser?.isAdmin || !!userPermissions?.functions?.["room.price_edit"],
                     status: !!saleUser?.isAdmin || !!userPermissions?.functions?.["room.status_edit"],
                     remove: !!saleUser?.isAdmin || !!userPermissions?.functions?.["room.delete"],
-                    importExport: !!saleUser?.isAdmin,
+                    importExport: !!saleUser?.isAdmin || !!userPermissions?.functions?.["room.import_export"],
                   }}
                   onRoomsChanged={() => { loadData(); }}
                 />
@@ -3794,6 +3797,9 @@ export default function App() {
         onUpdateStatus={handleUpdateStatus}
         isLoggedIn={!!saleUser}
         isAdmin={!!saleUser?.isAdmin}
+        canEditImages={hasPermission("room.images")}
+        canQuote={hasPermission("quotation.create")}
+        canDiscount={hasPermission("quotation.discount")}
         buildingMap={buildingMap}
         isOtherProject={activeProject === "other"}
       />

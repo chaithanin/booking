@@ -1,7 +1,7 @@
 import { Router, type Request } from "express";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db";
-import { readToken, getBearer, requireAdmin, requireAuth } from "../auth";
+import { readToken, getBearer, requireAdmin, requireAuth, requireFunction } from "../auth";
 import { clientIp, secretIpLimiter } from "../lib/rateLimit";
 import { isDataUri, persistImages, storageBucketName, storageEnabled } from "../lib/storage";
 
@@ -61,7 +61,7 @@ miscRouter.get("/api/room-details/:key", async (req, res) => {
  * PUT /api/room-details/:key — บันทึกคำอธิบาย + รูป
  * ถ้าตั้ง GCS_BUCKET รูปที่ส่งมาเป็น base64 จะถูกอัปโหลดขึ้น Cloud Storage แล้วเก็บเป็น URL (DB ไม่บวม, โหลดผ่าน CDN)
  */
-miscRouter.put("/api/room-details/:key", requireAdmin, async (req, res) => {
+miscRouter.put("/api/room-details/:key", requireFunction("room.images"), async (req, res) => {
   const description = String(req.body?.description ?? "");
   const raw = Array.isArray(req.body?.images) ? (req.body.images as unknown[]).map(String).slice(0, 40) : [];
   const tooBig = raw.find((i) => i.length > 6_000_000);

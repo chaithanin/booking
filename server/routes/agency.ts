@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db";
-import { optionalAuth, requireAdmin, requireAuth, type AuthedRequest } from "../auth";
+import { optionalAuth, requireAuth, requireFunction, type AuthedRequest } from "../auth";
 import { agencyCareEnabled, getAgencyDirectory, invalidateAgencyCache, searchAgencies, type AgencyDirectoryEntry } from "../lib/agencyCare";
 
 export const agencyRouter = Router();
@@ -41,7 +41,7 @@ agencyRouter.get("/api/admin/agency-permissions", requireAuth, async (_req, res)
 });
 
 /** POST — แทนที่ตารางสิทธิ์เอเจนซี่ทั้งหมด (พฤติกรรมเดียวกับระบบเดิม) */
-agencyRouter.post("/api/admin/agency-permissions", requireAdmin, async (req, res) => {
+agencyRouter.post("/api/admin/agency-permissions", requireFunction("admin.agency_permissions"), async (req, res) => {
   const list = Array.isArray(req.body?.permissions) ? req.body.permissions : null;
   if (!list) return res.status(400).json({ error: "permissions must be an array" });
   await prisma.$transaction(async (tx) => {

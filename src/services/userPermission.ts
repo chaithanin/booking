@@ -20,160 +20,183 @@ export interface UserPermissionConfig {
   };
 }
 
-export const filterRoomsByUserPermission = (rooms: Room[], userConfig: UserPermissionConfig | null, activeProjectId: string): Room[] => {
-  if (!userConfig) return rooms; // If no config is loaded yet, maybe default to allow or default to existing logic. Let's just return rooms for safety until loaded.
-  
-  if (activeProjectId === 'ALL') {
-    return rooms.filter(room => {
-      // Find which project this room belongs to (simplified heuristic for permissions)
-      const p = String(room.Project || "").toUpperCase().trim();
-      const b = String(room.Building || "").toUpperCase().trim();
-      let roomProj = 'other';
-      if (p.includes("LOVEIT") || p.includes("LOVE IT") || ["A","B","C","D"].includes(b)) roomProj = 'loveit';
-      else if (p.includes("LUMINA") || b.includes("LUMINA") || b === "HOUSE") roomProj = 'lumina';
-      else if (p.includes("OLYMPUS") || p.includes("OPL")) roomProj = 'olympus';
-      else if (p.includes("HARMONIA") || p.includes("HAR")) roomProj = 'harmonia';
-      else if (p.includes("TOWER") || p.includes("CGT")) roomProj = 'cgt';
-      else if (p.includes("MARINA")) roomProj = 'marina';
-      
-      const projectConfig = userConfig.projects[roomProj];
-      if (projectConfig && projectConfig.enabled === false) return false;
-      if (projectConfig && projectConfig.buildings && projectConfig.buildings[b] === false) return false;
-      return true;
-    });
-  }
+/* ------------------------------------------------------------------ */
+/* โครงการ                                                             */
+/* ------------------------------------------------------------------ */
 
-  const projectConfig = userConfig.projects[activeProjectId.toLowerCase()];
-
-  
-  // If project is explicitly disabled in config, return empty array.
-  if (projectConfig && projectConfig.enabled === false) {
-    return [];
-  }
-
-  // If project is enabled or no config exists for this project (default allow), check buildings.
-  return rooms.filter(room => {
-    const bldg = String(room.Building || '').toUpperCase().trim();
-    if (projectConfig && projectConfig.buildings) {
-      // If building is explicitly defined in config as false, hide it.
-      if (projectConfig.buildings[bldg] === false) {
-        return false;
-      }
-    }
-    return true;
-  });
-};
-
-export const ALL_FUNCTIONS = [
-  // General
-  { id: 'inventory.view', label: 'View Inventory', group: 'General' },
-  { id: 'inventory.unit_detail', label: 'View Unit Detail', group: 'General' },
-  { id: 'inventory.download', label: 'Download', group: 'General' },
-  { id: 'inventory.print', label: 'Print', group: 'General' },
-  // Sales
-  { id: 'quotation.view', label: 'View Quotation', group: 'Sales' },
-  { id: 'quotation.create', label: 'Create Quotation', group: 'Sales' },
-  { id: 'quotation.edit', label: 'Edit Quotation', group: 'Sales' },
-  { id: 'reservation.reserve', label: 'Reserve Unit', group: 'Sales' },
-  { id: 'reservation.cancel', label: 'Cancel Reservation', group: 'Sales' },
-  { id: 'booking.create', label: 'Create Booking', group: 'Sales' },
-  { id: 'booking.confirm', label: 'Confirm Booking', group: 'Sales' },
-  { id: 'booking.change_unit', label: 'Change Unit', group: 'Sales' },
-  { id: 'booking.transfer', label: 'Transfer Reservation', group: 'Sales' },
-  // Finance
-  { id: 'payment.view', label: 'View Payment', group: 'Finance' },
-  { id: 'payment.add', label: 'Add Payment', group: 'Finance' },
-  { id: 'payment.refund', label: 'Refund', group: 'Finance' },
-  // Price
-  { id: 'price.view', label: 'View Price', group: 'Price' },
-  { id: 'price.edit', label: 'Edit Price', group: 'Price' },
-  { id: 'promotion.view', label: 'View Promotion', group: 'Price' },
-  { id: 'promotion.edit', label: 'Edit Promotion', group: 'Price' },
-  // Customer
-  { id: 'customer.view', label: 'View Customer', group: 'Customer' },
-  { id: 'customer.edit', label: 'Edit Customer', group: 'Customer' },
-  { id: 'customer.export', label: 'Export Customer', group: 'Customer' },
-  // Reports
-  { id: 'report.view', label: 'View Reports', group: 'Reports' },
-  { id: 'report.export_excel', label: 'Export Excel', group: 'Reports' },
-  { id: 'report.export_pdf', label: 'Export PDF', group: 'Reports' },
-  // Administration
-  { id: 'room.view', label: 'Room Management — View', group: 'Room Management' },
-  { id: 'room.edit', label: 'Room Management — Edit Room Info', group: 'Room Management' },
-  { id: 'room.price_edit', label: 'Room Management — Edit Price', group: 'Room Management' },
-  { id: 'room.status_edit', label: 'Room Management — Edit Status', group: 'Room Management' },
-  { id: 'room.delete', label: 'Room Management — Delete Room', group: 'Room Management' },
-  { id: 'project.view', label: 'Project Management — View', group: 'Project Management' },
-  { id: 'project.manage', label: 'Project Management — Create / Edit / Delete', group: 'Project Management' },
-
-  { id: 'admin.users', label: 'Manage Users', group: 'Administration' },
-  { id: 'admin.permissions', label: 'Permission Settings', group: 'Administration' },
-  { id: 'admin.project', label: 'Project Settings', group: 'Administration' },
+/** โครงการหลักที่มีแท็บของตัวเอง — id ใช้เป็น key ใน UserPermissionConfig.projects */
+export const PERMISSION_PROJECTS: { id: string; label: string; match: (p: string, b: string, room: string) => boolean }[] = [
+  { id: 'lumina', label: 'Project LUMINA', match: (p, b, room) => p.includes('LUMINA') || b.includes('LUMINA') || b === 'HOUSE' || room.startsWith('L') },
+  { id: 'olympus', label: 'OLYMPUS CITY GARDEN', match: (p, b, room) => p.includes('OLYMPUS') || p.includes('OPL') || b.includes('OLYMPUS') || ['APOLLO', 'BARCELON', 'CORSICA', 'DELOS', 'EDEN', 'FLORENCE'].some((x) => b.includes(x) || room.includes(x)) },
+  { id: 'harmonia', label: 'HARMONIA CITY GARDEN', match: (p, b) => p.includes('HARMONIA') || p.includes('HAR') || b.includes('HARMONIA') || ['APUS', 'BELLA', 'CASTRO', 'DIAMOND'].some((x) => b.includes(x)) },
+  { id: 'cgt', label: 'CITY GARDEN TOWER', match: (p, b) => p.includes('TOWER') || p.includes('CGT') || b.includes('TOWER') },
+  { id: 'marina', label: 'MARINA GOLDEN BAY VICTORIA', match: (p, b) => p.includes('MARINA') || b.includes('MARINA') || b === 'MGB' },
+  { id: 'loveit', label: 'Project LOVEIT', match: (p, b) => p.includes('LOVEIT') || p.includes('LOVE IT') || b.includes('LOVEIT') || (!p && (['A', 'B', 'C', 'D'].includes(b) || b.startsWith('BUILDING '))) },
 ];
 
-export const PERMISSION_TEMPLATES: Record<string, Partial<UserPermissionConfig>> = {
-  'Sales': {
-    functions: {
-      'inventory.view': true, 'inventory.unit_detail': true, 'inventory.download': true, 'inventory.print': true,
-      'quotation.view': true, 'quotation.create': true, 'quotation.edit': true,
-      'reservation.reserve': true, 'reservation.cancel': true,
-      'booking.create': true, 'booking.confirm': true,
-      'price.view': true, 'promotion.view': true,
-      'customer.view': true, 'customer.edit': true,
-    }
-  },
-  'Senior Sales': {
-    functions: {
-      'inventory.view': true, 'inventory.unit_detail': true, 'inventory.download': true, 'inventory.print': true,
-      'quotation.view': true, 'quotation.create': true, 'quotation.edit': true,
-      'reservation.reserve': true, 'reservation.cancel': true,
-      'booking.create': true, 'booking.confirm': true, 'booking.change_unit': true, 'booking.transfer': true,
-      'price.view': true, 'promotion.view': true,
-      'customer.view': true, 'customer.edit': true, 'customer.export': true,
-      'report.view': true,
-      'room.view': true, 'room.status_edit': true,
-    }
-  },
-  'Manager': {
-    functions: ALL_FUNCTIONS.reduce((acc, f) => {
-      if (!f.id.startsWith('admin.')) acc[f.id] = true;
-      return acc;
-    }, {} as Record<string, boolean>)
-  },
-  'Agency': {
-    functions: {
-      'inventory.view': true, 'inventory.unit_detail': true, 'inventory.download': true, 'inventory.print': true,
-      'quotation.view': true, 'quotation.create': true,
-      'price.view': true, 'promotion.view': true,
-    }
-  },
-  'Quotation Only': {
-    functions: {
-      'inventory.view': true, 'inventory.unit_detail': true, 'inventory.download': true, 'inventory.print': true,
-      'quotation.view': true, 'quotation.create': true,
-      'price.view': true, 'promotion.view': true,
-    }
-  },
-  'Finance': {
-    functions: {
-      'inventory.view': true,
-      'payment.view': true, 'payment.add': true, 'payment.refund': true,
-      'report.view': true, 'report.export_excel': true,
-    }
-  },
-  'Admin': {
-    functions: ALL_FUNCTIONS.reduce((acc, f) => {
-      acc[f.id] = true;
-      return acc;
-    }, {} as Record<string, boolean>)
-  },
-  'Read Only': {
-    functions: {
-      'inventory.view': true, 'inventory.unit_detail': true,
-      'price.view': true, 'promotion.view': true,
-    }
-  }
+/** id โครงการของห้องสำหรับระบบสิทธิ์: โครงการหลักใช้ id คงที่ (loveit, marina …) โครงการอื่นใช้ชื่อโครงการตัวพิมพ์เล็ก */
+export const permissionProjectIdOf = (room: Pick<Room, 'Project' | 'Building' | 'Room'>): string => {
+  const p = String(room.Project || '').toUpperCase().trim();
+  const b = String(room.Building || '').toUpperCase().trim();
+  const r = String(room.Room || '').toUpperCase().trim();
+  const hit = PERMISSION_PROJECTS.find((x) => x.match(p, b, r));
+  if (hit) return hit.id;
+  if (p && !['UNDEFINED', 'NULL', 'FALSE'].includes(p)) return p.toLowerCase();
+  return 'loveit';
 };
+
+/** โครงการ + ตึกที่มีอยู่จริงในข้อมูลห้อง (ใช้สร้างรายการในหน้าจัดการสิทธิ์) */
+export interface ProjectCatalogEntry { id: string; label: string; buildings: { name: string; rooms: number }[]; rooms: number }
+export const buildProjectCatalog = (rooms: Pick<Room, 'Project' | 'Building' | 'Room'>[]): ProjectCatalogEntry[] => {
+  const map = new Map<string, ProjectCatalogEntry>();
+  for (const r of rooms) {
+    const id = permissionProjectIdOf(r);
+    const known = PERMISSION_PROJECTS.find((x) => x.id === id);
+    const entry = map.get(id) || { id, label: known?.label || String(r.Project || id).trim(), buildings: [], rooms: 0 };
+    entry.rooms++;
+    const b = String(r.Building || '').toUpperCase().trim();
+    if (b) {
+      const bl = entry.buildings.find((x) => x.name === b);
+      if (bl) bl.rooms++; else entry.buildings.push({ name: b, rooms: 1 });
+    }
+    map.set(id, entry);
+  }
+  const order = PERMISSION_PROJECTS.map((x) => x.id);
+  return [...map.values()]
+    .map((e) => ({ ...e, buildings: e.buildings.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })) }))
+    .sort((a, b) => {
+      const ia = order.indexOf(a.id), ib = order.indexOf(b.id);
+      if (ia !== -1 || ib !== -1) return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+      return a.label.localeCompare(b.label);
+    });
+};
+
+/** ห้องที่ผู้ใช้เห็นได้ตามสิทธิ์โครงการ/ตึก — ไม่มีการตั้งค่า = เห็นทั้งหมด, ปิดโครงการ = ไม่เห็น, ปิดตึก (false) = ไม่เห็นตึกนั้น */
+export const filterRoomsByUserPermission = (rooms: Room[], userConfig: UserPermissionConfig | null, activeProjectId: string): Room[] => {
+  if (!userConfig) return rooms;
+  const allowed = (room: Room): boolean => {
+    const id = permissionProjectIdOf(room);
+    const cfg = userConfig.projects[id];
+    if (!cfg) return true;
+    if (cfg.enabled === false) return false;
+    const b = String(room.Building || '').toUpperCase().trim();
+    if (cfg.buildings && b && cfg.buildings[b] === false) return false;
+    return true;
+  };
+  if (activeProjectId === 'ALL' || activeProjectId === 'other') return rooms.filter(allowed);
+  const projectConfig = userConfig.projects[activeProjectId.toLowerCase()];
+  if (projectConfig && projectConfig.enabled === false) return [];
+  return rooms.filter(allowed);
+};
+
+/* ------------------------------------------------------------------ */
+/* ฟังก์ชัน                                                             */
+/* ------------------------------------------------------------------ */
+
+export interface PermissionFunction {
+  id: string;
+  label: string;
+  group: string;
+  /** คำอธิบายว่าเปิดแล้วทำอะไรได้ (ไทย) */
+  desc: string;
+  /** บังคับใช้ที่ไหน: ui = ซ่อน/แสดงปุ่มและเมนู, api = เซิร์ฟเวอร์ตรวจด้วย */
+  enforced: ('ui' | 'api')[];
+}
+
+export const FUNCTION_GROUPS = ['General', 'Sales', 'Quotation', 'Reports', 'Room Management', 'Project Management', 'Administration'] as const;
+
+export const ALL_FUNCTIONS: PermissionFunction[] = [
+  // General
+  { id: 'inventory.view', label: 'View Inventory', group: 'General', desc: 'ดูผังห้อง แปลน และสถานะห้องของโครงการที่ได้รับสิทธิ์', enforced: ['ui'] },
+  { id: 'inventory.unit_detail', label: 'View Unit Detail', group: 'General', desc: 'เปิดรายละเอียดห้อง (ราคา ขนาด รูป)', enforced: ['ui'] },
+  { id: 'inventory.download', label: 'Download Matrix', group: 'General', desc: 'ดาวน์โหลด/พิมพ์ตาราง matrix เป็นไฟล์', enforced: ['ui'] },
+  { id: 'inventory.print', label: 'Print', group: 'General', desc: 'สั่งพิมพ์ผังห้องและ matrix', enforced: ['ui'] },
+  { id: 'customer.view', label: 'View Customer Info', group: 'General', desc: 'เห็นชื่อลูกค้า เบอร์โทร และเซลส์ผู้จองในรายละเอียดห้อง', enforced: ['ui'] },
+  // Sales
+  { id: 'reservation.reserve', label: 'Hold / Reserve Unit', group: 'Sales', desc: 'เลือกห้องเพื่อกันห้อง (Pending) และจองห้อง (Reserved)', enforced: ['ui'] },
+  { id: 'reservation.cancel', label: 'Cancel Reservation', group: 'Sales', desc: 'ยกเลิกการกันห้อง/การจองของตนเอง', enforced: ['ui'] },
+  { id: 'booking.create', label: 'Create Booking', group: 'Sales', desc: 'บันทึกข้อมูลลูกค้าและทำรายการจอง (Waiting Payment)', enforced: ['ui'] },
+  { id: 'booking.confirm', label: 'Confirm Booking (Sold)', group: 'Sales', desc: 'ยืนยันการขาย เปลี่ยนสถานะห้องเป็น Booked/Sold', enforced: ['ui'] },
+  // Quotation
+  { id: 'quotation.view', label: 'View Quotations', group: 'Quotation', desc: 'ดูใบเสนอราคาที่เคยสร้าง', enforced: ['ui'] },
+  { id: 'quotation.create', label: 'Create Quotation', group: 'Quotation', desc: 'สร้างใบเสนอราคาจากหน้ารายละเอียดห้อง', enforced: ['ui'] },
+  { id: 'quotation.discount', label: 'Special Price / Discount', group: 'Quotation', desc: 'ใส่ส่วนลด (Special Price) ในใบเสนอราคาได้ ไม่เกินเพดานที่กำหนด', enforced: ['ui'] },
+  { id: 'quotation.approve', label: 'Approve Quotations', group: 'Quotation', desc: 'เมนู Quotation Approvals: อนุมัติ/ปฏิเสธคำขอใบเสนอราคา', enforced: ['ui', 'api'] },
+  // Reports
+  { id: 'report.view', label: 'Manager Dashboard', group: 'Reports', desc: 'เมนู Manager Dashboard: ยอดขาย สรุปสถานะ และรายงาน', enforced: ['ui'] },
+  { id: 'report.export', label: 'Export Reports', group: 'Reports', desc: 'ส่งออกรายงานเป็น Excel/PDF', enforced: ['ui'] },
+  // Room Management
+  { id: 'room.view', label: 'Room Management — View', group: 'Room Management', desc: 'เมนู Room Management: ดูรายการห้องทั้งหมดแบบตาราง', enforced: ['ui', 'api'] },
+  { id: 'room.edit', label: 'Room Management — Edit Room Info', group: 'Room Management', desc: 'แก้ไขข้อมูลห้อง (ประเภท ขนาด วิว ทิศ หมายเหตุ)', enforced: ['ui', 'api'] },
+  { id: 'room.price_edit', label: 'Room Management — Edit Price', group: 'Room Management', desc: 'แก้ไขราคา TC / FQ / TQ', enforced: ['ui', 'api'] },
+  { id: 'room.status_edit', label: 'Room Management — Edit Status', group: 'Room Management', desc: 'เปลี่ยนสถานะห้องและข้อมูลลูกค้าจากหน้า Room Management', enforced: ['ui', 'api'] },
+  { id: 'room.delete', label: 'Room Management — Delete Room', group: 'Room Management', desc: 'ลบห้อง หรือลบทั้งโครงการ', enforced: ['ui', 'api'] },
+  { id: 'room.import_export', label: 'Room Management — Import / Export', group: 'Room Management', desc: 'นำเข้าไฟล์ Excel/CSV และส่งออกรายการห้อง', enforced: ['ui', 'api'] },
+  { id: 'room.images', label: 'Edit Room Images & Description', group: 'Room Management', desc: 'อัปโหลด/แก้ไขรูปและคำอธิบายในหน้ารายละเอียดห้อง', enforced: ['ui', 'api'] },
+  // Project Management
+  { id: 'project.view', label: 'Project Management — View', group: 'Project Management', desc: 'เมนู Project Management: ดูโครงการ อาคาร ชั้น แปลน', enforced: ['ui', 'api'] },
+  { id: 'project.manage', label: 'Project Management — Create / Edit / Delete', group: 'Project Management', desc: 'สร้าง/แก้ไข/ลบโครงการ อาคาร ชั้น อัปโหลดแปลน นำเข้ายูนิต', enforced: ['ui', 'api'] },
+  // Administration
+  { id: 'admin.users', label: 'Manage Users', group: 'Administration', desc: 'เมนู User Management: เพิ่ม/แก้ไข/ลบผู้ใช้และรหัสผ่าน', enforced: ['ui', 'api'] },
+  { id: 'admin.permissions', label: 'Permission Management', group: 'Administration', desc: 'เมนูจัดการสิทธิ์ผู้ใช้และ templates', enforced: ['ui', 'api'] },
+  { id: 'admin.agency_permissions', label: 'Agency Permission Settings', group: 'Administration', desc: 'เมนู Permission Settings ของเอเจนซี่ (โครงการที่เอเจนซี่เห็น)', enforced: ['ui', 'api'] },
+  { id: 'admin.integrations', label: 'Integrations / API Keys', group: 'Administration', desc: 'เมนู Integrations: สร้างและเพิกถอน API key สำหรับระบบภายนอก', enforced: ['ui', 'api'] },
+];
+
+export const FUNCTION_IDS = new Set(ALL_FUNCTIONS.map((f) => f.id));
+export const functionsFrom = (ids: string[]): Record<string, boolean> => Object.fromEntries(ids.map((id) => [id, true]));
+const GROUP = (g: string) => ALL_FUNCTIONS.filter((f) => f.group === g).map((f) => f.id);
+
+/* ------------------------------------------------------------------ */
+/* Templates                                                           */
+/* ------------------------------------------------------------------ */
+
+export interface PermissionTemplate {
+  name: string;
+  description: string;
+  functions: Record<string, boolean>;
+  /** ขอบเขตโครงการ (ถ้ามี) — ใช้แทนค่าเดิมเมื่อกดใช้ template */
+  projects?: UserPermissionConfig['projects'];
+  /** template ที่ผู้ใช้สร้างเอง (บันทึกในฐานข้อมูล) */
+  custom?: boolean;
+  id?: string;
+}
+
+const VIEW_BASE = ['inventory.view', 'inventory.unit_detail', 'inventory.download', 'inventory.print'];
+const SALES_BASE = [...VIEW_BASE, 'customer.view', 'reservation.reserve', 'reservation.cancel', 'booking.create', 'quotation.view', 'quotation.create'];
+
+export const PERMISSION_TEMPLATES: Record<string, PermissionTemplate> = {
+  'Sales': { name: 'Sales', description: 'เซลส์ทั่วไป: ดูห้อง กันห้อง/จอง สร้างใบเสนอราคา (ไม่มีส่วนลด ไม่ยืนยันขาย)', functions: functionsFrom(SALES_BASE) },
+  'Senior Sales': { name: 'Senior Sales', description: 'เซลส์อาวุโส: เหมือน Sales + ยืนยันขาย ใส่ส่วนลด และดู Dashboard', functions: functionsFrom([...SALES_BASE, 'booking.confirm', 'quotation.discount', 'report.view']) },
+  'Closer': { name: 'Closer', description: 'ผู้ปิดการขาย: ยืนยันขาย ส่วนลด อนุมัติใบเสนอราคา และแก้สถานะห้องใน Room Management', functions: functionsFrom([...SALES_BASE, 'booking.confirm', 'quotation.discount', 'quotation.approve', 'report.view', 'room.view', 'room.status_edit']) },
+  'Sales Admin': { name: 'Sales Admin', description: 'แอดมินฝ่ายขาย: Room Management ครบ (ยกเว้นลบ) นำเข้า/ส่งออก แก้รูปห้อง และดู Dashboard', functions: functionsFrom([...SALES_BASE, 'booking.confirm', 'report.view', 'report.export', 'room.view', 'room.edit', 'room.price_edit', 'room.status_edit', 'room.import_export', 'room.images', 'project.view']) },
+  'Manager': { name: 'Manager', description: 'ผู้จัดการ: ทุกอย่างยกเว้นหมวด Administration', functions: functionsFrom(ALL_FUNCTIONS.filter((f) => !f.id.startsWith('admin.')).map((f) => f.id)) },
+  'Project Manager': { name: 'Project Manager', description: 'ผู้ดูแลโครงการ: Project Management + Room Management ครบ ไม่ทำรายการขาย', functions: functionsFrom([...VIEW_BASE, 'customer.view', 'report.view', 'report.export', ...GROUP('Room Management'), ...GROUP('Project Management')]) },
+  'Finance': { name: 'Finance', description: 'บัญชี/การเงิน: ดูห้อง ลูกค้า Dashboard และส่งออกรายงาน ไม่ทำรายการขาย', functions: functionsFrom([...VIEW_BASE, 'customer.view', 'quotation.view', 'report.view', 'report.export', 'room.view']) },
+  'Marketing': { name: 'Marketing', description: 'การตลาด: ดูห้อง ดาวน์โหลด/พิมพ์ matrix แก้รูปและคำอธิบายห้อง', functions: functionsFrom([...VIEW_BASE, 'room.images', 'report.view']) },
+  'Agency': { name: 'Agency', description: 'เอเจนซี่: ดูห้องและสร้างใบเสนอราคา (ไม่เห็นข้อมูลลูกค้า ไม่กันห้อง)', functions: functionsFrom([...VIEW_BASE, 'quotation.view', 'quotation.create']) },
+  'Quotation Only': { name: 'Quotation Only', description: 'ออกใบเสนอราคาอย่างเดียว', functions: functionsFrom([...VIEW_BASE, 'quotation.view', 'quotation.create']) },
+  'Read Only': { name: 'Read Only', description: 'ดูอย่างเดียว: ผังห้องและรายละเอียด ไม่ดาวน์โหลด ไม่ทำรายการ', functions: functionsFrom(['inventory.view', 'inventory.unit_detail']) },
+  'Admin': { name: 'Admin', description: 'ทุกฟังก์ชัน รวม Administration', functions: functionsFrom(ALL_FUNCTIONS.map((f) => f.id)) },
+};
+
+/** สรุปสิทธิ์ที่มีผลจริงของ config (ใช้แสดงในแท็บ Advanced และ tooltip) */
+export const summarizePermissions = (config: UserPermissionConfig, catalog: ProjectCatalogEntry[] = []) => {
+  const enabledFns = ALL_FUNCTIONS.filter((f) => config.functions[f.id]);
+  const byGroup = FUNCTION_GROUPS.map((g) => ({ group: g, enabled: enabledFns.filter((f) => f.group === g).length, total: ALL_FUNCTIONS.filter((f) => f.group === g).length })).filter((g) => g.total);
+  const projects = (catalog.length ? catalog.map((c) => c.id) : Object.keys(config.projects)).map((id) => {
+    const cfg = config.projects[id];
+    const entry = catalog.find((c) => c.id === id);
+    const disabledBuildings = cfg?.buildings ? Object.entries(cfg.buildings).filter(([, v]) => v === false).map(([k]) => k) : [];
+    return { id, label: entry?.label || id, access: !cfg || cfg.enabled !== false, disabledBuildings };
+  });
+  const unknown = Object.keys(config.functions).filter((k) => config.functions[k] && !FUNCTION_IDS.has(k));
+  return { functions: enabledFns.length, totalFunctions: ALL_FUNCTIONS.length, byGroup, projects, unknownFunctions: unknown };
+};
+
+/* ------------------------------------------------------------------ */
+/* API                                                                 */
+/* ------------------------------------------------------------------ */
 
 export const getUserPermissionsFromFirebase = async (userId: string): Promise<UserPermissionConfig | null> => {
   try {
@@ -191,3 +214,21 @@ export const saveUserPermissionsToFirebase = async (userId: string, config: User
     body: JSON.stringify({ projects: config.projects, functions: config.functions }),
   });
 };
+
+/** กำหนดสิทธิ์ชุดเดียวกันให้ผู้ใช้หลายคน */
+export const bulkSaveUserPermissions = async (userIds: string[], config: Pick<UserPermissionConfig, 'projects' | 'functions'>) => {
+  return apiFetch<{ message: string; data: unknown[] }>(`/api/users/permissions/bulk`, {
+    method: 'PUT',
+    body: JSON.stringify({ userIds, permissions: { projects: config.projects, functions: config.functions } }),
+  });
+};
+
+/** templates ที่ผู้ดูแลสร้างเอง (เก็บในฐานข้อมูล) */
+export const listCustomTemplates = async (): Promise<PermissionTemplate[]> => {
+  const res = await apiFetch<{ data: { id: string; name: string; description: string; projects: UserPermissionConfig['projects']; functions: Record<string, boolean> }[] }>('/api/admin/permission-templates');
+  return (res?.data || []).map((t) => ({ ...t, custom: true }));
+};
+export const saveCustomTemplate = async (t: { name: string; description: string; projects?: UserPermissionConfig['projects']; functions: Record<string, boolean> }) => {
+  return apiFetch<{ data: { id: string } }>('/api/admin/permission-templates', { method: 'POST', body: JSON.stringify(t) });
+};
+export const deleteCustomTemplate = async (id: string) => apiFetch(`/api/admin/permission-templates/${encodeURIComponent(id)}`, { method: 'DELETE' });

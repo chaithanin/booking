@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db";
-import { requireAuth, type AuthedRequest } from "../auth";
+import { requireAuth, requireFunction, type AuthedRequest } from "../auth";
 
 export const quotationsRouter = Router();
 
@@ -95,7 +95,7 @@ quotationsRouter.post("/api/quotation-requests", requireAuth, async (req: Authed
   res.status(201).json({ status: "success", data: { ...(row.data as object), id: row.id } });
 });
 
-quotationsRouter.put("/api/quotation-requests/:id/status", requireAuth, async (req: AuthedRequest, res) => {
+quotationsRouter.put("/api/quotation-requests/:id/status", requireFunction("quotation.approve"), async (req: AuthedRequest, res) => {
   const user = req.user!;
   if (user.isAgency && !user.isAdmin) return res.status(403).json({ error: "Forbidden" });
   const id = String(req.params.id);

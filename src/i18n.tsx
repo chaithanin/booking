@@ -58,6 +58,7 @@ const TH: Record<string, string> = {
   'Available:': 'ว่าง:',
   'Print Matrix': 'พิมพ์ Matrix',
   'Plan View': 'แผนผัง',
+  'Legend': 'คำอธิบายสี',
   'Filtering room units in': 'กรองห้องในตึก',
   'Layout Reference': 'แบบแปลนอ้างอิง',
 

@@ -232,7 +232,9 @@ export function analyzeUnits(datasets) {
     const proj = projects.get(projectCode);
     if (isBuilding(u)) { buildings.set(`${projectCode}::${u.area_code}`, { project: proj?.refcode || projectCode, area_code: String(u.area_code ?? ""), area_name: String(u.area_name ?? ""), rooms: 0 }); continue; }
     const room = String(u.room ?? "").trim();
-    const digits = room.replace(/[^0-9]/g, "");
+    // ห้องรวม "215-216" → ใช้รหัสแรกหาชั้น (ไม่งั้นเลขติดกันจะกลายเป็นชั้น 2152)
+    const first = room.split(/\s*[-\/]\s*/)[0];
+    const digits = first.replace(/[^0-9]/g, "");
     const floor = digits.length >= 3 ? parseInt(digits.slice(0, -2), 10) : "";
     const t = txBy.get(String(u.pre_event));
     const status = t ? proposeBookingStatus(t) : "Available";
@@ -247,9 +249,18 @@ export function analyzeUnits(datasets) {
     if (proj) proj.rooms++;
     const b = buildings.get(`${projectCode}::${u.area_code}`); if (b) b.rooms++;
   }
+  // นับอาคารจากแถวห้องจริง (บางอาคารไม่มีแถวประกาศของตัวเองใน unit master)
+  const buildingTally = new Map();
+  for (const r of rooms) {
+    const key = `${r.refcode || r.projectCode}::${r.building}`;
+    const b = buildingTally.get(key) || { project: r.refcode || r.projectCode, area_code: r.building, area_name: r.buildingName, rooms: 0 };
+    b.rooms++;
+    buildingTally.set(key, b);
+  }
   const summary = {
-    totalRows: units.length, projectRows: projects.size, buildingRows: buildings.size, roomRows: rooms.length,
-    projects: [...projects.values()], buildings: [...buildings.values()],
+    totalRows: units.length, projectRows: projects.size, buildingRows: buildingTally.size, roomRows: rooms.length,
+    projects: [...projects.values()], buildings: [...buildingTally.values()],
+    roomPatternsByProject: Object.fromEntries([...projects.values()].map((p) => [p.refcode || p.code, tally(rooms.filter((r) => r.projectCode === p.code).map((r) => r.room.replace(/[0-9]/g, "9").replace(/[A-Za-z]/g, "A")), 6)])),
     unitTypes: tally(rooms.map((r) => r.unitType)), unitStyles: tally(rooms.map((r) => r.type)),
     roomPatterns: tally(rooms.map((r) => r.room.replace(/[0-9]/g, "9").replace(/[A-Za-z]/g, "A"))),
     roomsWithPrice: rooms.filter((r) => r.price !== "" && r.price > 0).length,
@@ -262,4 +273,84 @@ export function analyzeUnits(datasets) {
     Customer: mask(r.customer, "customer_name"), Sale: r.sale, "Booking ID": r.bookingId, "Booking Date": r.bookingDate, "Net Amount": r.netAmount, "Active Sale": r.activeSale, "Mango pre_event": r.pre_event,
   }));
   return { summary, rooms, preview };
+}
+
+/* ------------------------------------------------------------------ */
+/* Mango → Booking mapping                                             */
+/* ------------------------------------------------------------------ */
+
+/** ชื่อโครงการใน Mango → ชื่อที่ใช้ใน Booking (เทียบแบบไม่สนตัวพิมพ์/ช่องว่างท้าย) */
+export const MANGO_PROJECT_MAP = {
+  "olympus city garden": "OLYMPUS",
+  "love it wongamat beach pattaya - d": "Project LOVEIT",
+  "lumina luxury pool villa": "Project LUMINA",
+};
+
+/** ชื่ออาคารใน Mango → ชื่อที่ใช้ใน Booking (วิลล่า Lumina รวมเป็นอาคารเดียว) */
+export const MANGO_BUILDING_MAP = {
+  BARCELONA: "BARCELON",
+  BLISSLOVE: "LUMINA",
+  COSMICA: "LUMINA",
+  AUPHORIA: "LUMINA",
+};
+
+/** แบบห้องภาษาไทยของ Mango → ชื่อประเภทที่ Booking ใช้ */
+export const MANGO_TYPE_MAP = {
+  "1 ห้องนอน": "1 Bedroom",
+  "1 สตูดิโอ": "Studio",
+  "2 ห้องนอน": "2 Bedroom",
+  "3 ห้องนอน": "3 Bedroom",
+  Lobby: "Lobby",
+  "Type1 (Auphoria Villa)": "Auphoria Villa",
+  "Type2 (Bliss Love Villa)": "Bliss Love Villa",
+  "Type3 (Cosmica Villa)": "Cosmica Villa",
+};
+
+const mapName = (map, value, key = String(value ?? "").trim()) => map[key] ?? map[key.toLowerCase()] ?? map[key.toUpperCase()] ?? key;
+
+/**
+ * รหัสห้องแบบ Booking: คอนโดใช้เลขห้องตามเดิม (ระบบนำเข้าจะเติมรหัสตึกให้เองเมื่อเลขซ้ำข้ามตึก)
+ * วิลล่า Lumina "PLOT 7" → "L7"
+ */
+export function mangoRoomCode(project, room) {
+  const r = String(room ?? "").trim();
+  const m = r.match(/^PLOT\s*(\d+)$/i);
+  if (m) return `L${m[1]}`;
+  return r;
+}
+
+/**
+ * แปลงแถวจาก analyzeUnits().preview (หรือไฟล์ CSV ที่ probe สร้าง) เป็นแถวนำเข้าของ Booking
+ * @param opts.includeCustomer ใส่ชื่อลูกค้า/เซลส์/เลขจองด้วยหรือไม่ (ค่าเริ่มต้น: ไม่ใส่ — ไฟล์จาก probe ปิดบังชื่อไว้)
+ * @param opts.onlyProjects จำกัดเฉพาะโครงการ (ชื่อฝั่ง Booking)
+ */
+export function mangoRowsToBooking(previewRows, opts = {}) {
+  const { includeCustomer = false, onlyProjects = null } = opts;
+  const out = [];
+  const skipped = { unmappedProject: 0, noRoom: 0, otherProject: 0 };
+  for (const r of previewRows) {
+    const rawProject = String(r.Project ?? r.project ?? "").trim();
+    const project = mapName(MANGO_PROJECT_MAP, rawProject, rawProject.toLowerCase());
+    if (project === rawProject && !Object.values(MANGO_PROJECT_MAP).includes(project)) skipped.unmappedProject++;
+    if (onlyProjects && !onlyProjects.includes(project)) { skipped.otherProject++; continue; }
+    const room = mangoRoomCode(project, r.Room ?? r.room);
+    if (!room) { skipped.noRoom++; continue; }
+    const building = mapName(MANGO_BUILDING_MAP, r.Building ?? r.building, String(r.Building ?? r.building ?? "").trim().toUpperCase());
+    const row = {
+      Project: project,
+      Building: building,
+      Floor: String(r.Floor ?? r.floor ?? ""),
+      Room: room,
+      Type: mapName(MANGO_TYPE_MAP, r.Type ?? r.type),
+      Price: r.Price ?? r.price ?? "",
+      Status: r.Status ?? r.status ?? "",
+    };
+    if (includeCustomer) {
+      row.Customer = r.Customer ?? r.customer ?? "";
+      row.Sale = r.Sale ?? r.sale ?? "";
+      row["Booking ID"] = r["Booking ID"] ?? r.bookingId ?? "";
+    }
+    out.push(row);
+  }
+  return { rows: out, skipped };
 }

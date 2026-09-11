@@ -139,3 +139,53 @@ describe("analyzeUnits", () => {
     expect(toCsv([{ a: "x,y", b: 'he said "hi"' }])).toBe('a,b\n"x,y","he said ""hi"""');
   });
 });
+
+describe("analyzeUnits — combined units and building tally", () => {
+  const units = [
+    { pre_event2: "P", pre_event: "p0", pre_des: "Proj", refcode: "PJ", projrunno: "0", unit_style_name: "Main Project", area_code: "0", area_name: "main", room: "" },
+    { pre_event2: "P", pre_event: "p1", refcode: "PJ", projrunno: "1", unit_style_name: "2 ห้องนอน", area_code: "APOLLO", area_name: "อาคาร A", room: "215-216" },
+    { pre_event2: "P", pre_event: "p2", refcode: "PJ", projrunno: "1", unit_style_name: "1 ห้องนอน", area_code: "BARCELONA", area_name: "อาคาร B", room: "101" },
+    { pre_event2: "P", pre_event: "p3", refcode: "PJ", projrunno: "1", unit_style_name: "Villa", area_code: "BlissLove", area_name: "BlissLove", room: "PLOT 1" },
+  ];
+  it("derives the floor from the first code of a combined unit", async () => {
+    const { analyzeUnits } = await import("./mangoProbe.mjs");
+    const r = analyzeUnits({ units, pricelist: [], transaction: [] });
+    expect(r.rooms.find((x) => x.room === "215-216").floor).toBe(2);
+    expect(r.rooms.find((x) => x.room === "101").floor).toBe(1);
+    expect(r.rooms.find((x) => x.room === "PLOT 1").floor).toBe("");
+  });
+  it("tallies every building seen on room rows, even without a building row", async () => {
+    const { analyzeUnits } = await import("./mangoProbe.mjs");
+    const r = analyzeUnits({ units, pricelist: [], transaction: [] });
+    expect(r.summary.buildingRows).toBe(3);
+    expect(r.summary.buildings.map((b) => b.area_code).sort()).toEqual(["APOLLO", "BARCELONA", "BlissLove"]);
+    expect(r.summary.roomPatternsByProject.PJ).toEqual({ "999-999": 1, "999": 1, "AAAA 9": 1 });
+  });
+});
+
+describe("mangoRowsToBooking", () => {
+  it("maps project, building, type and villa room codes", async () => {
+    const { mangoRowsToBooking, mangoRoomCode } = await import("./mangoProbe.mjs");
+    expect(mangoRoomCode("Project LUMINA", "PLOT 7")).toBe("L7");
+    expect(mangoRoomCode("OLYMPUS", "215-216")).toBe("215-216");
+    const { rows } = mangoRowsToBooking([
+      { Project: "Olympus City Garden", Building: "BARCELONA", Floor: "1", Room: "101", Type: "1 ห้องนอน", Price: "2600000", Status: "Available", Customer: "X" },
+      { Project: "Lumina Luxury Pool Villa", Building: "BlissLove", Floor: "", Room: "PLOT 7", Type: "Type2 (Bliss Love Villa)", Price: "12000000", Status: "Reserved" },
+      { Project: "Love It Wongamat Beach Pattaya - D ", Building: "A", Floor: "1", Room: "103", Type: "Lobby", Price: "", Status: "Available" },
+    ]);
+    expect(rows[0]).toEqual({ Project: "OLYMPUS", Building: "BARCELON", Floor: "1", Room: "101", Type: "1 Bedroom", Price: "2600000", Status: "Available" });
+    expect(rows[1]).toMatchObject({ Project: "Project LUMINA", Building: "LUMINA", Room: "L7", Type: "Bliss Love Villa" });
+    expect(rows[2]).toMatchObject({ Project: "Project LOVEIT", Building: "A", Room: "103", Type: "Lobby" });
+    expect(rows[0].Customer).toBeUndefined();
+  });
+  it("can keep customer columns and filter by project", async () => {
+    const { mangoRowsToBooking } = await import("./mangoProbe.mjs");
+    const { rows, skipped } = mangoRowsToBooking([
+      { Project: "Olympus City Garden", Building: "APOLLO", Room: "101", Customer: "A", Sale: "S", "Booking ID": "B1" },
+      { Project: "Lumina Luxury Pool Villa", Building: "BlissLove", Room: "PLOT 1" },
+    ], { includeCustomer: true, onlyProjects: ["OLYMPUS"] });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ Customer: "A", Sale: "S", "Booking ID": "B1" });
+    expect(skipped.otherProject).toBe(1);
+  });
+});

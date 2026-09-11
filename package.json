@@ -17,6 +17,7 @@
     "import:rooms": "node scripts/import-rooms.mjs",
     "smoke": "node scripts/smoke-test.mjs",
     "mango:probe": "node scripts/mango-re-probe.mjs",
+    "mango:to-booking": "node scripts/mango-to-booking.mjs",
     "test": "vitest run",
     "test:watch": "vitest"
   },

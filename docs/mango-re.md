@@ -59,3 +59,48 @@ exit code: `0` ครบ, `1` ฟิลด์จำเป็นหาไม่�
 - อ่านอย่างเดียว: สคริปต์ไม่เรียก endpoint save/update ใดๆ
 - ใช้ service account แยก (ระบบมี audit log ทุกการเปิดเมนู) และแจ้ง Mango ให้ทราบว่าจะเชื่อมต่อ
 - endpoint ภายในไม่มีสัญญาว่าจะไม่เปลี่ยน — ตาราง coverage ในรายงานใช้เป็น schema check ได้ทุกครั้งที่รัน
+
+## 6. ผลการทดสอบกับระบบจริง (11 ก.ย. 2026, บริษัท MG1)
+
+login ผ่าน `authentication/login_do` สำเร็จ ดึงข้อมูลได้ครบ:
+
+| โครงการใน Mango | ห้อง | อาคาร |
+|---|---|---|
+| Olympus City Garden (OLP) | 1,038 | APOLLO 190 · BARCELONA 132 · CORSICA 195 · DELOS 195 · EDEN 131 · FLORENCE 195 |
+| Love It Wongamat Beach Pattaya - D (LIWB-D) | 751 | A 191 · B 200 · C 176 · D 184 |
+| Lumina Luxury Pool Villa (LMN) | 69 | BlissLove 20 · Cosmica 6 · Auphoria 43 |
+
+* **Building** ← `area_code` / `area_name` ของแถวห้อง (100%)
+* **Floor** ← เลขห้อง (96%; ที่เหลือคือวิลล่า Lumina ที่ไม่มีชั้น)
+* **รหัสห้อง** เป็นเลขล้วน (`101`) 1,764 ห้อง, ห้องรวม (`215-216`) 25 ห้อง, วิลล่า (`PLOT 7`) 69 ห้อง
+* **ราคา** 1,830/1,858 ห้อง · **ธุรกรรม** 978 ห้อง · สถานะที่แปลงแล้ว: Available 880 · Booked 776 · Waiting Payment 171 · Reserved 31
+* **ไม่มีใน Mango**: ขนาดห้อง (SQM), วิว, ทิศ, โควตา TC/FQ/TQ, เอเจนซี่, เบอร์โทร, รูปห้อง
+
+ทดสอบแปลงเป็นรูปแบบนำเข้าของ Booking แล้วส่งเข้า `import-preview`: **ตรงกับห้องที่มีอยู่ 1,570 จาก 1,858 แถว (85%)**
+(OLYMPUS 804, LOVEIT 729, LUMINA 37) ที่เหลือเป็นห้องที่ Mango มีแต่ Booking ยังไม่มี
+
+## 7. แปลงเป็นไฟล์นำเข้า Booking
+
+```bash
+npm run mango:probe                                            # ได้ mango-probe-report-units-preview.csv
+node scripts/mango-to-booking.mjs mango-probe-report-units-preview.csv
+```
+
+ตัวเลือก (env): `PROJECTS="OLYMPUS,Project LOVEIT"` จำกัดโครงการ · `WITH_CUSTOMER=1` ใส่คอลัมน์ลูกค้า/เซลส์/เลขจอง · `OUT=` ชื่อไฟล์ผลลัพธ์
+
+ตารางแปลงที่ใช้ (แก้ได้ใน `scripts/lib/mangoProbe.mjs`):
+
+| Mango | Booking |
+|---|---|
+| Olympus City Garden | OLYMPUS |
+| Love It Wongamat Beach Pattaya - D | Project LOVEIT |
+| Lumina Luxury Pool Villa | Project LUMINA |
+| อาคาร BARCELONA | BARCELON |
+| อาคาร BlissLove / Cosmica / Auphoria | LUMINA |
+| ห้อง `PLOT 7` | `L7` |
+| 1 ห้องนอน / 1 สตูดิโอ / 2 ห้องนอน | 1 Bedroom / Studio / 2 Bedroom |
+
+ไฟล์ผลลัพธ์มีเฉพาะคอลัมน์ที่ Mango มีจริง (Project, Building, Floor, Room, Type, Price, Status)
+คอลัมน์อื่นของ Booking (ขนาด วิว ทิศ โควตา เอเจนซี่ รูป) จะไม่ถูกทับ
+
+**แนะนำ**: รอบแรกนำเข้าด้วยโหมด **Update existing only** แล้วตรวจหน้า preview ก่อน เพื่อไม่ให้สร้างห้องใหม่โดยไม่ตั้งใจ

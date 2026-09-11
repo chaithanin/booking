@@ -55,9 +55,12 @@ describe('summarizeRoomImages', () => {
     expect(s.photos).toEqual([]);
     expect(s.plans).toEqual([]);
   });
-  it('Harmonia rooms with only a unit plan count as plan, not photo', () => {
-    const s = summarizeRoomImages(room({ Project: 'Harmonia City Garden Pattaya', Building: 'D', Room: 'D209' }));
+  it('Harmonia rooms use the local unit plan and count as plan, not photo', () => {
+    const r = room({ Project: 'Harmonia City Garden Pattaya', Building: 'DIAMOND', Room: 'D209', Type: 'One Bedroom' });
+    expect(getHardcodedImages(r)).toEqual([]);
+    expect(getRoomPreview(r)).toBe('/HARMONIA/OneBedroom.jpg');
+    const s = summarizeRoomImages(r);
     expect(s.photos).toEqual([]);
-    expect(s.plans.length).toBe(1);
+    expect(s.plans).toEqual(['/HARMONIA/OneBedroom.jpg']);
   });
 });

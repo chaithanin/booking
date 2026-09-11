@@ -20,6 +20,7 @@ import { PROJECTS, LOVEIT_MAP, LUMINA_MAP } from "./constants";
 import { getSalesUsers } from "./constants/sales";
 import { formatCurrency, formatDisplayPrice, cn, getRoomPrice, getBookingFee, formatRoomType, APP_CACHE_BUSTER, parseRoomCode } from "./lib/utils";
 import { getMarinaFloorMap, getMarinaPlanUrl, isMarinaRoom } from "./marina";
+import { HARMONIA_FLOORS, HARMONIA_PROJECT_NAME, getHarmoniaFloorMap, getHarmoniaPlanUrl, harmoniaFloor } from "./harmonia";
 import { useT } from "./i18n";
 import { ChangePasswordModal } from "./components/ChangePasswordModal";
 import {
@@ -1471,6 +1472,9 @@ export default function App() {
           if (selectedFloor === MARINA_PROJECT_NAME && selectedFloorRange !== "ALL") {
             result = result.filter((r) => isInFloorRange(r, selectedFloorRange));
           }
+        } else if (activeProject === "harmonia") {
+          const sf = parseInt(String(selectedFloor), 10);
+          result = result.filter((r) => harmoniaFloor(r) === sf);
         } else {
           result = result.filter((r) => {
             const rf = String(r.Floor || "")
@@ -2802,6 +2806,42 @@ export default function App() {
                   </div>
                 )}
 
+                {activeProject === "harmonia" && (
+                  <div className="w-[62px] border-r flex flex-col items-center py-2 gap-1 overflow-y-auto shrink-0 transition-colors duration-500 bg-white border-slate-200">
+                    <button
+                      onClick={() => setSelectedFloor("ALL")}
+                      className={cn(
+                        "w-11 py-1.5 rounded-lg border font-display font-bold text-[10px] transition-all mb-1 shrink-0",
+                        selectedFloor === "ALL"
+                          ? "bg-[#c9a84c]/15 border-[#c9a84c] text-[#c9a84c]"
+                          : "bg-slate-50 border-slate-200 text-slate-400 hover:text-slate-900",
+                      )}
+                    >
+                      {t("ALL")}
+                    </button>
+                    <div className="w-8 border-t border-slate-200 my-1 shrink-0" />
+                    {HARMONIA_FLOORS.map((f) => {
+                      const count = visibleRooms.filter((r) => getProjectType(r) === "harmonia" && harmoniaFloor(r) === f).length;
+                      return (
+                        <button
+                          key={`harmonia-floor-${f}`}
+                          onClick={() => setSelectedFloor(String(f))}
+                          className={cn(
+                            "w-11 h-11 rounded-lg border font-display transition-all flex flex-col items-center justify-center shrink-0",
+                            selectedFloor === String(f)
+                              ? "bg-[#c9a84c]/15 border-[#c9a84c] text-[#c9a84c]"
+                              : "bg-slate-50 border-slate-200 text-slate-400 hover:text-slate-900",
+                          )}
+                          title={`Floor ${f}`}
+                        >
+                          <span className="font-bold leading-none text-center text-sm">{f}</span>
+                          <span className="text-[9px] font-medium opacity-60 mt-0.5">{count}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
                 {activeProject !== "lumina" && activeProject !== "olympus" && activeProject !== "harmonia" && activeProject !== "cgt" && !(activeProject === "other" && selectedFloor === MARINA_PROJECT_NAME) && (
                   <div
                     className={cn(
@@ -3093,6 +3133,62 @@ export default function App() {
                               }}
                             />
                           </div>
+                        </div>
+                      </div>
+                    </div>
+                  ) : activeProject === "harmonia" && selectedFloor !== "ALL" ? (
+                    <div className="h-full w-full overflow-y-auto p-2 sm:p-4">
+                      <div className="flex flex-col min-h-full">
+                        {/* Harmonia: แปลนชั้นรวม 4 อาคาร + ตัวเลือกอาคาร */}
+                        <div className="bg-white border border-slate-200/90 rounded-2xl shadow-sm p-3 sm:p-4 mb-4 flex flex-wrap items-center justify-between gap-3">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-[11px] font-black uppercase tracking-wider text-slate-400 mr-1 flex items-center gap-1">
+                              <Building2 size={13} className="text-[#c9a84c]" />
+                              {t("Building:")}
+                            </span>
+                            {["ALL", ...dynamicBuildings].map((b) => {
+                              const isActive = selectedBuilding.toUpperCase() === b.toUpperCase();
+                              return (
+                                <button
+                                  key={`harmonia-building-${b}`}
+                                  onClick={() => setSelectedBuilding(b)}
+                                  className={cn(
+                                    "px-3 py-1 rounded-xl font-display text-xs font-bold transition-all border cursor-pointer",
+                                    isActive
+                                      ? "bg-slate-900 text-white border-slate-900 shadow-sm"
+                                      : "bg-slate-50 text-slate-600 hover:text-slate-900 hover:bg-slate-100 border-slate-200"
+                                  )}
+                                >
+                                  {b === "ALL" ? t("ALL") : b.startsWith("BUILDING ") ? b : `${b}`}
+                                </button>
+                              );
+                            })}
+                          </div>
+                          <div className="text-xs font-bold text-slate-500">
+                            {t("Floor")} <span className="text-slate-900 font-black">{selectedFloor}</span> {t("Plan View")}
+                            <span className="ml-2 text-slate-400 font-medium">({filteredRooms.length})</span>
+                          </div>
+                        </div>
+
+                        <div className="relative flex-1 min-h-0 lg:min-h-[70vh] flex items-start lg:items-center justify-center">
+                          <FloorPlan
+                            rooms={filteredRooms}
+                            buildingMap={getHarmoniaFloorMap(parseInt(String(selectedFloor), 10), filteredRooms)}
+                            onRoomClick={(room) => {
+                              if ((room.Status === "Available" || room.Status === "Waiting Payment") && saleUser) {
+                                toggleRoomSelection(room);
+                              } else {
+                                setSelectedRoom(room);
+                              }
+                            }}
+                            selectedRooms={selectedRooms}
+                            projectName={`${HARMONIA_PROJECT_NAME} - Floor ${selectedFloor}`}
+                            backgroundUrl={(() => {
+                              const url = getHarmoniaPlanUrl(parseInt(String(selectedFloor), 10));
+                              return url ? `${url}?v=${APP_CACHE_BUSTER}` : undefined;
+                            })()}
+                            fallbackUrl="/HAR.jpg"
+                          />
                         </div>
                       </div>
                     </div>

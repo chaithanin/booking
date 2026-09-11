@@ -1,5 +1,6 @@
 import { Room } from '../types';
 import { getMarinaRoomTypeImage } from '../marina';
+import { getHarmoniaRoomTypeImage, isHarmoniaRoom } from '../harmonia';
 import { getImagesForProjectAndRoom } from '../imageMap';
 import room2Files from '../constants/room2_files.json';
 
@@ -72,6 +73,9 @@ export const getHardcodedImages = (room: Room): string[] => {
     ];
   }
 
+  // Harmonia: ใช้แปลนยูนิตในเครื่อง (public/HARMONIA) แทนลิงก์ Unit Plan บน GCS ของ Agency Care
+  if (isProject(['HARMONIA'])) return [];
+
   // Fallback to our new dynamic glob search
   if (!projName) return [];
   const fullImages = getImagesForProjectAndRoom(projName, fullRoom);
@@ -93,6 +97,11 @@ export const getRoomPreview = (room: Room, extraImages: string[] = []) => {
     if (projName.includes('MARINA')) {
       const marinaImg = getMarinaRoomTypeImage(room.Type);
       if (marinaImg) return marinaImg;
+    }
+
+    if (isHarmoniaRoom(room)) {
+      const harmoniaImg = getHarmoniaRoomTypeImage(room);
+      if (harmoniaImg) return harmoniaImg;
     }
 
     const roomType = String(room.Type || '').trim();
@@ -322,6 +331,7 @@ const PLAN_PATTERNS: RegExp[] = [
   /^\/T\//i,                       // LOVEIT type plans (/T/TA001.jpg ...)
   /^\/L[ABC]\.jpg$/i,              // LUMINA house types
   /\/MARINA\//i,                   // Marina unit-type plans
+  /\/HARMONIA\//i,                 // Harmonia unit-type plans / floor plans
   /Unit(%20| )Plan/i,              // Harmonia unit plans
   /ChatGPT/i,                      // AI renders
   /\/UNI_\d+_/i,                   // CGT unit plans

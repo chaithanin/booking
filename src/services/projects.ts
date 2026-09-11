@@ -84,7 +84,7 @@ export const updateRoomType = (id: string, body: Record<string, unknown>) => api
 export const deleteRoomType = (id: string) => apiFetch(`/api/admin/room-types/${encodeURIComponent(id)}`, { method: 'DELETE' });
 
 export const previewImport = (rows: Record<string, unknown>[], project?: string) => apiFetch<ImportPreview>('/api/admin/projects/import-preview', { method: 'POST', body: j({ rows, project }) });
-export const importRooms = (rows: Record<string, unknown>[], mode: 'upsert' | 'update' | 'replace') => apiFetch<{ created: number; updated: number; deleted: number; skipped: number; total: number }>('/api/admin/rooms/import', { method: 'POST', body: j({ rooms: rows, mode }) });
+export const importRooms = (rows: Record<string, unknown>[], mode: 'upsert' | 'update' | 'replace') => apiFetch<{ created: number; updated: number; deleted: number; skipped: number; total: number; prefixed?: number; prefixes?: Record<string, Record<string, string>> }>('/api/admin/rooms/import', { method: 'POST', body: j({ rooms: rows, mode }) });
 
 /** สี/ป้ายของสถานะกลาง (ใช้ในการ์ด แปลน แดชบอร์ด) */
 export const STATUS_COLORS: Record<string, { fill: string; text: string; label: string }> = {

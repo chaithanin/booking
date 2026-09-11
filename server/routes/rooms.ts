@@ -4,7 +4,7 @@ import { prisma } from "../db";
 import { optionalAuth, requireAdmin, requireAuth, requireFunction, type AuthedRequest } from "../auth";
 import { createHash } from "node:crypto";
 import { buildBookingEvent, enqueueBookingEvent, scheduleDelivery } from "../lib/webhooks";
-import { FQ_LIMIT_PERCENT, INACTIVE_NOTE, canonicalProjectName, isQuotaControlled, normalizeImportRow, normalizeStatus, pickProvided, providedFields, toClientRoom } from "../lib/rooms";
+import { FQ_LIMIT_PERCENT, INACTIVE_NOTE, canonicalProjectName, disambiguateRoomCodes, isQuotaControlled, normalizeImportRow, normalizeStatus, pickProvided, providedFields, toClientRoom } from "../lib/rooms";
 import { buildingResolver } from "../lib/projects";
 
 export const roomsRouter = Router();
@@ -320,15 +320,21 @@ roomsRouter.post("/api/admin/rooms/import", requireAdmin, async (req: AuthedRequ
   const existingProjects = await prisma.room.groupBy({ by: ["project"] });
   const projectSpelling = new Map(existingProjects.map((p) => [p.project.trim().toLowerCase(), p.project]));
   // ชื่อตึกให้ตรงกับที่ตั้งไว้ใน Project Management (A / BUILDING A → "Building A")
-  const resolveBuilding = buildingResolver((await prisma.building.findMany({ select: { name: true, code: true, project: { select: { name: true } } } })).map((b) => ({ projectName: b.project.name, name: b.name, code: b.code })));
-  const normalized = rows
-    .map((row) => {
-      const n = normalizeImportRow(row);
-      const spelled = projectSpelling.get(n.project.trim().toLowerCase());
-      const project = spelled ?? n.project;
-      return { ...n, project, building: resolveBuilding(project, n.building), provided: providedFields(row) };
-    })
-    .filter((r) => r.room);
+  const buildingRows = (await prisma.building.findMany({ select: { name: true, code: true, project: { select: { name: true } } } })).map((b) => ({ projectName: b.project.name, name: b.name, code: b.code }));
+  const resolveBuilding = buildingResolver(buildingRows);
+  // เลขห้องซ้ำข้ามตึกในโครงการเดียวกัน (APOLLO 101 / BARCELON 101) → เติมรหัสตึกนำหน้า ไม่ให้ห้องทับกัน (unique = project + room)
+  const disambiguated = disambiguateRoomCodes(
+    rows
+      .map((row) => {
+        const n = normalizeImportRow(row);
+        const spelled = projectSpelling.get(n.project.trim().toLowerCase());
+        const project = spelled ?? n.project;
+        return { ...n, project, building: resolveBuilding(project, n.building), provided: providedFields(row) };
+      })
+      .filter((r) => r.room),
+    buildingRows,
+  );
+  const normalized = disambiguated.rows;
   let created = 0;
   let updated = 0;
   let deleted = 0;
@@ -372,7 +378,7 @@ roomsRouter.post("/api/admin/rooms/import", requireAdmin, async (req: AuthedRequ
   );
 
   const normalizedNames = await normalizeProjectNames();
-  res.json({ status: "success", created, updated, deleted, skipped, total: normalized.length, ...normalizedNames });
+  res.json({ status: "success", created, updated, deleted, skipped, prefixed: disambiguated.renamed.length, prefixes: disambiguated.prefixes, total: normalized.length, ...normalizedNames });
 });
 
 roomsRouter.put("/api/admin/rooms/:id", requireAdmin, async (req, res) => {

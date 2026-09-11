@@ -4,7 +4,7 @@ import { z } from "zod";
 import { prisma } from "../db";
 import { optionalAuth, requireFunction, type AuthedRequest } from "../auth";
 import { inspectDataUri, persistAsset } from "../lib/storage";
-import { canonicalProjectName, normalizeImportRow, normalizeStatus } from "../lib/rooms";
+import { canonicalProjectName, disambiguateRoomCodes, normalizeImportRow, normalizeStatus } from "../lib/rooms";
 import {
   DEFAULT_PROJECT_SETTINGS, PROJECT_TYPES, bookingStatusFromUnified, buildingResolver, countUnits, defaultFloorPrefix, floorLabel, generateUnitCodes,
   normalizeSettings, sanitizeShapes, suggestProjectCode, unifiedStatus, type PlanShape,
@@ -789,9 +789,10 @@ projectsRouter.post("/api/admin/projects/import-preview", manage, async (req, re
   const defaultProject = String(req.body?.project ?? "").trim();
   const existingProjects = await prisma.room.groupBy({ by: ["project"] });
   const spelling = new Map(existingProjects.map((p) => [p.project.trim().toLowerCase(), p.project]));
-  const resolveBuilding = buildingResolver((await prisma.building.findMany({ select: { name: true, code: true, project: { select: { name: true } } } })).map((b) => ({ projectName: b.project.name, name: b.name, code: b.code })));
+  const buildingRows = (await prisma.building.findMany({ select: { name: true, code: true, project: { select: { name: true } } } })).map((b) => ({ projectName: b.project.name, name: b.name, code: b.code }));
+  const resolveBuilding = buildingResolver(buildingRows);
   const seen = new Map<string, number>();
-  const items = rows.slice(0, 20000).map((raw, i) => {
+  const prepared = rows.slice(0, 20000).map((raw, i) => {
     const row = { ...raw };
     if (defaultProject && !String(row.Project ?? row.project ?? "").trim()) row.Project = defaultProject;
     const lower: Record<string, unknown> = {};
@@ -805,21 +806,29 @@ projectsRouter.post("/api/admin/projects/import-preview", manage, async (req, re
     const statusRaw = get("status");
     if (statusRaw && normalizeStatus(statusRaw) === "Available" && !/^(available|ว่าง)$/i.test(statusRaw) && !bookingStatusFromUnified(statusRaw)) problems.push(`Unknown status: ${statusRaw}`);
     const project = spelling.get(n.project.trim().toLowerCase()) ?? n.project;
-    const key = `${project.toLowerCase()}::${n.room}`;
-    const dupOfRow = n.room ? seen.get(key) : undefined;
-    if (n.room) seen.set(key, i + 1);
-    return { line: i + 1, project, building: resolveBuilding(project, n.building), floor: n.floor, room: n.room, type: n.type, size: n.size, price: n.priceTC || n.price, quota: n.quota, status: n.status, problems, dupOfRow };
+    return { line: i + 1, project, building: resolveBuilding(project, n.building), floor: n.floor, room: n.room, type: n.type, size: n.size, price: n.priceTC || n.price, quota: n.quota, status: n.status, problems };
+  });
+  // เลขห้องซ้ำข้ามตึก → แสดงรหัสที่จะถูกบันทึกจริง (เติมรหัสตึกนำหน้า) เหมือนตอนนำเข้า
+  const dis = disambiguateRoomCodes(prepared, buildingRows);
+  const renamedFrom = new Map(dis.renamed.map((r) => [`${r.project}::${r.building}::${r.to}`, r.from]));
+  const items = dis.rows.map((x) => {
+    const key = `${x.project.toLowerCase()}::${x.room}`;
+    const dupOfRow = x.room ? seen.get(key) : undefined;
+    if (x.room) seen.set(key, x.line);
+    const from = renamedFrom.get(`${x.project}::${x.building}::${x.room}`);
+    return { ...x, dupOfRow, renamedFrom: from ?? "" };
   });
   const keys = items.filter((x) => x.room && x.project).map((x) => ({ project: x.project, room: x.room }));
   const existing = keys.length ? await prisma.room.findMany({ where: { OR: keys.slice(0, 5000).map((k) => ({ project: { equals: k.project, mode: "insensitive" as const }, room: k.room })) }, select: { project: true, room: true } }) : [];
   const existSet = new Set(existing.map((r) => `${r.project.toLowerCase()}::${r.room.toUpperCase()}`));
   const classified = items.map((x) => {
     const status = x.problems.length ? "invalid" : x.dupOfRow ? "duplicate" : existSet.has(`${x.project.toLowerCase()}::${x.room}`) ? "existing" : "valid";
-    return { ...x, result: status, note: status === "duplicate" ? `Duplicate of row ${x.dupOfRow}` : status === "existing" ? "Already in system (will be updated)" : x.problems.join("; ") };
+    const renamedNote = x.renamedFrom ? `Stored as ${x.room} (unit ${x.renamedFrom} repeats in other buildings)` : "";
+    return { ...x, result: status, note: [status === "duplicate" ? `Duplicate of row ${x.dupOfRow}` : status === "existing" ? "Already in system (will be updated)" : x.problems.join("; "), renamedNote].filter(Boolean).join(" · ") };
   });
   const summary = { total: classified.length, valid: 0, existing: 0, duplicate: 0, invalid: 0 };
   for (const c of classified) summary[c.result as keyof typeof summary]++;
-  res.json({ status: "success", summary, rows: classified.slice(0, 2000), projects: [...new Set(classified.map((c) => c.project).filter(Boolean))] });
+  res.json({ status: "success", summary, prefixed: dis.renamed.length, prefixes: dis.prefixes, rows: classified.slice(0, 2000), projects: [...new Set(classified.map((c) => c.project).filter(Boolean))] });
 });
 
 /** ซิงก์โครงการ/ตึก/ชั้นจากข้อมูลห้อง (เรียกซ้ำได้) */

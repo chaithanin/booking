@@ -2,7 +2,8 @@ import { Router } from "express";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "../db";
-import { requireAdmin, type AuthedRequest } from "../auth";
+import { requireFunction, type AuthedRequest } from "../auth";
+const requireAdmin = requireFunction("admin.integrations"); // ผู้ที่มีฟังก์ชัน Integrations (Admin ผ่านเสมอ)
 import { DEFAULT_SCOPES, INTEGRATION_SCOPES, generateKey, normalizeScopes, requireApiKey, type IntegrationRequest } from "../lib/integrationAuth";
 import { countUnits, unifiedStatus } from "../lib/projects";
 import { buildBookingEvent } from "../lib/webhooks";

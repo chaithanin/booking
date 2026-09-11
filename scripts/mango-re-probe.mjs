@@ -16,7 +16,7 @@
  * และมีค่ากี่ % — exit code 1 ถ้าฟิลด์ที่ขาดไม่ได้หาไม่เจอ, 2 ถ้า login/เรียก endpoint ไม่ได้
  */
 import { writeFileSync } from "node:fs";
-import { CookieJar, coverage, fieldNames, maskRow, parseCompanies, parseLoginForm, proposeBookingStatus, resolveActionUrl, unwrap, usesLoginDo } from "./lib/mangoProbe.mjs";
+import { CookieJar, analyzeUnits, coverage, fieldNames, maskRow, parseCompanies, parseLoginForm, proposeBookingStatus, resolveActionUrl, toCsv, unwrap, usesLoginDo } from "./lib/mangoProbe.mjs";
 
 const env = (k, d = "") => (process.env[k] ?? d).trim();
 const BASE = env("MANGO_BASE_URL", "https://chaithanin.mangoanywhere.com/production.re").replace(/\/$/, "");
@@ -142,10 +142,17 @@ async function step(name, fn) {
     return null;
   }
 }
+/** เก็บชุดข้อมูล — ถ้าคำตอบไม่ใช่ array (เช่น {data: [...], total}) จะบันทึกรูปแบบไว้ แล้วใช้ array ที่ใหญ่ที่สุดข้างในแทน */
 const record = (name, rows) => {
-  const list = Array.isArray(rows) ? rows : [];
+  let list = Array.isArray(rows) ? rows : [];
+  let shape;
+  if (!Array.isArray(rows) && rows && typeof rows === "object") {
+    const arrays = Object.entries(rows).filter(([, v]) => Array.isArray(v)).sort((a, b) => b[1].length - a[1].length);
+    shape = { type: "object", keys: Object.keys(rows).slice(0, 30), arrayKeys: arrays.map(([k, v]) => `${k}[${v.length}]`) };
+    if (arrays.length) list = arrays[0][1];
+  } else if (!Array.isArray(rows)) shape = { type: typeof rows, value: rows === null ? null : String(rows).slice(0, 200) };
   datasets[name] = list;
-  report.datasets[name] = { rows: list.length, fields: fieldNames(list) };
+  report.datasets[name] = { rows: list.length, fields: fieldNames(list), ...(shape ? { shape } : {}) };
   if (SAMPLES) report.samples[name] = list.slice(0, SAMPLES).map(maskRow);
   return list;
 };
@@ -198,6 +205,17 @@ await step("report catalog (rex_rpt/MenuReportReadList)", async () => {
   return { summary: `${rows.length} รายงาน`, count: rows.length };
 });
 
+// 6.5 เจาะข้อมูลระดับยูนิต: แยกแถวโครงการ/อาคาร/ห้อง, ค่าที่ใช้จริงของแต่ละฟิลด์, จับคู่ยูนิต ↔ ราคา ↔ ธุรกรรม
+const unitStudy = analyzeUnits(datasets);
+report.unitStudy = unitStudy.summary;
+if (unitStudy.preview.length) {
+  const csvPath = OUT.replace(/\.json$/i, "") + "-units-preview.csv";
+  writeFileSync(csvPath, toCsv(unitStudy.preview));
+  report.unitStudy.previewFile = csvPath;
+  log(`ตัวอย่างห้องในรูปแบบนำเข้า Booking (ปิดบังชื่อลูกค้า): ${csvPath} (${unitStudy.preview.length} แถว)`);
+}
+if (unitStudy.summary.roomRows) datasets.rooms = unitStudy.rooms; // ให้ coverage เห็นฟิลด์ที่ derive แล้ว (Building/Floor)
+
 // 7. เทียบกับฟิลด์ที่ Booking ต้องใช้
 report.coverage = coverage(datasets);
 if (datasets.transaction?.length) {
@@ -222,6 +240,16 @@ for (const c of report.coverage) {
   console.log(`${c.field.padEnd(13)} ${c.required ? "yes " : "no  "} ${c.status.padEnd(8)} ${src}`);
 }
 console.log("(? = เดาจากชื่อฟิลด์ ต้องเปิดดูค่าจริงยืนยัน)");
+if (report.unitStudy) {
+  const u = report.unitStudy;
+  console.log(`\nยูนิต: ${u.projectRows} โครงการ, ${u.buildingRows} อาคาร, ${u.roomRows} ห้อง (จาก ${u.totalRows} แถว)`);
+  console.log("โครงการ:", (u.projects || []).map((p) => `${p.code} ${p.name} [${p.refcode}] ห้อง ${p.rooms}`).join(" | "));
+  console.log("อาคาร:", (u.buildings || []).slice(0, 20).map((b) => `${b.project}/${b.area_code} (${b.area_name}) ${b.rooms}`).join(" | "));
+  console.log("ประเภทห้อง (unit_type_name):", JSON.stringify(u.unitTypes));
+  console.log("แบบห้อง (unit_style_name):", JSON.stringify(u.unitStyles));
+  console.log("รูปแบบเลขห้อง (room):", JSON.stringify(u.roomPatterns));
+  console.log("จับคู่: มีราคา", u.roomsWithPrice, "/", u.roomRows, "· มีธุรกรรม", u.roomsWithTransaction, "· สถานะ (ข้อเสนอ)", JSON.stringify(u.statusCounts));
+}
 if (report.statusProposal) console.log("สถานะ (ข้อเสนอ):", JSON.stringify(report.statusProposal.counts));
 if (report.consistency) console.log("units vs pricelist:", JSON.stringify(report.consistency));
 

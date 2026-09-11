@@ -299,7 +299,7 @@ async function normalizeProjectNames() {
   return { renamed, merged };
 }
 
-roomsRouter.post("/api/admin/rooms/normalize-projects", requireAdmin, async (_req, res) => {
+roomsRouter.post("/api/admin/rooms/normalize-projects", requireFunction("room.edit"), async (_req, res) => {
   const result = await normalizeProjectNames();
   const projects = await prisma.room.groupBy({ by: ["project"], _count: { _all: true }, orderBy: { project: "asc" } });
   res.json({ status: "success", ...result, projects: projects.map((p) => ({ project: p.project, rooms: p._count._all })) });
@@ -310,7 +310,7 @@ roomsRouter.post("/api/admin/rooms/normalize-projects", requireAdmin, async (_re
  * body: { rooms: [...raw rows (Google Sheet / CSV columns)], mode: "upsert" | "update" | "replace" }
  * upsert = เพิ่ม/อัปเดต, update = อัปเดตเฉพาะห้องที่มีอยู่ (ข้ามห้องที่ไม่พบ), replace = ลบห้องที่ไม่อยู่ในไฟล์ออก (เฉพาะโครงการที่ปรากฏในไฟล์)
  */
-roomsRouter.post("/api/admin/rooms/import", requireAdmin, async (req: AuthedRequest, res) => {
+roomsRouter.post("/api/admin/rooms/import", requireFunction("room.import_export"), async (req: AuthedRequest, res) => {
   const importer = req.user ? req.user.name || req.user.uid : "import";
   const rows = Array.isArray(req.body?.rooms) ? (req.body.rooms as Record<string, unknown>[]) : null;
   const mode = req.body?.mode === "replace" ? "replace" : req.body?.mode === "update" ? "update" : "upsert";
@@ -442,7 +442,7 @@ roomsRouter.delete("/api/admin/rooms/project/:name", requireAdmin, requireFuncti
   res.json({ status: "success", deleted: result.count, projects: names });
 });
 
-roomsRouter.get("/api/admin/rooms", requireAdmin, async (_req, res) => {
+roomsRouter.get("/api/admin/rooms", requireFunction("room.view"), async (_req, res) => {
   const rooms = await prisma.room.findMany({ orderBy: [{ project: "asc" }, { building: "asc" }, { sortOrder: "asc" }, { room: "asc" }] });
   res.json({ status: "success", data: rooms.map((r) => ({ id: r.id, ...toClientRoom(r) })) });
 });

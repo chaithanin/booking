@@ -114,3 +114,28 @@ describe("parseCompanies / usesLoginDo", () => {
     expect(usesLoginDo(LOGIN_HTML)).toBe(false);
   });
 });
+
+describe("analyzeUnits", () => {
+  const units = [
+    { pre_event2: "2017001", pre_event: "00102017", pre_des: "Olympus City Garden", refcode: "OLP", projrunno: "0", unit_style_name: "Main Project", area_code: "0", area_name: "ใช้สำหรับโครงการหลัก", room: "" },
+    { pre_event2: "2017001", pre_event: "00112017", pre_des: "Olympus City Garden - Apollo", refcode: "OLP-APL", projrunno: "1", unit_style_name: "Main Project", area_code: "APOLLO", area_name: "อาคาร A", room: "Apollo" },
+    { pre_event2: "2017001", pre_event: "00110012017", pre_des: "A101", refcode: "OLP-APL", projrunno: "1", unit_type_name: "คอนโด", unit_style_name: "1 Bedroom", area_code: "APOLLO", area_name: "อาคาร A", room: "101", active_sale: "Y" },
+    { pre_event2: "2017001", pre_event: "00110022017", pre_des: "A102", refcode: "OLP-APL", projrunno: "1", unit_type_name: "คอนโด", unit_style_name: "2 Bedroom", area_code: "APOLLO", area_name: "อาคาร A", room: "102", active_sale: "Y" },
+  ];
+  const pricelist = [{ pre_event: "00110012017", asking_price: "2450000", active: "Y" }, { pre_event: "00110022017", asking_price: "3900000", active: "Y" }];
+  const transaction = [{ pre_event: "00110022017", customer_name: "Somchai J", salename: "Nid", book_status: "Y", contract_status: "Y", transfer_status: "Y", book_date: "2024-01-01", book_number: "B1", netamount: "3800000", active: "Y" }];
+  it("splits project / building / room rows and derives Booking fields", async () => {
+    const { analyzeUnits } = await import("./mangoProbe.mjs");
+    const r = analyzeUnits({ units, pricelist, transaction });
+    expect(r.summary).toMatchObject({ projectRows: 1, buildingRows: 1, roomRows: 2, roomsWithPrice: 2, roomsWithTransaction: 1 });
+    expect(r.summary.buildings[0]).toMatchObject({ area_code: "APOLLO", area_name: "อาคาร A", rooms: 2 });
+    expect(r.rooms[0]).toMatchObject({ building: "APOLLO", room: "101", floor: 1, type: "1 Bedroom", price: 2450000, status: "Available" });
+    expect(r.rooms[1]).toMatchObject({ room: "102", price: 3900000, status: "Booked", sale: "Nid", bookingId: "B1" });
+    expect(r.preview[1].Customer).toBe("S******");
+    expect(r.summary.roomPatterns).toEqual({ "999": 2 });
+  });
+  it("toCsv quotes commas and quotes", async () => {
+    const { toCsv } = await import("./mangoProbe.mjs");
+    expect(toCsv([{ a: "x,y", b: 'he said "hi"' }])).toBe('a,b\n"x,y","he said ""hi"""');
+  });
+});

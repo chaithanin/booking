@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db";
-import { hashPassword, requireAdmin, requireAuth, type AuthedRequest } from "../auth";
+import { hashPassword, requireAdmin, requireAuth, requireFunction, userHasFunction, type AuthedRequest } from "../auth";
 
 export const usersRouter = Router();
 
@@ -22,7 +22,7 @@ usersRouter.get("/api/users", requireAuth, async (_req, res) => {
  * body: { users: [{ id, name, password?, isAdmin?, isAgency? }] }
  * ผู้ใช้ที่ไม่อยู่ในรายการจะถูกลบ ยกเว้นผู้ที่กำลังล็อกอินอยู่
  */
-usersRouter.put("/api/users", requireAdmin, async (req: AuthedRequest, res) => {
+usersRouter.put("/api/users", requireFunction("admin.users"), async (req: AuthedRequest, res) => {
   const list = Array.isArray(req.body?.users) ? req.body.users : null;
   if (!list) return res.status(400).json({ error: "users must be an array" });
 
@@ -55,7 +55,7 @@ usersRouter.put("/api/users", requireAdmin, async (req: AuthedRequest, res) => {
   res.json({ status: "success", data: users.map(publicUser) });
 });
 
-usersRouter.post("/api/users", requireAdmin, async (req, res) => {
+usersRouter.post("/api/users", requireFunction("admin.users"), async (req, res) => {
   const id = String(req.body?.id ?? "").trim().toLowerCase();
   const name = String(req.body?.name ?? "").trim();
   const password = String(req.body?.password ?? "");
@@ -67,7 +67,7 @@ usersRouter.post("/api/users", requireAdmin, async (req, res) => {
   res.status(201).json({ status: "success", data: publicUser(user) });
 });
 
-usersRouter.delete("/api/users/:id", requireAdmin, async (req: AuthedRequest, res) => {
+usersRouter.delete("/api/users/:id", requireFunction("admin.users"), async (req: AuthedRequest, res) => {
   const id = String(req.params.id);
   if (id === req.user!.uid) return res.status(400).json({ error: "Cannot delete yourself" });
   try {
@@ -82,12 +82,12 @@ usersRouter.delete("/api/users/:id", requireAdmin, async (req: AuthedRequest, re
 
 usersRouter.get("/api/users/:id/permissions", requireAuth, async (req: AuthedRequest, res) => {
   const id = String(req.params.id);
-  if (!req.user!.isAdmin && req.user!.uid !== id) return res.status(403).json({ error: "Forbidden" });
+  if (!req.user!.isAdmin && req.user!.uid !== id && !(await userHasFunction(req.user!, "admin.permissions"))) return res.status(403).json({ error: "Forbidden" });
   const perm = await prisma.userPermission.findUnique({ where: { userId: id } });
   res.json({ status: "success", data: perm ? { user_id: id, projects: perm.projects, functions: perm.functions } : null });
 });
 
-usersRouter.put("/api/users/:id/permissions", requireAdmin, async (req, res) => {
+usersRouter.put("/api/users/:id/permissions", requireFunction("admin.permissions"), async (req, res) => {
   const id = String(req.params.id);
   if (!(await prisma.user.findUnique({ where: { id } }))) return res.status(404).json({ error: "User not found" });
   const projects = (req.body?.projects ?? {}) as Prisma.InputJsonValue;
@@ -100,7 +100,7 @@ usersRouter.put("/api/users/:id/permissions", requireAdmin, async (req, res) => 
   res.json({ status: "success", data: { user_id: id, projects: perm.projects, functions: perm.functions } });
 });
 
-usersRouter.put("/api/users/permissions/bulk", requireAdmin, async (req, res) => {
+usersRouter.put("/api/users/permissions/bulk", requireFunction("admin.permissions"), async (req, res) => {
   const userIds = Array.isArray(req.body?.userIds) ? (req.body.userIds as string[]) : null;
   if (!userIds) return res.status(400).json({ error: "userIds must be an array" });
   const projects = (req.body?.permissions?.projects ?? {}) as Prisma.InputJsonValue;
@@ -116,4 +116,37 @@ usersRouter.put("/api/users/permissions/bulk", requireAdmin, async (req, res) =>
     updated.push({ user_id: id, projects: perm.projects, functions: perm.functions });
   }
   res.json({ status: "success", message: `Updated permissions for ${updated.length} users`, data: updated });
+});
+
+// ---------- permission templates (custom) ----------
+// preset templates อยู่ในโค้ดฝั่ง client (PERMISSION_TEMPLATES); ตารางนี้เก็บ template ที่ผู้ดูแลสร้างเพิ่มเอง
+
+const canManagePermissions = requireFunction("admin.permissions");
+
+usersRouter.get("/api/admin/permission-templates", canManagePermissions, async (_req, res) => {
+  const rows = await prisma.permissionTemplate.findMany({ orderBy: { name: "asc" } });
+  res.json({ status: "success", data: rows.map((t) => ({ id: t.id, name: t.name, description: t.description, projects: t.projects, functions: t.functions, createdBy: t.createdBy, updatedAt: t.updatedAt.toISOString() })) });
+});
+
+/** POST body: { name, description?, projects?, functions } — ชื่อซ้ำ = อัปเดตทับ */
+usersRouter.post("/api/admin/permission-templates", canManagePermissions, async (req: AuthedRequest, res) => {
+  const name = String(req.body?.name ?? "").trim().slice(0, 60);
+  if (!name) return res.status(400).json({ error: "name required" });
+  const description = String(req.body?.description ?? "").trim().slice(0, 300);
+  const functions = req.body?.functions && typeof req.body.functions === "object" ? (req.body.functions as Prisma.InputJsonValue) : {};
+  const projects = req.body?.projects && typeof req.body.projects === "object" ? (req.body.projects as Prisma.InputJsonValue) : {};
+  const row = await prisma.permissionTemplate.upsert({
+    where: { name },
+    update: { description, functions, projects },
+    create: { name, description, functions, projects, createdBy: req.user?.uid ?? "" },
+  });
+  res.status(201).json({ status: "success", data: { id: row.id, name: row.name, description: row.description, projects: row.projects, functions: row.functions } });
+});
+
+usersRouter.delete("/api/admin/permission-templates/:id", canManagePermissions, async (req, res) => {
+  const id = String(req.params.id);
+  const existing = await prisma.permissionTemplate.findUnique({ where: { id } });
+  if (!existing) return res.status(404).json({ error: "Template not found" });
+  await prisma.permissionTemplate.delete({ where: { id } });
+  res.json({ status: "success" });
 });

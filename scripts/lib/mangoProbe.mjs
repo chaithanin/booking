@@ -79,16 +79,16 @@ export function unwrap(body, path = "") {
  */
 export const BOOKING_FIELDS = [
   { field: "Project", required: true, sources: [["projects", "name"], ["projects", "pre_event2"], ["transaction", "pre_event2"]], guess: /^(project|proj|pre_event2)/i },
-  { field: "Room", required: true, sources: [["pricelist", "pre_event"], ["transaction", "pre_event"], ["units", "pre_event"]], guess: /^(unit|room|pre_event$|unit_?(no|code|name))/i },
-  { field: "Building", required: true, sources: [], guess: /(building|tower|bldg|block)/i },
-  { field: "Floor", required: true, sources: [], guess: /floor|storey|level/i },
-  { field: "Type", required: false, sources: [], guess: /(unit_?type|room_?type|model|type_?name|^type$)/i },
-  { field: "Size", required: false, sources: [], guess: /(area|size|sqm|sq_?m|usable)/i },
+  { field: "Room", required: true, sources: [["rooms", "room"], ["units", "room"], ["pricelist", "pre_event"], ["transaction", "pre_event"], ["units", "pre_event"]], guess: /^(unit|room|pre_event$|unit_?(no|code|name))/i },
+  { field: "Building", required: true, sources: [["rooms", "building"], ["units", "area_code"], ["units", "area_name"]], guess: /(building|tower|bldg|block)/i },
+  { field: "Floor", required: true, sources: [["rooms", "floor"]], guess: /floor|storey|level/i },
+  { field: "Type", required: false, sources: [["rooms", "type"], ["units", "unit_style_name"]], guess: /(unit_?type|room_?type|model|type_?name|^type$)/i },
+  { field: "Size", required: false, sources: [["rooms", "size"]], guess: /(area|size|sqm|sq_?m|usable)/i },
   { field: "View", required: false, sources: [], guess: /view/i },
   { field: "Direction", required: false, sources: [], guess: /(direction|facing|orient)/i },
-  { field: "Price", required: true, sources: [["pricelist", "asking_price"], ["transaction", "amount"], ["transaction", "netamount"]], guess: /(price|amount)/i },
+  { field: "Price", required: true, sources: [["rooms", "price"], ["pricelist", "asking_price"], ["transaction", "amount"], ["transaction", "netamount"]], guess: /(price|amount)/i },
   { field: "Quota", required: false, sources: [], guess: /(quota|nation|foreign|thai|ownership)/i },
-  { field: "Status", required: true, sources: [["transaction", "book_status"], ["transaction", "contract_status"], ["transaction", "transfer_status"], ["transaction", "cancel_status"], ["units", "status"]], guess: /status/i },
+  { field: "Status", required: true, sources: [["rooms", "status"], ["transaction", "book_status"], ["transaction", "contract_status"], ["transaction", "transfer_status"], ["transaction", "cancel_status"], ["units", "status"]], guess: /status/i },
   { field: "Customer", required: false, sources: [["transaction", "customer_name"]], guess: /(customer|buyer|cust)/i },
   { field: "Mobile", required: false, sources: [], guess: /(mobile|phone|tel)/i },
   { field: "Sale", required: false, sources: [["transaction", "salename"], ["transaction", "salecode"]], guess: /(sale(s)?_?(name|code|man|person)|^sale)/i },
@@ -183,3 +183,83 @@ export function parseCompanies(html) {
 
 /** หน้า login เป็นแบบ Vue ที่ยิง authentication/login_do (ไม่ใช่ฟอร์ม ASP.NET) หรือไม่ */
 export const usesLoginDo = (html) => /login_do/i.test(String(html));
+
+
+/** CSV ง่ายๆ (คั่นด้วย , และครอบด้วย " เมื่อจำเป็น) */
+export function toCsv(rows) {
+  if (!rows.length) return "";
+  const cols = Object.keys(rows[0]);
+  const esc = (v) => { const s = v === null || v === undefined ? "" : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  return [cols.join(","), ...rows.map((r) => cols.map((c) => esc(r[c])).join(","))].join("\n");
+}
+
+const tally = (values, limit = 12) => {
+  const c = new Map();
+  for (const v of values) { const k = String(v ?? "").trim() || "(ว่าง)"; c.set(k, (c.get(k) || 0) + 1); }
+  return Object.fromEntries([...c].sort((a, b) => b[1] - a[1]).slice(0, limit));
+};
+const numOf = (v) => { const n = parseFloat(String(v ?? "").replace(/[^0-9.\-]/g, "")); return isNaN(n) ? 0 : n; };
+
+/**
+ * เจาะข้อมูล unit master ของ Mango (ProjectData_ProjectModal):
+ *   projrunno "0" = แถวโครงการ, แถวที่ room ว่างและ area_name เป็นอาคาร = แถวอาคาร, ที่เหลือ = ห้อง
+ *   Building ← area_code/area_name, Floor ← เลขห้อง (101 → 1), ราคา ← pricelist.asking_price (จับคู่ pre_event), สถานะ ← ธุรกรรมล่าสุดของยูนิต
+ * คืน { summary, rooms (แถวห้องที่ derive แล้ว), preview (รูปแบบนำเข้า Booking, ปิดบังชื่อลูกค้า) }
+ */
+export function analyzeUnits(datasets) {
+  const units = datasets.units || [];
+  const pricelist = datasets.pricelist || [];
+  const tx = datasets.transaction || [];
+  const empty = { summary: { totalRows: units.length, projectRows: 0, buildingRows: 0, roomRows: 0 }, rooms: [], preview: [] };
+  if (!units.length) return empty;
+  const projects = new Map();
+  for (const u of units) if (String(u.projrunno ?? "") === "0" || (!String(u.room ?? "").trim() && /main/i.test(String(u.unit_style_name ?? "")))) projects.set(String(u.pre_event2), { code: String(u.pre_event2), name: String(u.pre_des ?? ""), refcode: String(u.refcode ?? ""), rooms: 0 });
+  const isProject = (u) => projects.has(String(u.pre_event2)) && projects.get(String(u.pre_event2)).refcode === String(u.refcode ?? "") && String(u.projrunno ?? "") === "0";
+  const isBuilding = (u) => !isProject(u) && (!String(u.room ?? "").trim() || String(u.room ?? "").trim().toUpperCase() === String(u.area_code ?? "").trim().toUpperCase());
+  const priceBy = new Map();
+  for (const p of pricelist) if (String(p.active ?? "Y").toUpperCase() !== "N") priceBy.set(String(p.pre_event), numOf(p.asking_price));
+  const txBy = new Map();
+  for (const t of tx) {
+    if (String(t.active ?? "Y").toUpperCase() === "N") continue;
+    const k = String(t.pre_event); const prev = txBy.get(k);
+    if (!prev || String(t.book_date ?? "") > String(prev.book_date ?? "")) txBy.set(k, t);
+  }
+  const buildings = new Map();
+  const rooms = [];
+  for (const u of units) {
+    if (isProject(u)) continue;
+    const projectCode = String(u.pre_event2);
+    const proj = projects.get(projectCode);
+    if (isBuilding(u)) { buildings.set(`${projectCode}::${u.area_code}`, { project: proj?.refcode || projectCode, area_code: String(u.area_code ?? ""), area_name: String(u.area_name ?? ""), rooms: 0 }); continue; }
+    const room = String(u.room ?? "").trim();
+    const digits = room.replace(/[^0-9]/g, "");
+    const floor = digits.length >= 3 ? parseInt(digits.slice(0, -2), 10) : "";
+    const t = txBy.get(String(u.pre_event));
+    const status = t ? proposeBookingStatus(t) : "Available";
+    const row = {
+      project: proj?.name || projectCode, projectCode, refcode: String(u.refcode ?? ""), building: String(u.area_code ?? ""), buildingName: String(u.area_name ?? ""),
+      room, floor, type: String(u.unit_style_name ?? ""), unitType: String(u.unit_type_name ?? ""), size: "", pre_event: String(u.pre_event),
+      price: priceBy.get(String(u.pre_event)) ?? "", status, activeSale: String(u.active_sale ?? ""),
+      customer: t ? String(t.customer_name ?? "") : "", sale: t ? String(t.salename ?? "") : "", bookingId: t ? String(t.book_number ?? t.docno ?? "") : "", bookingDate: t ? String(t.book_date ?? "").slice(0, 10) : "",
+      netAmount: t ? numOf(t.netamount) : "",
+    };
+    rooms.push(row);
+    if (proj) proj.rooms++;
+    const b = buildings.get(`${projectCode}::${u.area_code}`); if (b) b.rooms++;
+  }
+  const summary = {
+    totalRows: units.length, projectRows: projects.size, buildingRows: buildings.size, roomRows: rooms.length,
+    projects: [...projects.values()], buildings: [...buildings.values()],
+    unitTypes: tally(rooms.map((r) => r.unitType)), unitStyles: tally(rooms.map((r) => r.type)),
+    roomPatterns: tally(rooms.map((r) => r.room.replace(/[0-9]/g, "9").replace(/[A-Za-z]/g, "A"))),
+    roomsWithPrice: rooms.filter((r) => r.price !== "" && r.price > 0).length,
+    roomsWithTransaction: rooms.filter((r) => r.bookingId).length,
+    statusCounts: tally(rooms.map((r) => r.status)),
+    activeSale: tally(rooms.map((r) => r.activeSale)),
+  };
+  const preview = rooms.map((r) => ({
+    Project: r.project, Building: r.building, Floor: r.floor, Room: r.room, Type: r.type, "Unit Type": r.unitType, Price: r.price, Status: r.status,
+    Customer: mask(r.customer, "customer_name"), Sale: r.sale, "Booking ID": r.bookingId, "Booking Date": r.bookingDate, "Net Amount": r.netAmount, "Active Sale": r.activeSale, "Mango pre_event": r.pre_event,
+  }));
+  return { summary, rooms, preview };
+}

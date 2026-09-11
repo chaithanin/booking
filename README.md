@@ -146,3 +146,7 @@ legacy-nextjs/               # แอปเวอร์ชันแรก (Next.
 ## Mango RE (ตรวจสอบข้อมูลต้นทาง)
 
 `npm run mango:probe` (ต้องมี `MANGO_USER`/`MANGO_PASS`) ตรวจแบบอ่านอย่างเดียวว่า Mango RE ให้ข้อมูลที่ใช้นำเข้าห้องครบไหม และอยู่ที่ dataset/field ไหน — ดู [docs/mango-re.md](docs/mango-re.md)
+
+## Permissions
+
+กำหนดสิทธิ์รายผู้ใช้ (โครงการ/ตึก/ฟังก์ชัน) และ templates ที่เมนู Permission Management — ดู [docs/permissions.md](docs/permissions.md)

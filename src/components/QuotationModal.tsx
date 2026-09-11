@@ -19,6 +19,8 @@ interface QuotationModalProps {
   allRooms?: Room[];
   defaultSalesPerson?: string;
   saleUser?: SaleUser | null;
+  /** สิทธิ์ใส่ส่วนลด (quotation.discount) — ปิด = ช่องส่วนลดอ่านอย่างเดียว */
+  canDiscount?: boolean;
   onClose: () => void;
 }
 
@@ -76,7 +78,7 @@ const AgencySearchInput: React.FC<{ value: string; onChange: (name: string, code
   );
 };
 
-export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSrc, allRooms, defaultSalesPerson, saleUser, initialData, onClose }) => {
+export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSrc, allRooms, defaultSalesPerson, saleUser, initialData, onClose, canDiscount = true }) => {
   const { bi, lang } = useT();
   const [customerName, setCustomerName] = useState(initialData?.ContactName || '');
   const [telNo, setTelNo] = useState(initialData?.Phone || '');
@@ -519,9 +521,11 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
                 step={1000}
                 inputMode="numeric"
                 aria-label="Discount"
-                className="w-full border p-2 rounded"
+                className={`w-full border p-2 rounded ${canDiscount ? '' : 'bg-slate-50 text-slate-400'}`}
                 value={discount || ''}
                 placeholder="0"
+                disabled={!canDiscount}
+                title={canDiscount ? undefined : 'No permission to apply a discount (quotation.discount)'}
                 onChange={e => setDiscount(clampDiscount(Number(e.target.value)))}
               />
               {appliedDiscount < clampDiscount(discount) && (

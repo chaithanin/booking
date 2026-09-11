@@ -1,7 +1,12 @@
-import React, { useState, useEffect } from 'react';
-import { Shield, ShieldAlert, X, Save, Copy, Users, FileText, Check, Layout, AlertCircle, Search, User as UserIcon } from 'lucide-react';
-import { ALL_FUNCTIONS, PERMISSION_TEMPLATES, UserPermissionConfig, ProjectPermissionConfig, getUserPermissionsFromFirebase, saveUserPermissionsToFirebase } from '../services/userPermission';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ShieldAlert, X, Save, Copy, Users, Check, Search, User as UserIcon, Download, Upload, Trash2, Info, RotateCcw, Building2, LayoutGrid, Sparkles, ChevronDown } from 'lucide-react';
+import {
+  ALL_FUNCTIONS, FUNCTION_GROUPS, PERMISSION_TEMPLATES, UserPermissionConfig, PermissionTemplate, ProjectCatalogEntry,
+  buildProjectCatalog, getUserPermissionsFromFirebase, saveUserPermissionsToFirebase, bulkSaveUserPermissions,
+  listCustomTemplates, saveCustomTemplate, deleteCustomTemplate, summarizePermissions,
+} from '../services/userPermission';
 import { getSalesUsers } from '../constants/sales';
+import { fetchRooms } from '../services/api';
 import { SaleUser } from '../types';
 
 interface UserPermissionManagerProps {
@@ -9,342 +14,285 @@ interface UserPermissionManagerProps {
   userId?: string;
 }
 
+type Tab = 'Projects' | 'Functions' | 'Buildings' | 'Advanced';
+const TABS: { id: Tab; label: string; hint: string }[] = [
+  { id: 'Projects', label: 'Projects', hint: 'โครงการที่เห็นได้' },
+  { id: 'Functions', label: 'Functions', hint: 'สิ่งที่ทำได้' },
+  { id: 'Buildings', label: 'Buildings', hint: 'ตึกรายโครงการ' },
+  { id: 'Advanced', label: 'Advanced', hint: 'คัดลอก / กำหนดหลายคน / สำรอง' },
+];
+
+const emptyConfig = (userId: string): UserPermissionConfig => ({ user_id: userId, projects: {}, functions: {} });
+
+const Toggle: React.FC<{ checked: boolean; onChange: () => void; label?: string }> = ({ checked, onChange, label }) => (
+  <label className="relative inline-flex items-center cursor-pointer" title={label}>
+    <input type="checkbox" className="sr-only peer" checked={checked} onChange={onChange} aria-label={label} />
+    <div className="w-11 h-6 bg-slate-300 rounded-full peer peer-checked:bg-amber-400 after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-5" />
+  </label>
+);
+
 export const UserPermissionManager: React.FC<UserPermissionManagerProps> = ({ onClose, userId }) => {
-  const [activeTab, setActiveTab] = useState<'General' | 'Projects' | 'Buildings' | 'Functions' | 'Reports' | 'Advanced'>('Projects');
-  
+  const [activeTab, setActiveTab] = useState<Tab>('Projects');
   const [users, setUsers] = useState<SaleUser[]>([]);
   const [selectedUserId, setSelectedUserId] = useState<string>(userId || '');
   const [searchQuery, setSearchQuery] = useState('');
-  
-  const [config, setConfig] = useState<UserPermissionConfig>({
-    user_id: '',
-    projects: {},
-    functions: {}
-  });
-
+  const [config, setConfig] = useState<UserPermissionConfig>(emptyConfig(''));
+  const [savedConfig, setSavedConfig] = useState<string>('');
   const [isSaving, setIsSaving] = useState(false);
-  const [showSaved, setShowSaved] = useState(false);
+  const [toast, setToast] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
   const [selectedTemplate, setSelectedTemplate] = useState<string>('');
+  const [catalog, setCatalog] = useState<ProjectCatalogEntry[]>([]);
+  const [customTemplates, setCustomTemplates] = useState<PermissionTemplate[]>([]);
+  const [fnSearch, setFnSearch] = useState('');
+  const [bulkTargets, setBulkTargets] = useState<Set<string>>(new Set());
+  const [copyFrom, setCopyFrom] = useState('');
+  const [tplName, setTplName] = useState('');
+  const [tplDesc, setTplDesc] = useState('');
+  const [tplWithProjects, setTplWithProjects] = useState(false);
+
+  const showToast = (kind: 'ok' | 'error', text: string) => { setToast({ kind, text }); setTimeout(() => setToast(null), 2600); };
 
   useEffect(() => {
-    getSalesUsers().then(data => {
-      setUsers(data);
-      if (!selectedUserId && data.length > 0) {
-        setSelectedUserId(data[0].id);
-      }
-    });
+    getSalesUsers().then((data) => { setUsers(data); if (!selectedUserId && data.length > 0) setSelectedUserId(data[0].id); });
+    fetchRooms().then((rooms) => setCatalog(buildProjectCatalog(rooms))).catch(() => setCatalog([]));
+    listCustomTemplates().then(setCustomTemplates).catch(() => setCustomTemplates([]));
   }, []);
 
   useEffect(() => {
     if (!selectedUserId) return;
-    
-    // Initialize default config for the user
-    setConfig({
-      user_id: selectedUserId,
-      projects: {
-        'loveit': { enabled: true, buildings: { 'A': true, 'B': true, 'C': true, 'D': true } },
-        'lumina': { enabled: true, buildings: { 'A': true, 'B': true, 'C': true } },
-        'olympus': { enabled: true, buildings: { 'A': true } }
-      },
-      functions: { ...PERMISSION_TEMPLATES['Sales']?.functions }
-    });
+    const base = emptyConfig(selectedUserId);
+    setConfig(base);
     setSelectedTemplate('');
-
     getUserPermissionsFromFirebase(selectedUserId)
-      .then(data => {
-        if (data) {
-          // Merge with defaults so we don't lose structure if new fields were added
-          setConfig(prev => ({
-            ...prev,
-            user_id: selectedUserId,
-            projects: {
-              ...prev.projects,
-              ...data.projects
-            },
-            functions: {
-              ...prev.functions,
-              ...data.functions
-            }
-          }));
-        }
+      .then((data) => {
+        const next = data ? { user_id: selectedUserId, projects: data.projects || {}, functions: data.functions || {} } : base;
+        setConfig(next);
+        setSavedConfig(JSON.stringify({ p: next.projects, f: next.functions }));
       })
       .catch(console.error);
   }, [selectedUserId]);
+
+  const dirty = savedConfig !== JSON.stringify({ p: config.projects, f: config.functions });
+  const selectedUser = users.find((u) => u.id === selectedUserId);
+  const allTemplates: PermissionTemplate[] = useMemo(() => [...Object.values(PERMISSION_TEMPLATES), ...customTemplates], [customTemplates]);
+  const summary = useMemo(() => summarizePermissions(config, catalog), [config, catalog]);
 
   const handleSave = async () => {
     if (!selectedUserId) return;
     setIsSaving(true);
     try {
       await saveUserPermissionsToFirebase(selectedUserId, config);
-      setShowSaved(true);
-      setTimeout(() => setShowSaved(false), 2000);
-    } catch (error) {
-      console.error(error);
+      setSavedConfig(JSON.stringify({ p: config.projects, f: config.functions }));
+      showToast('ok', `Saved permissions for ${selectedUser?.name || selectedUserId}`);
+    } catch (e) {
+      showToast('error', e instanceof Error ? e.message : 'Save failed');
     }
     setIsSaving(false);
   };
 
-  const applyTemplate = (templateName: string) => {
-    const template = PERMISSION_TEMPLATES[templateName];
-    if (template) {
-      setConfig(prev => ({
-        ...prev,
-        functions: { ...template.functions }
-      }));
-      setSelectedTemplate(templateName);
-    }
+  const applyTemplate = (t: PermissionTemplate) => {
+    setConfig((prev) => ({ ...prev, functions: { ...t.functions }, ...(t.projects && Object.keys(t.projects).length ? { projects: JSON.parse(JSON.stringify(t.projects)) } : {}) }));
+    setSelectedTemplate(t.name);
   };
 
-  const toggleFunction = (fnId: string) => {
-    setConfig(prev => ({
-      ...prev,
-      functions: {
-        ...prev.functions,
-        [fnId]: !prev.functions[fnId]
-      }
-    }));
+  const toggleFunction = (fnId: string) => setConfig((prev) => ({ ...prev, functions: { ...prev.functions, [fnId]: !prev.functions[fnId] } }));
+  const setGroup = (group: string, value: boolean) => setConfig((prev) => {
+    const functions = { ...prev.functions };
+    for (const f of ALL_FUNCTIONS) if (f.group === group) functions[f.id] = value;
+    return { ...prev, functions };
+  });
+  const projectEnabled = (id: string) => config.projects[id]?.enabled !== false;
+  const toggleProject = (id: string) => setConfig((prev) => ({ ...prev, projects: { ...prev.projects, [id]: { buildings: {}, ...prev.projects[id], enabled: !(prev.projects[id]?.enabled !== false) } } }));
+  const buildingEnabled = (id: string, b: string) => config.projects[id]?.buildings?.[b] !== false;
+  const toggleBuilding = (id: string, b: string) => setConfig((prev) => {
+    const cur = prev.projects[id] || { enabled: true, buildings: {} };
+    return { ...prev, projects: { ...prev.projects, [id]: { ...cur, buildings: { ...(cur.buildings || {}), [b]: !(cur.buildings?.[b] !== false) } } } };
+  });
+  const setAllProjects = (value: boolean) => setConfig((prev) => {
+    const projects = { ...prev.projects };
+    for (const c of catalog) projects[c.id] = { buildings: {}, ...projects[c.id], enabled: value };
+    return { ...prev, projects };
+  });
+
+  const copyFromUser = async () => {
+    if (!copyFrom) return;
+    const data = await getUserPermissionsFromFirebase(copyFrom);
+    if (!data) { showToast('error', 'That user has no saved permissions yet'); return; }
+    setConfig((prev) => ({ ...prev, projects: data.projects || {}, functions: data.functions || {} }));
+    setSelectedTemplate('');
+    showToast('ok', `Copied permissions from ${users.find((u) => u.id === copyFrom)?.name || copyFrom} — press Save to apply`);
+  };
+  const bulkApply = async () => {
+    const ids = [...bulkTargets].filter((id) => id !== selectedUserId);
+    if (!ids.length) return;
+    if (!window.confirm(`Apply the current permission set to ${ids.length} user(s)? This replaces their existing permissions.`)) return;
+    try {
+      const r = await bulkSaveUserPermissions(ids, config);
+      showToast('ok', r.message);
+      setBulkTargets(new Set());
+    } catch (e) { showToast('error', e instanceof Error ? e.message : 'Bulk assign failed'); }
+  };
+  const exportJson = () => {
+    const blob = new Blob([JSON.stringify({ user_id: selectedUserId, projects: config.projects, functions: config.functions }, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `permissions-${selectedUserId || 'user'}.json`; a.click(); URL.revokeObjectURL(a.href);
+  };
+  const importJson = async (file: File) => {
+    try {
+      const parsed = JSON.parse(await file.text());
+      if (!parsed || typeof parsed !== 'object' || (!parsed.functions && !parsed.projects)) throw new Error('File must contain "functions" and/or "projects"');
+      setConfig((prev) => ({ ...prev, projects: parsed.projects || prev.projects, functions: parsed.functions || prev.functions }));
+      setSelectedTemplate('');
+      showToast('ok', `Loaded ${file.name} — press Save to apply`);
+    } catch (e) { showToast('error', e instanceof Error ? e.message : 'Invalid file'); }
+  };
+  const saveTemplate = async () => {
+    const name = tplName.trim();
+    if (!name) { showToast('error', 'Template name required'); return; }
+    if (PERMISSION_TEMPLATES[name]) { showToast('error', 'That name is a built-in template — choose another'); return; }
+    try {
+      await saveCustomTemplate({ name, description: tplDesc.trim(), functions: config.functions, ...(tplWithProjects ? { projects: config.projects } : {}) });
+      setCustomTemplates(await listCustomTemplates());
+      setTplName(''); setTplDesc(''); setSelectedTemplate(name);
+      showToast('ok', `Template "${name}" saved`);
+    } catch (e) { showToast('error', e instanceof Error ? e.message : 'Save template failed'); }
+  };
+  const removeTemplate = async (t: PermissionTemplate) => {
+    if (!t.id || !window.confirm(`Delete template "${t.name}"?`)) return;
+    try { await deleteCustomTemplate(t.id); setCustomTemplates(await listCustomTemplates()); if (selectedTemplate === t.name) setSelectedTemplate(''); showToast('ok', 'Template deleted'); }
+    catch (e) { showToast('error', e instanceof Error ? e.message : 'Delete failed'); }
   };
 
-  const toggleProject = (projectId: string) => {
-    setConfig(prev => {
-      const isEnabled = prev.projects[projectId]?.enabled;
-      return {
-        ...prev,
-        projects: {
-          ...prev.projects,
-          [projectId]: {
-            ...prev.projects[projectId],
-            enabled: !isEnabled
-          }
-        }
-      };
-    });
-  };
-
-  const toggleBuilding = (projectId: string, building: string) => {
-    setConfig(prev => {
-      const bStatus = prev.projects[projectId]?.buildings?.[building];
-      return {
-        ...prev,
-        projects: {
-          ...prev.projects,
-          [projectId]: {
-            ...prev.projects[projectId],
-            buildings: {
-              ...(prev.projects[projectId]?.buildings || {}),
-              [building]: !bStatus
-            }
-          }
-        }
-      };
-    });
-  };
-
-  // Group functions by group
-  const groupedFunctions = ALL_FUNCTIONS.reduce((acc, fn) => {
-    if (!acc[fn.group]) acc[fn.group] = [];
-    acc[fn.group].push(fn);
-    return acc;
-  }, {} as Record<string, typeof ALL_FUNCTIONS>);
-
-  const filteredUsers = users.filter(u => u.name?.toLowerCase().includes(searchQuery.toLowerCase()) || u.id.toLowerCase().includes(searchQuery.toLowerCase()));
+  const filteredUsers = users.filter((u) => u.name?.toLowerCase().includes(searchQuery.toLowerCase()) || u.id.toLowerCase().includes(searchQuery.toLowerCase()));
+  const fnFilter = fnSearch.trim().toLowerCase();
+  const groupedFunctions = FUNCTION_GROUPS.map((g) => ({ group: g, fns: ALL_FUNCTIONS.filter((f) => f.group === g && (!fnFilter || f.label.toLowerCase().includes(fnFilter) || f.id.includes(fnFilter) || f.desc.toLowerCase().includes(fnFilter))) })).filter((g) => g.fns.length);
+  const roleBadge = (u: SaleUser) => u.isAdmin ? 'bg-purple-100 text-purple-700' : u.isAgency ? 'bg-amber-100 text-amber-700' : 'bg-slate-200 text-slate-600';
 
   return (
     <div className={`flex flex-col h-full bg-slate-50 ${onClose ? 'fixed inset-0 z-[1000] p-4 lg:p-8 bg-slate-900/60 backdrop-blur-sm' : ''}`}>
       <div className={`flex flex-col flex-1 overflow-hidden bg-white ${onClose ? 'rounded-[2rem] shadow-2xl mx-auto w-full max-w-7xl' : ''}`}>
         {/* HEADER */}
-        <div className="bg-slate-950 p-6 flex items-center justify-between flex-shrink-0">
-          <div className="flex items-center gap-4">
-            <div className="w-12 h-12 bg-amber-400 rounded-2xl flex items-center justify-center shadow-lg">
-              <ShieldAlert className="text-slate-950" size={24} />
-            </div>
-            <div>
-              <h2 className="text-2xl font-black text-white uppercase tracking-wider">Permission Management</h2>
-              <p className="text-amber-400 font-bold text-[11px] uppercase tracking-widest mt-1">Manage user access and rights</p>
+        <div className="bg-slate-950 p-5 sm:p-6 flex items-center justify-between flex-shrink-0 gap-3">
+          <div className="flex items-center gap-4 min-w-0">
+            <div className="w-12 h-12 bg-amber-400 rounded-2xl flex items-center justify-center shadow-lg shrink-0"><ShieldAlert className="text-slate-950" size={24} /></div>
+            <div className="min-w-0">
+              <h2 className="text-xl sm:text-2xl font-black text-white uppercase tracking-wider">Permission Management</h2>
+              <p className="text-amber-400 font-bold text-[11px] uppercase tracking-widest mt-1 truncate">
+                {selectedUser ? <>Editing <span className="text-white">{selectedUser.name}</span> · {summary.functions}/{summary.totalFunctions} functions · {summary.projects.filter((p) => p.access).length}/{summary.projects.length || '–'} projects{selectedUser.isAdmin && <span className="ml-2 text-purple-300">(Admin: all functions always allowed)</span>}</> : 'Manage user access and rights'}
+              </p>
             </div>
           </div>
-          <div className="flex items-center gap-3">
-            <button 
-              onClick={handleSave} 
-              disabled={isSaving || !selectedUserId}
-              className={`px-6 py-2 rounded-xl font-black shadow-lg flex items-center gap-2 transition-all ${
-                isSaving || !selectedUserId ? 'bg-slate-800 text-slate-500 cursor-not-allowed' : 'text-slate-900 bg-amber-400 hover:bg-amber-500'
-              }`}
-            >
-              {isSaving ? (
-                <span className="animate-pulse">Saving...</span>
-              ) : showSaved ? (
-                <><Check size={18} /> Saved!</>
-              ) : (
-                <><Save size={18} /> Save Permissions</>
-              )}
+          <div className="flex items-center gap-3 shrink-0">
+            {dirty && <span className="hidden sm:inline text-[10px] font-black uppercase tracking-wider text-amber-300">Unsaved changes</span>}
+            <button onClick={handleSave} disabled={isSaving || !selectedUserId || !dirty} className={`px-5 py-2 rounded-xl font-black shadow-lg flex items-center gap-2 transition-all ${isSaving || !selectedUserId || !dirty ? 'bg-slate-800 text-slate-500 cursor-not-allowed' : 'text-slate-900 bg-amber-400 hover:bg-amber-500'}`}>
+              {isSaving ? <span className="animate-pulse">Saving...</span> : <><Save size={18} /> Save</>}
             </button>
-            {onClose && (
-              <button onClick={onClose} className="w-10 h-10 bg-white/10 hover:bg-white/20 rounded-full flex items-center justify-center text-white transition-colors">
-                <X size={20} />
-              </button>
-            )}
+            {onClose && <button onClick={onClose} className="w-10 h-10 bg-white/10 hover:bg-white/20 rounded-full flex items-center justify-center text-white"><X size={20} /></button>}
           </div>
         </div>
 
+        {toast && <div className={`px-6 py-2 text-xs font-bold ${toast.kind === 'ok' ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}`}>{toast.text}</div>}
+
         <div className="flex flex-1 overflow-hidden">
-          
-          {/* USER SELECTOR SIDEBAR */}
-          <div className="w-72 bg-slate-50 border-r border-slate-200 flex flex-col hidden md:flex">
-            <div className="p-4 border-b border-slate-200">
+          {/* USERS */}
+          <div className="w-64 bg-slate-50 border-r border-slate-200 flex-col hidden md:flex">
+            <div className="p-3 border-b border-slate-200">
               <div className="relative">
                 <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input 
-                  type="text" 
-                  placeholder="Search users..." 
-                  className="w-full pl-9 pr-4 py-2 bg-white border border-slate-200 rounded-lg text-sm outline-none focus:border-amber-400 transition-colors"
-                  value={searchQuery}
-                  onChange={e => setSearchQuery(e.target.value)}
-                />
+                <input type="text" placeholder="Search users..." className="w-full pl-9 pr-3 py-2 bg-white border border-slate-200 rounded-lg text-sm outline-none focus:border-amber-400" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} />
               </div>
             </div>
             <div className="flex-1 overflow-y-auto p-2 space-y-1">
-              {filteredUsers.map(user => (
-                <button
-                  key={user.id}
-                  onClick={() => setSelectedUserId(user.id)}
-                  className={`w-full flex items-center gap-3 p-3 rounded-xl transition-all text-left ${
-                    selectedUserId === user.id 
-                      ? 'bg-amber-100/50 border border-amber-200 shadow-sm'
-                      : 'hover:bg-slate-100 border border-transparent'
-                  }`}
-                >
-                  <div className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${
-                    selectedUserId === user.id ? 'bg-amber-400 text-amber-950' : 'bg-slate-200 text-slate-500'
-                  }`}>
-                    <UserIcon size={18} />
-                  </div>
+              {filteredUsers.map((user) => (
+                <button key={user.id} onClick={() => setSelectedUserId(user.id)} className={`w-full flex items-center gap-3 p-2.5 rounded-xl transition-all text-left ${selectedUserId === user.id ? 'bg-amber-100/60 border border-amber-200 shadow-sm' : 'hover:bg-slate-100 border border-transparent'}`}>
+                  <div className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${selectedUserId === user.id ? 'bg-amber-400 text-amber-950' : 'bg-slate-200 text-slate-500'}`}><UserIcon size={16} /></div>
                   <div className="flex-1 min-w-0">
                     <div className="font-bold text-sm text-slate-900 truncate">{user.name}</div>
                     <div className="text-[10px] font-black uppercase text-slate-400 tracking-wider flex items-center gap-2 mt-0.5">
                       <span className="truncate max-w-[80px]">{user.id}</span>
-                      <span className={`px-1.5 py-0.5 rounded ${user.isAdmin ? 'bg-purple-100 text-purple-700' : user.isAgency ? 'bg-amber-100 text-amber-700' : 'bg-slate-200 text-slate-600'}`}>
-                        {user.isAdmin ? 'Admin' : user.isAgency ? 'Agency' : 'Sale'}
-                      </span>
+                      <span className={`px-1.5 py-0.5 rounded ${roleBadge(user)}`}>{user.isAdmin ? 'Admin' : user.isAgency ? 'Agency' : 'Sale'}</span>
                     </div>
                   </div>
                 </button>
               ))}
-              {filteredUsers.length === 0 && (
-                <div className="text-center p-4 text-sm text-slate-400 font-bold">No users found.</div>
-              )}
+              {filteredUsers.length === 0 && <div className="text-center p-4 text-sm text-slate-400 font-bold">No users found.</div>}
             </div>
           </div>
 
-          {/* SIDEBAR TABS */}
-          <div className="w-56 bg-slate-50 border-r border-slate-200 p-4 flex flex-col gap-2 overflow-y-auto hidden lg:flex">
-            <div className="text-[10px] font-black uppercase text-slate-400 tracking-wider mb-2 ml-2">Configuration</div>
-            
-            {(['Projects', 'Functions', 'Buildings', 'Advanced'] as const).map(tab => (
-              <button
-                key={tab}
-                onClick={() => setActiveTab(tab)}
-                className={`text-left px-4 py-3 rounded-xl font-bold text-sm transition-all ${
-                  activeTab === tab 
-                    ? 'bg-slate-900 text-white shadow-md'
-                    : 'text-slate-600 hover:bg-slate-200'
-                }`}
-              >
-                {tab}
+          {/* TABS + TEMPLATES */}
+          <div className="w-56 bg-slate-50 border-r border-slate-200 p-3 flex-col gap-1 overflow-y-auto hidden lg:flex">
+            <div className="text-[10px] font-black uppercase text-slate-400 tracking-wider mb-1 ml-2">Configuration</div>
+            {TABS.map((tab) => (
+              <button key={tab.id} onClick={() => setActiveTab(tab.id)} className={`text-left px-4 py-2.5 rounded-xl font-bold text-sm transition-all ${activeTab === tab.id ? 'bg-slate-900 text-white shadow-md' : 'text-slate-600 hover:bg-slate-200'}`}>
+                {tab.label}
+                <div className={`text-[10px] font-medium ${activeTab === tab.id ? 'text-slate-300' : 'text-slate-400'}`}>{tab.hint}</div>
               </button>
             ))}
-
-            <div className="mt-8">
-              <div className="text-[10px] font-black uppercase text-slate-400 tracking-wider mb-2 ml-2">Templates</div>
-              <div className="space-y-1">
-                {Object.keys(PERMISSION_TEMPLATES).map(tmpl => (
-                  <button
-                    key={tmpl}
-                    onClick={() => applyTemplate(tmpl)}
-                    className={`w-full text-left px-4 py-2 rounded-lg text-xs font-bold transition-all ${
-                      selectedTemplate === tmpl
-                        ? 'bg-amber-100 text-amber-900 border border-amber-200'
-                        : 'text-slate-600 hover:bg-slate-100'
-                    }`}
-                  >
-                    {tmpl}
-                  </button>
+            <div className="mt-6">
+              <div className="text-[10px] font-black uppercase text-slate-400 tracking-wider mb-1 ml-2 flex items-center gap-1"><Sparkles size={11} /> Templates</div>
+              <div className="space-y-0.5">
+                {allTemplates.map((t) => (
+                  <div key={t.name} className="flex items-center group">
+                    <button onClick={() => applyTemplate(t)} title={t.description} className={`flex-1 text-left px-3 py-1.5 rounded-lg text-xs font-bold transition-all truncate ${selectedTemplate === t.name ? 'bg-amber-100 text-amber-900 border border-amber-200' : 'text-slate-600 hover:bg-slate-100'}`}>
+                      {t.name}{t.custom && <span className="ml-1 text-[9px] font-black uppercase text-sky-600">custom</span>}
+                    </button>
+                    {t.custom && <button onClick={() => removeTemplate(t)} className="p-1 text-slate-300 hover:text-rose-600 opacity-0 group-hover:opacity-100" title="Delete template"><Trash2 size={12} /></button>}
+                  </div>
                 ))}
               </div>
+              {selectedTemplate && <p className="mt-2 mx-2 text-[10px] text-slate-500 leading-snug">{allTemplates.find((t) => t.name === selectedTemplate)?.description}</p>}
+              <p className="mt-2 mx-2 text-[10px] text-slate-400 leading-snug">Applying a template replaces the function list (and project scope if the template has one). Save your own in Advanced.</p>
             </div>
           </div>
 
-          {/* CONTENT AREA */}
-          <div className="flex-1 overflow-y-auto p-6 bg-white relative">
-            
+          {/* CONTENT */}
+          <div className="flex-1 overflow-y-auto p-5 sm:p-6 bg-white relative">
+            {/* mobile tabs */}
+            <div className="flex lg:hidden gap-2 mb-4 overflow-x-auto">
+              {TABS.map((tab) => <button key={tab.id} onClick={() => setActiveTab(tab.id)} className={`px-3 py-1.5 rounded-lg text-xs font-bold ${activeTab === tab.id ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600'}`}>{tab.label}</button>)}
+            </div>
             {!selectedUserId ? (
-              <div className="flex flex-col items-center justify-center h-full text-slate-400">
-                <Users size={48} className="mb-4 opacity-20" />
-                <p className="font-bold">Select a user to manage permissions.</p>
-              </div>
+              <div className="flex flex-col items-center justify-center h-full text-slate-400"><Users size={48} className="mb-4 opacity-20" /><p className="font-bold">Select a user to manage permissions.</p></div>
             ) : (
               <>
                 {activeTab === 'Projects' && (
-                  <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-300">
-                    <div>
-                      <h3 className="text-xl font-black text-slate-900 mb-1">Project & Building Access</h3>
-                      <p className="text-sm text-slate-500 font-medium">Toggle projects and specific buildings the user can access.</p>
+                  <div className="space-y-6">
+                    <div className="flex flex-wrap items-end justify-between gap-3">
+                      <div>
+                        <h3 className="text-xl font-black text-slate-900 mb-1">Project & Building Access</h3>
+                        <p className="text-sm text-slate-500 font-medium">โครงการและตึกที่ผู้ใช้เห็นได้ — รายการมาจากห้องที่มีในระบบจริง โครงการที่ไม่ได้ตั้งค่า = เห็นได้</p>
+                      </div>
+                      <div className="flex gap-2">
+                        <button onClick={() => setAllProjects(true)} className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-bold text-slate-600 hover:border-slate-900">Allow all</button>
+                        <button onClick={() => setAllProjects(false)} className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-bold text-slate-600 hover:border-slate-900">Deny all</button>
+                      </div>
                     </div>
-
-                    <div className="space-y-6">
-                      {['loveit', 'lumina', 'olympus'].map(proj => {
-                        const projectData = config.projects[proj];
-                        const isEnabled = projectData?.enabled;
-                        
+                    {catalog.length === 0 && <p className="text-sm text-slate-400">Loading projects…</p>}
+                    <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+                      {catalog.map((proj) => {
+                        const enabled = projectEnabled(proj.id);
+                        const offBuildings = proj.buildings.filter((b) => !buildingEnabled(proj.id, b.name)).length;
                         return (
-                          <div key={proj} className={`border rounded-2xl p-5 transition-all ${isEnabled ? 'border-amber-400 bg-amber-50/30' : 'border-slate-200 bg-slate-50'}`}>
-                            <div className="flex items-center justify-between mb-4">
-                              <div className="flex items-center gap-3">
-                                <label className="relative inline-flex items-center cursor-pointer">
-                                  <input 
-                                    type="checkbox" 
-                                    className="sr-only peer"
-                                    checked={isEnabled || false}
-                                    onChange={() => toggleProject(proj)}
-                                  />
-                                  <div className="w-11 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-amber-500"></div>
-                                </label>
-                                <h4 className="text-lg font-black uppercase text-slate-900 tracking-wider">{proj}</h4>
-                              </div>
-                              {!isEnabled && (
-                                <span className="px-2 py-1 bg-slate-200 text-slate-600 rounded text-[10px] font-bold uppercase">No Access</span>
-                              )}
-                            </div>
-
-                            {isEnabled && (
-                              <div className="pl-14">
-                                <div className="text-xs font-bold text-slate-500 mb-3 uppercase tracking-wider">Building Visibility</div>
-                                <div className="flex flex-wrap gap-2">
-                                  {['A', 'B', 'C', 'D'].map(bldg => {
-                                    if (proj === 'olympus' && bldg !== 'A') return null;
-                                    if (proj === 'lumina' && bldg === 'D') return null;
-
-                                    const bEnabled = projectData?.buildings?.[bldg] ?? false;
-                                    return (
-                                      <button
-                                        key={bldg}
-                                        onClick={() => toggleBuilding(proj, bldg)}
-                                        className={`px-3 py-1.5 rounded text-[11px] font-black border transition-all flex items-center gap-1.5 ${
-                                          bEnabled 
-                                            ? 'bg-slate-900 border-slate-900 text-white'
-                                            : 'bg-slate-100 border-slate-200 text-slate-400 hover:border-slate-300'
-                                        }`}
-                                      >
-                                        <span>{bldg}</span>
-                                        {bEnabled ? (
-                                          <span className="text-emerald-400">✔</span>
-                                        ) : (
-                                          <span className="text-slate-400">✕</span>
-                                        )}
-                                      </button>
-                                    );
-                                  })}
+                          <div key={proj.id} className={`border rounded-2xl p-4 transition-all ${enabled ? 'border-amber-300 bg-amber-50/30' : 'border-slate-200 bg-slate-50'}`}>
+                            <div className="flex items-center justify-between gap-3">
+                              <div className="flex items-center gap-3 min-w-0">
+                                <Toggle checked={enabled} onChange={() => toggleProject(proj.id)} label={`Access ${proj.label}`} />
+                                <div className="min-w-0">
+                                  <h4 className="text-sm font-black uppercase text-slate-900 tracking-wide truncate">{proj.label}</h4>
+                                  <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">{proj.rooms.toLocaleString()} units · {proj.buildings.length} building{proj.buildings.length === 1 ? '' : 's'}{enabled && offBuildings ? <span className="text-rose-500"> · {offBuildings} hidden</span> : ''}</div>
                                 </div>
+                              </div>
+                              {!enabled && <span className="px-2 py-1 bg-slate-200 text-slate-600 rounded text-[10px] font-black uppercase shrink-0">No access</span>}
+                            </div>
+                            {enabled && proj.buildings.length > 0 && (
+                              <div className="mt-3 flex flex-wrap gap-1.5">
+                                {proj.buildings.map((b) => {
+                                  const on = buildingEnabled(proj.id, b.name);
+                                  return (
+                                    <button key={b.name} onClick={() => toggleBuilding(proj.id, b.name)} title={`${b.rooms} units`} className={`px-2.5 py-1 rounded text-[11px] font-black border transition-all ${on ? 'bg-slate-900 border-slate-900 text-white' : 'bg-slate-100 border-slate-200 text-slate-400 line-through'}`}>
+                                      {b.name}
+                                    </button>
+                                  );
+                                })}
                               </div>
                             )}
                           </div>
@@ -354,71 +302,174 @@ export const UserPermissionManager: React.FC<UserPermissionManagerProps> = ({ on
                   </div>
                 )}
 
-                {activeTab === 'Functions' && (
-                  <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-300">
+                {activeTab === 'Buildings' && (
+                  <div className="space-y-4">
                     <div>
-                      <h3 className="text-xl font-black text-slate-900 mb-1">Function Permissions</h3>
-                      <p className="text-sm text-slate-500 font-medium">Control what actions the user can perform across the system.</p>
+                      <h3 className="text-xl font-black text-slate-900 mb-1 flex items-center gap-2"><Building2 size={20} className="text-[#c9a84c]" /> Building Matrix</h3>
+                      <p className="text-sm text-slate-500 font-medium">ภาพรวมทุกโครงการ × ตึก — คลิกช่องเพื่อเปิด/ปิดตึกนั้น (ตึกที่ปิดจะไม่แสดงในผังและตาราง)</p>
                     </div>
-
-                    <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-                      {Object.entries(groupedFunctions).map(([group, fns]) => (
-                        <div key={group} className="border border-slate-200 rounded-2xl p-5 bg-white shadow-sm">
-                          <h4 className="text-sm font-black text-slate-900 uppercase tracking-widest mb-4 border-b border-slate-100 pb-2">{group}</h4>
-                          <div className="space-y-2">
-                            {fns.map(fn => {
-                              const isEnabled = config.functions[fn.id];
-                              return (
-                                <label key={fn.id} className="flex items-center gap-3 p-2 hover:bg-slate-50 rounded-lg cursor-pointer transition-colors">
-                                  <div className={`w-5 h-5 rounded border flex items-center justify-center transition-colors ${isEnabled ? 'bg-amber-400 border-amber-400 text-slate-900' : 'border-slate-300 bg-white'}`}>
-                                    {isEnabled && <Check size={14} strokeWidth={3} />}
+                    <div className="overflow-x-auto border border-slate-200 rounded-2xl">
+                      <table className="text-xs min-w-full">
+                        <thead className="bg-slate-50"><tr><th className="text-left px-3 py-2 font-black uppercase text-slate-500 tracking-wider">Project</th><th className="px-3 py-2 font-black uppercase text-slate-500 tracking-wider">Access</th><th className="text-left px-3 py-2 font-black uppercase text-slate-500 tracking-wider">Buildings</th></tr></thead>
+                        <tbody>
+                          {catalog.map((proj) => {
+                            const enabled = projectEnabled(proj.id);
+                            return (
+                              <tr key={proj.id} className="border-t border-slate-100 align-top">
+                                <td className="px-3 py-2 font-bold text-slate-900 whitespace-nowrap">{proj.label}<div className="text-[10px] font-medium text-slate-400">{proj.rooms.toLocaleString()} units</div></td>
+                                <td className="px-3 py-2 text-center"><Toggle checked={enabled} onChange={() => toggleProject(proj.id)} label={`Access ${proj.label}`} /></td>
+                                <td className="px-3 py-2">
+                                  <div className="flex flex-wrap gap-1">
+                                    {proj.buildings.length === 0 && <span className="text-slate-400">—</span>}
+                                    {proj.buildings.map((b) => {
+                                      const on = enabled && buildingEnabled(proj.id, b.name);
+                                      return <button key={b.name} disabled={!enabled} onClick={() => toggleBuilding(proj.id, b.name)} className={`px-2 py-0.5 rounded border font-bold ${!enabled ? 'opacity-40 cursor-not-allowed border-slate-200 text-slate-400' : on ? 'bg-emerald-50 border-emerald-300 text-emerald-800' : 'bg-rose-50 border-rose-200 text-rose-600 line-through'}`}>{b.name} <span className="font-medium opacity-70">{b.rooms}</span></button>;
+                                    })}
                                   </div>
-                                  <input 
-                                    type="checkbox" 
-                                    className="sr-only" 
-                                    checked={isEnabled || false}
-                                    onChange={() => toggleFunction(fn.id)}
-                                  />
-                                  <span className={`text-sm font-bold ${isEnabled ? 'text-slate-900' : 'text-slate-500'}`}>{fn.label}</span>
-                                </label>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      ))}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
                     </div>
                   </div>
                 )}
-                
-                {(activeTab === 'Buildings' || activeTab === 'Advanced' || activeTab === 'Reports') && (
-                  <div className="flex flex-col items-center justify-center h-full text-slate-400">
-                    <Layout size={48} className="mb-4 opacity-20" />
-                    <p className="font-bold">This section is under construction.</p>
-                    <p className="text-sm mt-2">Manage settings from Projects and Functions tabs.</p>
+
+                {activeTab === 'Functions' && (
+                  <div className="space-y-5">
+                    <div className="flex flex-wrap items-end justify-between gap-3">
+                      <div>
+                        <h3 className="text-xl font-black text-slate-900 mb-1">Function Permissions</h3>
+                        <p className="text-sm text-slate-500 font-medium">สิ่งที่ผู้ใช้ทำได้ — <span className="font-bold text-slate-700">UI</span> = ซ่อน/แสดงปุ่มและเมนู, <span className="font-bold text-slate-700">API</span> = เซิร์ฟเวอร์ตรวจสิทธิ์ด้วย (Admin ผ่านทุกข้อเสมอ)</p>
+                      </div>
+                      <div className="relative">
+                        <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                        <input value={fnSearch} onChange={(e) => setFnSearch(e.target.value)} placeholder="Filter functions…" className="pl-8 pr-3 py-1.5 border border-slate-200 rounded-lg text-xs outline-none focus:border-amber-400" />
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+                      {groupedFunctions.map(({ group, fns }) => {
+                        const on = fns.filter((f) => config.functions[f.id]).length;
+                        return (
+                          <div key={group} className="border border-slate-200 rounded-2xl p-4 bg-white shadow-sm">
+                            <div className="flex items-center justify-between mb-3 border-b border-slate-100 pb-2">
+                              <h4 className="text-sm font-black text-slate-900 uppercase tracking-widest">{group} <span className="text-slate-400 font-bold normal-case tracking-normal">{on}/{fns.length}</span></h4>
+                              <div className="flex gap-1">
+                                <button onClick={() => setGroup(group, true)} className="text-[10px] font-black uppercase text-emerald-700 hover:underline">All</button>
+                                <span className="text-slate-300">·</span>
+                                <button onClick={() => setGroup(group, false)} className="text-[10px] font-black uppercase text-rose-600 hover:underline">None</button>
+                              </div>
+                            </div>
+                            <div className="space-y-1">
+                              {fns.map((fn) => {
+                                const isEnabled = !!config.functions[fn.id];
+                                return (
+                                  <label key={fn.id} className="flex items-start gap-3 p-2 hover:bg-slate-50 rounded-lg cursor-pointer">
+                                    <div className={`mt-0.5 w-5 h-5 rounded border flex items-center justify-center shrink-0 ${isEnabled ? 'bg-amber-400 border-amber-400 text-slate-900' : 'border-slate-300 bg-white'}`}>{isEnabled && <Check size={14} strokeWidth={3} />}</div>
+                                    <input type="checkbox" className="sr-only" checked={isEnabled} onChange={() => toggleFunction(fn.id)} aria-label={fn.label} />
+                                    <div className="min-w-0">
+                                      <div className="flex items-center gap-2 flex-wrap">
+                                        <span className={`text-sm font-bold ${isEnabled ? 'text-slate-900' : 'text-slate-500'}`}>{fn.label}</span>
+                                        {fn.enforced.map((e) => <span key={e} className={`text-[9px] font-black uppercase px-1.5 py-0.5 rounded ${e === 'api' ? 'bg-sky-50 text-sky-700' : 'bg-slate-100 text-slate-500'}`}>{e}</span>)}
+                                      </div>
+                                      <div className="text-[11px] text-slate-500 leading-snug">{fn.desc}</div>
+                                      <div className="text-[9px] font-mono text-slate-300">{fn.id}</div>
+                                    </div>
+                                  </label>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                    {summary.unknownFunctions.length > 0 && (
+                      <div className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-xl p-3 flex items-start gap-2"><Info size={14} className="mt-0.5 shrink-0" /> Stored but no longer used: {summary.unknownFunctions.join(', ')} (ignored; removed on next save if you re-apply a template)</div>
+                    )}
+                  </div>
+                )}
+
+                {activeTab === 'Advanced' && (
+                  <div className="space-y-6">
+                    <div>
+                      <h3 className="text-xl font-black text-slate-900 mb-1">Advanced</h3>
+                      <p className="text-sm text-slate-500 font-medium">คัดลอกสิทธิ์ กำหนดให้หลายคน บันทึกเป็น template สำรอง/กู้คืน</p>
+                    </div>
+                    <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+                      {/* summary */}
+                      <div className="border border-slate-200 rounded-2xl p-4">
+                        <h4 className="text-sm font-black uppercase tracking-widest text-slate-900 mb-3 flex items-center gap-2"><LayoutGrid size={16} className="text-[#c9a84c]" /> Effective permissions</h4>
+                        <div className="grid grid-cols-2 gap-2 text-xs">
+                          {summary.byGroup.map((g) => <div key={g.group} className="flex justify-between border-b border-slate-100 py-1"><span className="font-bold text-slate-600">{g.group}</span><span className={`font-black ${g.enabled === g.total ? 'text-emerald-700' : g.enabled ? 'text-amber-700' : 'text-slate-400'}`}>{g.enabled}/{g.total}</span></div>)}
+                        </div>
+                        <div className="mt-3 flex flex-wrap gap-1">
+                          {summary.projects.map((p) => <span key={p.id} className={`px-2 py-0.5 rounded text-[10px] font-bold ${p.access ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-600 line-through'}`}>{p.label}{p.disabledBuildings.length ? ` (−${p.disabledBuildings.join(',')})` : ''}</span>)}
+                        </div>
+                      </div>
+                      {/* copy from user */}
+                      <div className="border border-slate-200 rounded-2xl p-4">
+                        <h4 className="text-sm font-black uppercase tracking-widest text-slate-900 mb-3 flex items-center gap-2"><Copy size={16} className="text-[#c9a84c]" /> Copy from another user</h4>
+                        <div className="flex gap-2">
+                          <div className="relative flex-1">
+                            <select value={copyFrom} onChange={(e) => setCopyFrom(e.target.value)} className="w-full appearance-none border border-slate-200 rounded-lg px-3 py-2 text-sm bg-white">
+                              <option value="">Select user…</option>
+                              {users.filter((u) => u.id !== selectedUserId).map((u) => <option key={u.id} value={u.id}>{u.name} ({u.id})</option>)}
+                            </select>
+                            <ChevronDown size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                          </div>
+                          <button onClick={copyFromUser} disabled={!copyFrom} className="px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-bold disabled:opacity-40">Copy</button>
+                        </div>
+                        <p className="text-[11px] text-slate-400 mt-2">โหลดสิทธิ์ของผู้ใช้นั้นมาแทนค่าปัจจุบัน แล้วกด Save</p>
+                      </div>
+                      {/* bulk assign */}
+                      <div className="border border-slate-200 rounded-2xl p-4">
+                        <h4 className="text-sm font-black uppercase tracking-widest text-slate-900 mb-3 flex items-center gap-2"><Users size={16} className="text-[#c9a84c]" /> Assign to multiple users</h4>
+                        <div className="max-h-44 overflow-y-auto border border-slate-100 rounded-lg p-2 space-y-1">
+                          {users.filter((u) => u.id !== selectedUserId).map((u) => (
+                            <label key={u.id} className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+                              <input type="checkbox" checked={bulkTargets.has(u.id)} onChange={() => setBulkTargets((prev) => { const n = new Set(prev); n.has(u.id) ? n.delete(u.id) : n.add(u.id); return n; })} />
+                              {u.name} <span className="text-slate-400 font-medium">{u.id}</span> <span className={`px-1.5 py-0.5 rounded text-[9px] uppercase ${roleBadge(u)}`}>{u.isAdmin ? 'Admin' : u.isAgency ? 'Agency' : 'Sale'}</span>
+                            </label>
+                          ))}
+                        </div>
+                        <div className="flex items-center justify-between mt-2">
+                          <button onClick={() => setBulkTargets(new Set(users.filter((u) => u.id !== selectedUserId && !u.isAdmin).map((u) => u.id)))} className="text-[10px] font-black uppercase text-slate-500 hover:underline">Select all non-admin</button>
+                          <button onClick={bulkApply} disabled={bulkTargets.size === 0} className="px-4 py-2 rounded-lg bg-amber-400 text-slate-900 text-xs font-black disabled:opacity-40">Apply current set to {bulkTargets.size} user{bulkTargets.size === 1 ? '' : 's'}</button>
+                        </div>
+                      </div>
+                      {/* save as template */}
+                      <div className="border border-slate-200 rounded-2xl p-4">
+                        <h4 className="text-sm font-black uppercase tracking-widest text-slate-900 mb-3 flex items-center gap-2"><Sparkles size={16} className="text-[#c9a84c]" /> Save current set as template</h4>
+                        <div className="space-y-2">
+                          <input value={tplName} onChange={(e) => setTplName(e.target.value)} placeholder="Template name (e.g. Marina Sales)" className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm" />
+                          <input value={tplDesc} onChange={(e) => setTplDesc(e.target.value)} placeholder="Description" className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm" />
+                          <label className="flex items-center gap-2 text-xs font-bold text-slate-600"><input type="checkbox" checked={tplWithProjects} onChange={(e) => setTplWithProjects(e.target.checked)} /> Include project / building scope</label>
+                          <button onClick={saveTemplate} disabled={!tplName.trim()} className="px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-bold disabled:opacity-40">Save template</button>
+                        </div>
+                      </div>
+                      {/* backup */}
+                      <div className="border border-slate-200 rounded-2xl p-4 xl:col-span-2">
+                        <h4 className="text-sm font-black uppercase tracking-widest text-slate-900 mb-3 flex items-center gap-2"><Download size={16} className="text-[#c9a84c]" /> Backup / restore</h4>
+                        <div className="flex flex-wrap gap-2">
+                          <button onClick={exportJson} className="px-4 py-2 rounded-lg border border-slate-300 text-xs font-bold text-slate-700 hover:border-slate-900 flex items-center gap-1.5"><Download size={13} /> Export JSON</button>
+                          <label className="px-4 py-2 rounded-lg border border-slate-300 text-xs font-bold text-slate-700 hover:border-slate-900 flex items-center gap-1.5 cursor-pointer"><Upload size={13} /> Import JSON<input type="file" accept=".json" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) importJson(f); e.currentTarget.value = ''; }} /></label>
+                          <button onClick={() => { setConfig(emptyConfig(selectedUserId)); setSelectedTemplate(''); }} className="px-4 py-2 rounded-lg border border-rose-200 text-xs font-bold text-rose-600 hover:bg-rose-50 flex items-center gap-1.5"><RotateCcw size={13} /> Reset (no functions, all projects)</button>
+                        </div>
+                      </div>
+                    </div>
                   </div>
                 )}
               </>
             )}
-
           </div>
         </div>
 
         {/* FOOTER */}
-        <div className="bg-slate-50 border-t border-slate-200 p-4 flex items-center justify-between flex-shrink-0">
-          <div className="flex items-center gap-4">
-            <button className="text-slate-500 hover:text-slate-800 text-sm font-bold flex items-center gap-2">
-              <Users size={16} /> Bulk Assign (Coming Soon)
-            </button>
-          </div>
-          <div className="flex items-center gap-3">
-            {onClose && (
-              <button onClick={onClose} className="px-6 py-2.5 rounded-xl font-bold text-slate-600 hover:bg-slate-200 transition-colors">
-                Cancel
-              </button>
-            )}
-          </div>
+        <div className="bg-slate-50 border-t border-slate-200 px-4 py-3 flex items-center justify-between flex-shrink-0 text-xs">
+          <div className="text-slate-500 font-medium">{catalog.length} projects · {ALL_FUNCTIONS.length} functions · {allTemplates.length} templates ({customTemplates.length} custom)</div>
+          {onClose && <button onClick={onClose} className="px-5 py-2 rounded-xl font-bold text-slate-600 hover:bg-slate-200">Close</button>}
         </div>
-
       </div>
     </div>
   );

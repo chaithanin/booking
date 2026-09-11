@@ -16,6 +16,10 @@ interface RoomDetailsModalProps {
   isAdmin?: boolean;
   buildingMap?: { [roomId: string]: { x: number; y: number; lx?: number; ly?: number; ux?: number; uy?: number } };
   isOtherProject?: boolean;
+  /** สิทธิ์รายฟังก์ชัน (ค่าเริ่มต้น: ตาม isAdmin / ล็อกอิน) */
+  canEditImages?: boolean;   // room.images
+  canQuote?: boolean;        // quotation.create
+  canDiscount?: boolean;     // quotation.discount
 }
 import { getHardcodedImages, getRoomPreview } from '../lib/roomImages';
 export { getHardcodedImages, getRoomPreview } from '../lib/roomImages';
@@ -27,7 +31,10 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
   isLoggedIn = false,
   isAdmin = false,
   buildingMap = {},
-  isOtherProject = false
+  isOtherProject = false,
+  canEditImages,
+  canQuote,
+  canDiscount
 }) => {
   const { t, bi } = useT();
   const [customerName, setCustomerName] = React.useState('');
@@ -42,6 +49,9 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
   const [brokenImages, setBrokenImages] = useState<string[]>([]);
   const [previewImageStr, setPreviewImageStr] = useState<string | null>(null);
   const [showQuotation, setShowQuotation] = useState(false);
+  const mayEditImages = canEditImages ?? isAdmin;
+  const mayQuote = canQuote ?? isLoggedIn;
+  const mayDiscount = canDiscount ?? isAdmin;
 
   const projNameRaw = String((room as any)?.Project || '').toUpperCase().trim();
   const isActualOtherProject = isOtherProject || (projNameRaw && projNameRaw !== 'PROJECT LUMINA' && projNameRaw !== 'LUMINA');
@@ -142,6 +152,7 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
           key="quotation-modal"
           room={room}
           roomPlanSrc={previewImageStr || combinedImagesLocal[0]}
+          canDiscount={mayDiscount}
           onClose={onClose}
         />
       </AnimatePresence>
@@ -240,7 +251,7 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
               <h2 className="text-lg font-display font-bold text-[#c9a84c]/50 truncate">
                 {room.Building === 'LUMINA' ? 'House' : 'Unit'} <b>{room.Room || '-'}</b>
               </h2>
-              {isAdmin && (
+              {mayEditImages && (
                 <button
                   onClick={() => setIsEditingExtra(true)}
                   className="px-2 py-1 rounded-md border border-slate-200 text-slate-500 hover:text-slate-900 hover:bg-slate-50 flex items-center gap-1 transition-all text-[10px] font-bold uppercase tracking-wider ml-auto"
@@ -258,7 +269,7 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
               )}>
                 {t(room.Status)}
               </span>
-              {isLoggedIn && (
+              {isLoggedIn && mayQuote && (
                 <button 
                   onClick={() => setShowQuotation(true)}
                   className="w-8 h-8 rounded-full border border-[#c9a84c]/30 text-[#c9a84c] hover:bg-[#c9a84c]/10 flex items-center justify-center transition-all bg-transparent shrink-0"
@@ -377,7 +388,7 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
                        <span className="text-[10px] text-slate-400 font-black uppercase tracking-widest flex items-center gap-1">
                           <Eye size={10} /> Preview Gallery
                        </span>
-                       {isAdmin && (
+                       {mayEditImages && (
                          <button
                            onClick={() => setIsEditingExtra(true)}
                            className="text-[9px] bg-slate-200 text-slate-600 px-2 py-0.5 rounded font-bold hover:bg-slate-300 transition-colors uppercase tracking-widest"
@@ -403,7 +414,7 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
                      </div>
                   </div>
                ) : (
-                  isAdmin ? (
+                  mayEditImages ? (
                     <button
                       onClick={() => setIsEditingExtra(true)}
                       className="w-full bg-[#c9a84c]/10 text-[#c9a84c] border border-[#c9a84c]/30 rounded-xl p-3 flex items-center justify-center gap-2 hover:bg-[#c9a84c]/20 transition-all font-bold text-sm"
@@ -439,7 +450,7 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
               {isAvailable ? (
                 <div className="space-y-3">
                   <div className="flex flex-col gap-2">
-                    {isLoggedIn && (
+                    {isLoggedIn && mayQuote && (
                       <button
                         onClick={() => setShowQuotation(true)}
                         className="w-full py-3 bg-[#c9a84c] text-slate-900 rounded-xl font-display font-bold text-sm hover:bg-[#b0923e] transition-all shadow-md flex items-center justify-center gap-2"

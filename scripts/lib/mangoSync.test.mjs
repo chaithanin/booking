@@ -112,9 +112,15 @@ describe("planRoomSync — quota prices (Mango has one price, Booking has TC/FQ/
 });
 
 describe("mapMangoStatus", () => {
-  it("แปลงสถานะภาษาไทยและรหัสที่ยืนยันแล้ว", () => {
+  it("แปลงรหัส unitstatus ของ mapdata ที่ยืนยันกับ LOVEIT แล้ว", () => {
+    expect(mapMangoStatus("0")).toBe("Available");
+    expect(mapMangoStatus("H")).toBe("Pending");
+    expect(mapMangoStatus("B")).toBe("Reserved");
+    expect(mapMangoStatus("C")).toBe("Waiting Payment");
+    expect(mapMangoStatus("D")).toBe("Booked");
+  });
+  it("แปลงสถานะที่เป็นข้อความได้ด้วย", () => {
     expect(mapMangoStatus("ว่าง")).toBe("Available");
-    expect(mapMangoStatus("A")).toBe("Available");
     expect(mapMangoStatus("Holding")).toBe("Pending");
     expect(mapMangoStatus("ใบจอง")).toBe("Reserved");
     expect(mapMangoStatus("สัญญา")).toBe("Waiting Payment");
@@ -124,6 +130,7 @@ describe("mapMangoStatus", () => {
   it("คืน null เมื่อไม่รู้จัก แทนที่จะเดา", () => {
     expect(mapMangoStatus("จองล่วงหน้า")).toBeNull();
     expect(mapMangoStatus("Z")).toBeNull();
+    expect(mapMangoStatus("A")).toBeNull();   // status=A ใน URL เป็นค่ากรอง ไม่ใช่รหัสสถานะ
     expect(mapMangoStatus("")).toBeNull();
   });
 });

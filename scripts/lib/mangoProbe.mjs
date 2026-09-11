@@ -170,7 +170,7 @@ export function maskRow(row) {
  *   ทำสัญญาแล้ว   → Waiting Payment (สถานะกลาง BOOKED — รอชำระ)
  *   ใบจอง         → Reserved
  *   อื่นๆ          → Available
- *   Holding       → Pending        (มาจาก Api/Public/LastTransaction — All_Transaction_Data ไม่มีข้อมูลนี้)
+ *   Holding       → Reserved       (ตามที่ผู้ดูแลระบบกำหนด — All_Transaction_Data ไม่มีข้อมูลนี้ ต้องอ่านจาก mapeditor/mapdata)
  */
 export function proposeBookingStatus(tx) {
   const yes = (v) => v === true || v === 1 || /^(y|yes|true|1|t)$/i.test(String(v ?? "").trim());
@@ -179,7 +179,7 @@ export function proposeBookingStatus(tx) {
   if (yes(tx?.down_status)) return "Booked";
   if (yes(tx?.contract_status)) return "Waiting Payment";
   if (yes(tx?.book_status)) return "Reserved";
-  if (yes(tx?.hold_status) || yes(tx?.holding_status) || yes(tx?.hold_flag)) return "Pending";
+  if (yes(tx?.hold_status) || yes(tx?.holding_status) || yes(tx?.hold_flag)) return "Reserved";
   return "Available";
 }
 

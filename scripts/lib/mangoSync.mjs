@@ -29,14 +29,15 @@ export const PRICE_MODES = ["ratio", "tc", "all"];
  * ดีกว่าเดาแล้วเปลี่ยนห้องที่ขายแล้วให้กลายเป็นว่าง
  *
  * รหัสในคอลัมน์ unitstatus ยืนยันกับ LOVEIT (โครงการ 2026001) แล้ว จำนวนตรงกับหน้าจอ Mango ทุกช่อง
- *   0=530 ว่าง · H=47 Holding · B=29 ใบจอง · C=17 สัญญา · D=100 ดาวน์ (รวม 723)
+ *   0 ว่าง · H Holding · B ใบจอง · C สัญญา · D ดาวน์ (ยืนยันครั้งแรก 530/47/29/17/100 รวม 723)
+ * Holding ลงเป็น Reserved ตามที่ผู้ดูแลระบบกำหนด (ไม่ใช่ Pending ซึ่งใน Booking หมดอายุเองใน 10 นาที)
  * รหัส T (776 ห้อง ส่วนใหญ่ที่ Olympus) และ P (15 ห้อง) ผู้ดูแลระบบยืนยันให้ถือเป็นขายแล้ว
  * หมายเหตุ: `status=A` ที่เห็นใน URL ของหน้าเว็บเป็นค่ากรอง ไม่ใช่รหัสสถานะ จึงไม่ได้ใส่ไว้
  */
 export const MANGO_MAP_STATUS = {
   // รหัสใน unitstatus ของ mapeditor/mapdata — ยืนยันกับ LOVEIT แล้วตรงทุกจำนวน
   0: "Available",        // ว่าง 530
-  H: "Pending",          // Holding 47
+  H: "Reserved",         // Holding — ผู้ดูแลระบบกำหนดให้ลงเป็น Reserved (พบเฉพาะ LOVEIT)
   B: "Reserved",         // ใบจอง 29
   C: "Waiting Payment",  // สัญญา 17
   D: "Booked",           // ดาวน์ 100
@@ -47,10 +48,10 @@ export const MANGO_MAP_STATUS = {
   AVAILABLE: "Available",
   "ยกเลิก": "Available",
   CANCEL: "Available",
-  HOLDING: "Pending",
-  HOLD: "Pending",
-  "โฮลด์": "Pending",
-  "โฮลด": "Pending",
+  HOLDING: "Reserved",
+  HOLD: "Reserved",
+  "โฮลด์": "Reserved",
+  "โฮลด": "Reserved",
   "ใบจอง": "Reserved",
   RESERVED: "Reserved",
   "สัญญา": "Waiting Payment",

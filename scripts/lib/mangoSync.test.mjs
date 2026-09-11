@@ -114,7 +114,7 @@ describe("planRoomSync — quota prices (Mango has one price, Booking has TC/FQ/
 describe("mapMangoStatus", () => {
   it("แปลงรหัส unitstatus ของ mapdata ที่ยืนยันกับ LOVEIT แล้ว", () => {
     expect(mapMangoStatus("0")).toBe("Available");
-    expect(mapMangoStatus("H")).toBe("Pending");
+    expect(mapMangoStatus("H")).toBe("Reserved");
     expect(mapMangoStatus("B")).toBe("Reserved");
     expect(mapMangoStatus("C")).toBe("Waiting Payment");
     expect(mapMangoStatus("D")).toBe("Booked");
@@ -125,7 +125,7 @@ describe("mapMangoStatus", () => {
   });
   it("แปลงสถานะที่เป็นข้อความได้ด้วย", () => {
     expect(mapMangoStatus("ว่าง")).toBe("Available");
-    expect(mapMangoStatus("Holding")).toBe("Pending");
+    expect(mapMangoStatus("Holding")).toBe("Reserved");
     expect(mapMangoStatus("ใบจอง")).toBe("Reserved");
     expect(mapMangoStatus("สัญญา")).toBe("Waiting Payment");
     expect(mapMangoStatus("ดาวน์")).toBe("Booked");
@@ -153,7 +153,7 @@ describe("applyMapStatuses", () => {
   ];
   it("ทับสถานะที่ชุดธุรกรรมให้ผิด — Holding ไม่กลายเป็นว่าง", () => {
     const out = applyMapStatuses(rows, index);
-    expect(out.rows[0].Status).toBe("Pending");
+    expect(out.rows[0].Status).toBe("Reserved");
     expect(out.rows[1].Status).toBe("Booked");
   });
   it("สถานะที่ไม่รู้จักถูกล้างทิ้งเพื่อไม่ให้ซิงก์ และถูกรายงาน", () => {

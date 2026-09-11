@@ -279,6 +279,17 @@ PROJECT=2026001 TRY=1 node scripts/mango-discover-endpoints.mjs
 ตัวกรองความปลอดภัย: ยิงเฉพาะ GET และข้าม endpoint ที่ชื่อมีคำว่า `_do`, `save`, `update`, `delete`,
 `insert`, `cancel`, `approve` และคำอื่นที่ส่อว่าเป็นการเขียน (`WRITE_ENDPOINT_PATTERNS`)
 
+สคริปต์ตรวจสามทางตามลำดับ
+
+1. **ข้อมูลที่ฝังมากับหน้าเว็บโดยตรง** หน้า Mango หลายหน้าส่งข้อมูลมาในรูป ``name: JSON.parse(`[...]`)``
+   แทนที่จะยิง AJAX (หน้า login ก็ส่งรายชื่อบริษัทมาแบบนี้) `extractEmbeddedJson()` อ่านชุดเหล่านี้
+   แล้วรายงานชื่อ จำนวนแถว และคอลัมน์ ถ้าเจอชุดที่มีคอลัมน์ชื่อ room หรือ unit และเกิน 50 แถว
+   จะนับจำนวนตามคอลัมน์สถานะให้เลย
+2. **endpoint ที่โค้ดในหน้าเรียก**
+3. **endpoint ในไฟล์ `.js` ที่หน้านั้นโหลด** (สูงสุด 20 ไฟล์ ปิดด้วย `SCRIPTS=0`)
+
+ถ้ายังไม่เจอ ใช้ `SAVE_HTML=page.html` เพื่อเก็บ HTML ของหน้าไว้ดูเอง
+
 `indexLastTransaction()` ใน `scripts/lib/mangoProbe.mjs` เดาชื่อคอลัมน์เองจากรายการใน `LAST_TX_UNIT_KEYS` /
 `LAST_TX_STATUS_KEYS` เพราะยังไม่เคยเห็น schema จริง ถ้าผลรันบอกว่า "เดาไม่ได้" ให้เพิ่มชื่อคอลัมน์จริงลงใน
 สองค่านั้น แล้วสถานะ Holding จะแมปเป็น `Pending` ของ Booking โดยอัตโนมัติ

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BOOKING_FIELDS, CookieJar, coverage, extractEndpoints, fillRate, indexLastTransaction, isReadOnlyEndpoint, mask, maskRow, parseLoginForm, proposeBookingStatus, resolveActionUrl, unwrap } from "./mangoProbe.mjs";
+import { BOOKING_FIELDS, CookieJar, coverage, extractEmbeddedJson, extractEndpoints, extractScriptSrcs, fillRate, indexLastTransaction, isReadOnlyEndpoint, mask, maskRow, parseLoginForm, proposeBookingStatus, resolveActionUrl, unwrap } from "./mangoProbe.mjs";
 
 const LOGIN_HTML = `<html><body>
 <form id="search" action="/x" method="get"><input type="text" name="q"></form>
@@ -262,8 +262,45 @@ describe("extractEndpoints", () => {
     expect(paths.some((p) => /cdn\.example\.com/.test(p))).toBe(false);
     expect(paths.some((p) => p.includes("$"))).toBe(false);
   });
+  it("ข้าม MIME type และรูปแบบวันที่", () => {
+    const noise = `<script>var a='application/json'; var b='text/x-template'; var c='image/jpeg';
+      var d='DD/MM/YYYY'; var e='d/m/Y'; var f='HH:mm'; var g='n/a';</script>`;
+    expect(extractEndpoints(noise)).toEqual([]);
+  });
   it("isReadOnlyEndpoint จับคำที่ส่อว่าเขียน", () => {
     expect(isReadOnlyEndpoint("re/reportx/All_Transaction_Data")).toBe(true);
     expect(isReadOnlyEndpoint("rex/unit_delete")).toBe(false);
+  });
+});
+
+
+describe("extractScriptSrcs", () => {
+  it("เก็บเฉพาะไฟล์ .js ของ Mango เอง", () => {
+    const html = `<script src="/production.re/Scripts/app.js"></script>
+      <script src="https://cdn.example.com/vue.js"></script>
+      <script src="/production.re/Content/site.css"></script>`;
+    expect(extractScriptSrcs(html)).toEqual(["/production.re/Scripts/app.js"]);
+  });
+});
+
+describe("extractEmbeddedJson", () => {
+  const html = `<script>
+    var unitData = JSON.parse(\`[{"room":"101","status_name":"Holding"},{"room":"102","status_name":"ว่าง"}]\`);
+    var empty = JSON.parse(\`[]\`);
+    var literal = [{"agency_code":"AG-001","sold":3},{"agency_code":"AG-002","sold":5}];
+  </script>`;
+  it("อ่านข้อมูลที่ฝังมากับหน้าได้ทั้งแบบ JSON.parse และ array literal", () => {
+    const names = extractEmbeddedJson(html).map((e) => e.name);
+    expect(names).toContain("unitData");
+    expect(names).toContain("literal");
+  });
+  it("รายงานจำนวนแถวและคอลัมน์", () => {
+    const set = extractEmbeddedJson(html).find((e) => e.name === "unitData");
+    expect(set.rows).toBe(2);
+    expect(set.columns).toEqual(["room", "status_name"]);
+  });
+  it("ข้ามชุดที่ว่างและสตริงที่ parse ไม่ได้", () => {
+    expect(extractEmbeddedJson(html).some((e) => e.name === "empty")).toBe(false);
+    expect(extractEmbeddedJson("<script>var x = JSON.parse(`[{oops}]`);</script>")).toEqual([]);
   });
 });

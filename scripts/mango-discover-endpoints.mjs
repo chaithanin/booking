@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 /**
- * หา endpoint ที่หน้าจอหนึ่งของ Mango ใช้ดึงข้อมูล — อ่านอย่างเดียว (GET เท่านั้น)
+ * หาว่าหน้าจอหนึ่งของ Mango เอาข้อมูลมาจากไหน — อ่านอย่างเดียว (GET เท่านั้น)
  *
- * ใช้ตอนที่รู้ว่าหน้าจอไหนมีข้อมูลที่ต้องการ แต่ไม่รู้ว่ามันเรียก endpoint อะไร
- * สคริปต์จะโหลดหน้านั้นมาแล้วอ่านโค้ด JS ในหน้าเพื่อดึงรายชื่อ endpoint ออกมา
+ * ตรวจสามทาง
+ *   1. ข้อมูลที่ฝังมากับหน้าเว็บโดยตรง (JSON.parse(`[...]`) หรือ array literal) — หน้า Mango หลายหน้าทำแบบนี้
+ *   2. endpoint ที่โค้ดในหน้าเรียก
+ *   3. endpoint ที่อยู่ในไฟล์ .js ที่หน้านั้นโหลด
  *
  *   MANGO_USER=… MANGO_PASS=… PROJECT=2026001 node scripts/mango-discover-endpoints.mjs
  *   MANGO_USER=… MANGO_PASS=… PROJECT=2026001 TRY=1 node scripts/mango-discover-endpoints.mjs
@@ -12,13 +14,15 @@
  *   PAGE      หน้าที่จะดู (ค่าเริ่มต้น rex_trn_sale/trn_sale_020100_show_units — หน้ารายการยูนิตที่มีแท็บ Holding)
  *   PROJECT   รหัสโครงการ (pre_event2) ที่จะใส่ใน query string
  *   TRY       1 = ลองยิง GET ทุก endpoint ที่ดูเป็นการอ่าน แล้วรายงานว่าได้กี่แถวและมีคอลัมน์อะไร
+ *   SCRIPTS   0 = ไม่ต้องตามไปสแกนไฟล์ .js (ค่าเริ่มต้นสแกน สูงสุด 20 ไฟล์)
+ *   SAVE_HTML ไฟล์ที่จะเก็บ HTML ของหน้าไว้ดูเอง
  *   OUT       ไฟล์ JSON (ค่าเริ่มต้น mango-endpoints.json)
  *
  * ความปลอดภัย: ยิงเฉพาะ GET และข้าม endpoint ที่ชื่อส่อว่าเป็นการเขียน (save/update/delete/_do/...)
  */
 import { writeFileSync } from "node:fs";
 import { createMangoClient } from "./lib/mangoClient.mjs";
-import { extractEndpoints, maskRow, unwrap } from "./lib/mangoProbe.mjs";
+import { extractEmbeddedJson, extractEndpoints, extractScriptSrcs, maskRow, unwrap } from "./lib/mangoProbe.mjs";
 
 const env = (k, d = "") => (process.env[k] ?? d).trim();
 const USER = env("MANGO_USER");
@@ -26,6 +30,8 @@ const PASS = env("MANGO_PASS");
 const PAGE = env("PAGE", "rex_trn_sale/trn_sale_020100_show_units");
 const PROJECT = env("PROJECT") || env("MANGO_PROJECTS");
 const TRY = ["1", "true", "yes"].includes(env("TRY").toLowerCase());
+const SCAN_SCRIPTS = !["0", "false", "no"].includes(env("SCRIPTS").toLowerCase());
+const SAVE_HTML = env("SAVE_HTML");
 const OUT = env("OUT", "mango-endpoints.json");
 
 if (!USER || !PASS) { console.error("ต้องมี MANGO_USER / MANGO_PASS (ใส่ผ่าน environment variable ห้ามฝังในโค้ด)"); process.exit(2); }
@@ -62,15 +68,54 @@ try {
   const html = await res.text();
   log(`โหลดหน้า ${PAGE} — HTTP ${res.status}, ${html.length.toLocaleString()} ตัวอักษร`);
   if (!res.ok) throw new Error(`โหลดหน้าไม่ได้ (HTTP ${res.status})`);
-  if (/Authentication\/Login/i.test(res.url || "") || /login_do/i.test(html)) console.log("⚠️  หน้านี้ดูเหมือนหน้า login — session อาจไม่ผ่านหรือบัญชีไม่มีสิทธิ์เข้าหน้านี้");
+  if (/Authentication\/Login/i.test(res.url || "")) console.log("⚠️  ถูกเด้งไปหน้า login — บัญชีอาจไม่มีสิทธิ์เข้าหน้านี้");
+  if (SAVE_HTML) { writeFileSync(SAVE_HTML, html); log(`เก็บ HTML ไว้ที่ ${SAVE_HTML}`); }
 
-  const endpoints = extractEndpoints(html);
+  /* 1. ข้อมูลที่ฝังมากับหน้าโดยตรง */
+  const embedded = extractEmbeddedJson(html);
+  console.log(`\n── ข้อมูลที่ฝังมากับหน้า (${embedded.length} ชุด) ──`);
+  if (!embedded.length) console.log("  ไม่พบ");
+  for (const e of embedded.slice(0, 10)) {
+    console.log(`  ${e.name.padEnd(24)} ${String(e.rows).padStart(6)} แถว   ${e.columns.slice(0, 12).join(", ")}${e.columns.length > 12 ? " …" : ""}`);
+  }
+  const unitSet = embedded.find((e) => e.rows > 50 && e.columns.some((c) => /room|unit/i.test(c)));
+  if (unitSet) {
+    console.log(`\n  ✓ ชุดที่น่าจะเป็นรายการยูนิต: ${unitSet.name} (${unitSet.rows} แถว)`);
+    console.log(`    คอลัมน์ทั้งหมด: ${unitSet.columns.join(", ")}`);
+    const statusCol = unitSet.columns.find((c) => /status|state|sta_/i.test(c));
+    if (statusCol) {
+      const tally = new Map();
+      for (const r of unitSet.data) { const k = String(r?.[statusCol] ?? "").trim() || "(ว่าง)"; tally.set(k, (tally.get(k) || 0) + 1); }
+      console.log(`    นับตามคอลัมน์ ${statusCol}:`);
+      for (const [k, v] of [...tally].sort((a, b) => b[1] - a[1])) console.log(`      ${String(v).padStart(5)}  ${k}`);
+    }
+  }
+
+  /* 2 + 3. endpoint ในหน้าและในไฟล์ .js ที่หน้าโหลด */
+  let endpoints = extractEndpoints(html, PAGE);
+  const srcs = SCAN_SCRIPTS ? extractScriptSrcs(html).slice(0, 20) : [];
+  if (srcs.length) {
+    console.log(`\n── สแกนไฟล์ .js ที่หน้านี้โหลด (${srcs.length} ไฟล์) ──`);
+    for (const src of srcs) {
+      try {
+        const jsUrl = new URL(src, url).toString();
+        const r = await client.request(jsUrl, { headers: { Accept: "*/*", "X-Requested-With": "" } });
+        const js = await r.text();
+        const found = extractEndpoints(js, src);
+        const fresh = found.filter((f) => !endpoints.some((e) => e.path.toLowerCase() === f.path.toLowerCase()));
+        endpoints = endpoints.concat(fresh);
+        console.log(`  ${src} — ${js.length.toLocaleString()} ตัวอักษร, endpoint ใหม่ ${fresh.length}`);
+      } catch (e) { console.log(`  ${src} — อ่านไม่ได้: ${String(e?.message || e).slice(0, 60)}`); }
+    }
+  }
+
+  endpoints.sort((a, b) => Number(b.readOnly) - Number(a.readOnly) || a.path.localeCompare(b.path));
   const readable = endpoints.filter((e) => e.readOnly);
-  console.log(`\nพบ endpoint ${endpoints.length} รายการ (ที่ดูเป็นการอ่าน ${readable.length})\n`);
-  for (const e of endpoints) console.log(`  ${e.readOnly ? "อ่าน  " : "เขียน "} ${e.path.padEnd(60)} ${e.how}`);
+  console.log(`\n── endpoint ที่พบ ${endpoints.length} รายการ (ดูเป็นการอ่าน ${readable.length}) ──`);
+  for (const e of endpoints) console.log(`  ${e.readOnly ? "อ่าน  " : "เขียน "} ${e.path.padEnd(56)} ${e.how} @ ${e.source}`);
 
   const tried = [];
-  if (TRY) {
+  if (TRY && readable.length) {
     console.log(`\n── ลองยิงแบบ GET (${readable.length} รายการ) ──`);
     for (const e of readable) {
       const params = { maincode: client.maincode };
@@ -79,24 +124,26 @@ try {
         const payload = await client.getJson(e.path, params, { Referer: url });
         const d = describe(payload);
         tried.push({ ...e, ok: true, ...d });
-        const cols = d.columns.slice(0, 10).join(", ");
-        console.log(`  ✓ ${e.path.padEnd(60)} ${String(d.rows).padStart(6)} แถว  ${d.shape}  ${cols}${d.columns.length > 10 ? " …" : ""}`);
+        console.log(`  ✓ ${e.path.padEnd(56)} ${String(d.rows).padStart(6)} แถว  ${d.shape}  ${d.columns.slice(0, 8).join(", ")}${d.columns.length > 8 ? " …" : ""}`);
       } catch (err) {
-        const why = String(err?.message || err).slice(0, 90).replace(/\s+/g, " ");
+        const why = String(err?.message || err).slice(0, 80).replace(/\s+/g, " ");
         tried.push({ ...e, ok: false, error: why });
-        console.log(`  ✗ ${e.path.padEnd(60)} ${why}`);
+        console.log(`  ✗ ${e.path.padEnd(56)} ${why}`);
       }
     }
-    const best = tried.filter((t) => t.ok && t.rows > 0).sort((a, b) => b.rows - a.rows);
-    if (best.length) {
-      console.log(`\nน่าจะเป็นตัวนี้: ${best[0].path} (${best[0].rows} แถว)`);
-      console.log(`คอลัมน์: ${best[0].columns.join(", ")}`);
-    }
-  } else {
-    console.log("\nเพิ่ม TRY=1 เพื่อลองยิงทุก endpoint ที่ดูเป็นการอ่าน แล้วดูว่าตัวไหนให้ข้อมูลยูนิต");
   }
 
-  writeFileSync(OUT, JSON.stringify({ page: PAGE, project: PROJECT, endpoints, tried }, null, 2));
+  const best = tried.filter((t) => t.ok && t.rows > 50).sort((a, b) => b.rows - a.rows);
+  console.log("\n── สรุป ──");
+  if (unitSet) console.log(`ข้อมูลยูนิตอยู่ในหน้าเว็บเลย: ${unitSet.name} (${unitSet.rows} แถว) — ไม่ต้องหา endpoint`);
+  else if (best.length) console.log(`endpoint ที่น่าจะใช่: ${best[0].path} (${best[0].rows} แถว)`);
+  else console.log("ยังไม่เจอชุดข้อมูลยูนิต — ลอง SAVE_HTML=page.html แล้วส่งไฟล์มาดู หรือเปลี่ยน PAGE เป็นหน้าอื่น");
+
+  writeFileSync(OUT, JSON.stringify({
+    page: PAGE, project: PROJECT,
+    embedded: embedded.map((e) => ({ name: e.name, rows: e.rows, columns: e.columns, samples: e.data.slice(0, 3).map(maskRow) })),
+    endpoints, tried,
+  }, null, 2));
   log(`เขียนรายงานแล้ว: ${OUT}`);
 } catch (err) {
   console.error("ล้มเหลว:", err?.message || err);

@@ -263,24 +263,37 @@ export const WRITE_ENDPOINT_PATTERNS = [
 /** endpoint นั้นปลอดภัยที่จะลองยิงแบบ GET ไหม (ไม่มีคำที่ส่อว่าเป็นการเขียน) */
 export const isReadOnlyEndpoint = (path) => !WRITE_ENDPOINT_PATTERNS.some((re) => re.test(String(path)));
 
+/** สตริงที่มี / แต่ไม่ใช่ endpoint: MIME type, รูปแบบวันที่, หน่วย */
+const NOT_AN_ENDPOINT = [
+  /^(application|text|image|audio|video|font|multipart|model)\//i,
+  /^[dDmMyYhHsSaA/:.\- ]+$/,          // d/m/Y, DD/MM/YYYY, HH:mm
+  /^\d+\/\d+$/,                       // 1/2
+  /^(n\/a|and\/or|w\/o|km\/h|kg\/m)$/i,
+];
+
 /**
- * ดึงรายชื่อ endpoint ที่หน้าเว็บของ Mango เรียก จากโค้ด JS ที่ฝังอยู่ในหน้า
+ * ดึงรายชื่อ endpoint ที่หน้าเว็บของ Mango เรียก จากโค้ด JS ที่ฝังอยู่ในหน้า (หรือไฟล์ .js ที่หน้านั้นโหลด)
  * จับทั้งรูปแบบ $_post(f, 'path'), $_get('path'), axios.get('path'), url: 'path'
- * และสตริงใดๆ ที่หน้าตาเหมือน path ของ endpoint (มี / และไม่ใช่ไฟล์ static)
+ * และสตริงใดๆ ที่หน้าตาเหมือน path ของ endpoint (มี / และไม่ใช่ไฟล์ static / MIME type / รูปแบบวันที่)
+ * @param {string} html เนื้อหาที่จะสแกน
+ * @param {string} source ชื่อแหล่งที่มา (ไว้บอกว่าเจอในไฟล์ไหน)
  */
-export function extractEndpoints(html) {
+export function extractEndpoints(html, source = "page") {
   const text = String(html || "");
   const found = new Map();
   const add = (raw, how) => {
-    let p = String(raw || "").trim().replace(/^[.~]?\//, "").replace(/^production\.re\//i, "");
+    const original = String(raw || "").trim();
+    let p = original.replace(/^[.~]?\//, "").replace(/^production\.re\//i, "");
     if (!p || p.length > 200) return;
-    if (/^(https?:)?\/\//i.test(raw) && !/mangoanywhere/i.test(raw)) return;   // ปลายทางภายนอก
+    if (/^(https?:)?\/\//i.test(original) && !/mangoanywhere/i.test(original)) return;   // ปลายทางภายนอก
     if (!p.includes("/")) return;
     if (/\.(js|css|png|jpe?g|gif|svg|ico|woff2?|ttf|map|html?)(\?|$)/i.test(p)) return;
-    if (/[\s<>{}$`]/.test(p)) return;                                            // มีตัวแปรแทรก ใช้ไม่ได้ตรงๆ
+    if (/[\s<>{}$`]/.test(p)) return;                                                    // มีตัวแปรแทรก ใช้ไม่ได้ตรงๆ
+    if (NOT_AN_ENDPOINT.some((re) => re.test(p))) return;
     if (!/^[A-Za-z][\w.\-]*(\/[\w.\-]+)+$/.test(p)) return;
+    if (!/[_A-Z]/.test(p.split("/").pop())) return;   // ส่วนท้ายของ endpoint จริงมักมี _ หรือตัวพิมพ์ใหญ่
     const key = p.toLowerCase();
-    if (!found.has(key)) found.set(key, { path: p, how, readOnly: isReadOnlyEndpoint(p) });
+    if (!found.has(key)) found.set(key, { path: p, how, source, readOnly: isReadOnlyEndpoint(p) });
   };
 
   for (const m of text.matchAll(/\$_post\s*\([^,]+,\s*['"`]([^'"`]+)['"`]/g)) add(m[1], "$_post");
@@ -290,6 +303,49 @@ export function extractEndpoints(html) {
   for (const m of text.matchAll(/['"`]([A-Za-z][\w.\-]*(?:\/[\w.\-]+)+)['"`]/g)) add(m[1], "string");
 
   return [...found.values()].sort((a, b) => Number(b.readOnly) - Number(a.readOnly) || a.path.localeCompare(b.path));
+}
+
+/** path ของไฟล์ .js ที่หน้านั้นโหลด (ไว้ตามไปสแกนต่อ) — ข้าม CDN ภายนอก */
+export function extractScriptSrcs(html) {
+  const out = [];
+  for (const m of String(html || "").matchAll(/<script[^>]+src\s*=\s*["']([^"']+)["']/gi)) {
+    const src = m[1].trim();
+    if (/^(https?:)?\/\//i.test(src) && !/mangoanywhere/i.test(src)) continue;
+    if (!/\.js(\?|$)/i.test(src)) continue;
+    out.push(src);
+  }
+  return [...new Set(out)];
+}
+
+/**
+ * หาข้อมูลที่ฝังมากับหน้าเว็บโดยตรง — หน้า Mango หลายหน้าส่งข้อมูลมาในรูป
+ * name: JSON.parse(`[...]`) หรือ var name = [{...}] แทนที่จะยิง AJAX
+ * คืนรายการ { name, rows, columns, data } เรียงจากชุดที่มีแถวมากสุด
+ */
+export function extractEmbeddedJson(html) {
+  const text = String(html || "");
+  const out = [];
+  const seen = new Set();
+  const push = (name, raw) => {
+    const trimmed = String(raw || "").trim();
+    if (trimmed.length < 2 || trimmed.length > 8_000_000) return;
+    if (!/^[[{]/.test(trimmed)) return;
+    if (seen.has(trimmed)) return;
+    seen.add(trimmed);
+    let parsed;
+    try { parsed = JSON.parse(trimmed); } catch { return; }
+    const arr = Array.isArray(parsed) ? parsed : null;
+    if (!arr || !arr.length) return;
+    const columns = [...new Set(arr.slice(0, 50).flatMap((r) => (r && typeof r === "object" ? Object.keys(r) : [])))];
+    if (!columns.length) return;
+    out.push({ name, rows: arr.length, columns, data: arr });
+  };
+
+  for (const m of text.matchAll(/([\w$]+)\s*:\s*JSON\.parse\(\s*`([\s\S]*?)`\s*\)/g)) push(m[1], m[2]);
+  for (const m of text.matchAll(/([\w$]+)\s*=\s*JSON\.parse\(\s*`([\s\S]*?)`\s*\)/g)) push(m[1], m[2]);
+  for (const m of text.matchAll(/([\w$]+)\s*[:=]\s*(\[\s*\{[\s\S]{20,}?\}\s*\])\s*[,;\n]/g)) push(m[1], m[2]);
+
+  return out.sort((a, b) => b.rows - a.rows);
 }
 
 /** หน้า login เป็นแบบ Vue ที่ยิง authentication/login_do (ไม่ใช่ฟอร์ม ASP.NET) หรือไม่ */

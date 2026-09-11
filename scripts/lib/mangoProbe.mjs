@@ -193,17 +193,23 @@ export const LAST_TX_STATUS_KEYS = ["status_name", "statusname", "trn_status", "
 export const HOLDING_PATTERNS = [/holding/i, /โฮลด/, /ฮลด/, /^hold$/i, /จองชั่วคราว/];
 
 /** เลือกคอลัมน์แรกที่มีค่าจริงในชุดแถว (ใช้เดาชื่อฟิลด์ของ endpoint ที่ยังไม่เคยเห็น schema) */
-export function pickKey(rows, candidates) {
-  const list = Array.isArray(rows) ? rows.slice(0, 200) : [];
+export function pickKey(rows, candidates, minFill = 0.5) {
+  const list = (Array.isArray(rows) ? rows : []).slice(0, 500).filter((r) => r && typeof r === "object");
   if (!list.length) return null;
-  const keys = new Set();
-  for (const r of list) if (r && typeof r === "object") for (const k of Object.keys(r)) keys.add(k.toLowerCase());
+  const realName = new Map();
+  for (const r of list) for (const k of Object.keys(r)) if (!realName.has(k.toLowerCase())) realName.set(k.toLowerCase(), k);
+  const fillOf = (key) => list.filter((r) => String(r?.[key] ?? "").trim() !== "").length / list.length;
+  let best = null;
   for (const c of candidates) {
-    if (!keys.has(c)) continue;
-    const real = Object.keys(list.find((r) => r && typeof r === "object") || {}).find((k) => k.toLowerCase() === c);
-    if (real && list.some((r) => String(r?.[real] ?? "").trim() !== "")) return real;
+    const real = realName.get(String(c).toLowerCase());
+    if (!real) continue;
+    const fill = fillOf(real);
+    if (fill === 0) continue;
+    // คอลัมน์ที่มีค่าเกือบทุกแถวคือตัวจริง — คอลัมน์ที่มีค่าแค่แถวเดียว (เช่น unitcode ที่เก็บหน่วยวัด) ต้องไม่ถูกเลือก
+    if (fill >= minFill) return real;
+    if (!best || fill > best.fill) best = { real, fill };
   }
-  return null;
+  return best?.real ?? null;
 }
 
 /** ทำให้ payload ของ LastTransaction เป็น array ของแถว ไม่ว่าจะห่อมาแบบไหน */
@@ -280,8 +286,14 @@ export function mapDataRows(payload) {
   return out;
 }
 
-/** ชื่อคอลัมน์ที่อาจเป็น "อาคาร" ในข้อมูลของ Mango */
-export const MAP_BUILDING_KEYS = ["area_code", "area_name", "building", "building_code", "block", "tower", "zone"];
+/** ชื่อคอลัมน์ที่อาจเป็น "อาคาร" ในข้อมูลของ Mango (mapdata ใช้ area / area_name) */
+export const MAP_BUILDING_KEYS = ["area", "area_code", "area_name", "building", "building_code", "block", "tower"];
+
+/** ชื่อคอลัมน์ที่อาจเป็น "รหัสห้อง" ใน mapdata — room มาก่อน refcode เพราะ refcode เป็นรหัสอ้างอิงรายยูนิต ไม่ใช่เลขห้อง */
+export const MAP_UNIT_KEYS = ["room", "unit_number", "unit_no", "unit_code", "unitcode", "refcode"];
+
+/** ชื่อคอลัมน์ที่อาจเป็น "สถานะ" ใน mapdata — unitstatus คือตัวจริงที่ยืนยันแล้ว */
+export const MAP_STATUS_KEYS = ["unitstatus", "unit_status", "status_name", "statusname", "sale_status", "status"];
 
 /**
  * ทำดัชนีสถานะรายยูนิตจาก mapeditor/mapdata
@@ -292,8 +304,8 @@ export const MAP_BUILDING_KEYS = ["area_code", "area_name", "building", "buildin
  */
 export function indexMapStatuses(rows) {
   const list = Array.isArray(rows) ? rows : [];
-  const unitKey = pickKey(list, LAST_TX_UNIT_KEYS);
-  const statusKey = pickKey(list, LAST_TX_STATUS_KEYS);
+  const unitKey = pickKey(list, MAP_UNIT_KEYS);
+  const statusKey = pickKey(list, MAP_STATUS_KEYS);
   const buildingKey = pickKey(list, MAP_BUILDING_KEYS);
   const code = (v) => String(v ?? "").trim().toUpperCase().replace(/\s+/g, "").replace(/^[A-Z]+/, "");
   const byBuildingCode = new Map();
@@ -324,14 +336,16 @@ export function summarizeColumns(rows, maxDistinct = 15) {
   const cols = [...new Set(list.flatMap((r) => (r && typeof r === "object" ? Object.keys(r) : [])))];
   return cols.map((col) => {
     const tally = new Map();
+    const distinctValues = new Set();
     let filled = 0;
     for (const r of list) {
       const raw = r?.[col];
       const v = raw === null || raw === undefined ? "" : String(raw).trim();
       if (v !== "") filled++;
-      if (tally.size <= maxDistinct + 1) tally.set(v || "(ว่าง)", (tally.get(v || "(ว่าง)") || 0) + 1);
+      distinctValues.add(v);
+      if (distinctValues.size <= maxDistinct) tally.set(v || "(ว่าง)", (tally.get(v || "(ว่าง)") || 0) + 1);
     }
-    const distinct = tally.size;
+    const distinct = distinctValues.size;
     return {
       column: col,
       filled,

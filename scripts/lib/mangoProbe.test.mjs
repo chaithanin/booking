@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BOOKING_FIELDS, CookieJar, coverage, extractEmbeddedJson, extractEndpointHints, extractEndpoints, extractScriptSrcs, fillRate, findStringsContaining, indexLastTransaction, indexMapStatuses, isReadOnlyEndpoint, isVendorScript, mapDataRows, mask, maskRow, parseLoginForm, proposeBookingStatus, resolveActionUrl, summarizeColumns, unwrap } from "./mangoProbe.mjs";
+import { BOOKING_FIELDS, CookieJar, coverage, extractEmbeddedJson, extractEndpointHints, extractEndpoints, extractScriptSrcs, fillRate, findStringsContaining, indexLastTransaction, indexMapStatuses, isReadOnlyEndpoint, isVendorScript, mapDataRows, mask, maskRow, parseLoginForm, pickKey, proposeBookingStatus, resolveActionUrl, summarizeColumns, unwrap } from "./mangoProbe.mjs";
 
 const LOGIN_HTML = `<html><body>
 <form id="search" action="/x" method="get"><input type="text" name="q"></form>
@@ -411,5 +411,43 @@ describe("indexMapStatuses", () => {
   });
   it("นับจำนวนแต่ละสถานะ", () => {
     expect(indexMapStatuses(rows).tally).toEqual({ "ว่าง": 1, Holding: 1, "ใบจอง": 1 });
+  });
+});
+
+describe("indexMapStatuses: schema จริงของ mapeditor/mapdata", () => {
+  // ตัวอย่างตามคอลัมน์จริงที่ LOVEIT ส่งกลับมา รวมแถวท้ายที่เป็นหน่วยวัด ไม่ใช่ห้อง
+  const rows = [
+    { room: "101", area: "A", area_name: "A", unitstatus: "0", refcode: "LIWB-A-101", unitcode: "", floor: "1" },
+    { room: "102", area: "A", area_name: "A", unitstatus: "H", refcode: "LIWB-A-102", unitcode: "", floor: "1" },
+    { room: "101", area: "D", area_name: "D", unitstatus: "D", refcode: "LIWB-D-101", unitcode: "", floor: "1" },
+    { room: "", area: "", area_name: "", unitstatus: "", refcode: "", unitcode: "027", unitname: "ตร.ม." },
+  ];
+  it("เลือก room ไม่ใช่ refcode และเลือก unitstatus เป็นคอลัมน์สถานะ", () => {
+    const idx = indexMapStatuses(rows);
+    expect(idx.unitKey).toBe("room");
+    expect(idx.statusKey).toBe("unitstatus");
+    expect(idx.buildingKey).toBe("area");
+  });
+  it("ไม่เลือก unitcode ที่มีค่าแค่แถวเดียว (เป็นหน่วยวัด ไม่ใช่รหัสห้อง)", () => {
+    expect(pickKey(rows, ["unitcode", "room"])).toBe("room");
+  });
+  it("แยกห้องเลขเดียวกันคนละอาคารออกจากกัน", () => {
+    const idx = indexMapStatuses(rows);
+    expect(idx.byBuildingCode.get("A::101")).toBe("0");
+    expect(idx.byBuildingCode.get("D::101")).toBe("D");
+    expect(idx.byCode.has("101")).toBe(false);
+  });
+  it("ข้ามแถวที่ไม่มีเลขห้อง", () => {
+    expect(indexMapStatuses(rows).tally).toEqual({ 0: 1, H: 1, D: 1 });
+  });
+});
+
+describe("summarizeColumns: นับค่าไม่ซ้ำจริง", () => {
+  it("รายงานจำนวนค่าไม่ซ้ำทั้งหมด แม้จะไม่แจกแจงค่าให้", () => {
+    const rows = Array.from({ length: 30 }, (_, i) => ({ room: String(100 + i), unitstatus: i % 2 ? "0" : "H" }));
+    const byCol = Object.fromEntries(summarizeColumns(rows, 5).map((c) => [c.column, c]));
+    expect(byCol.room.distinct).toBe(30);
+    expect(byCol.room.values).toBeNull();
+    expect(byCol.unitstatus.values).toEqual({ "0": 15, H: 15 });
   });
 });

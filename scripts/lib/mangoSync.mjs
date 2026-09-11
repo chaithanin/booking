@@ -27,11 +27,20 @@ export const PRICE_MODES = ["ratio", "tc", "all"];
  * สถานะจาก mapeditor/mapdata → สถานะของ Booking
  * ใส่เฉพาะค่าที่ยืนยันแล้วเท่านั้น ค่าที่ไม่รู้จักจะถูกรายงานและ **ไม่แตะสถานะห้องนั้น**
  * ดีกว่าเดาแล้วเปลี่ยนห้องที่ขายแล้วให้กลายเป็นว่าง
- *   A มาจากที่หน้าเว็บส่ง status=A ตอนเปิดแท็บ "ว่าง"
+ *
+ * รหัสในคอลัมน์ unitstatus ยืนยันกับ LOVEIT (โครงการ 2026001) แล้ว จำนวนตรงกับหน้าจอ Mango ทุกช่อง
+ *   0=530 ว่าง · H=47 Holding · B=29 ใบจอง · C=17 สัญญา · D=100 ดาวน์ (รวม 723)
+ * หมายเหตุ: `status=A` ที่เห็นใน URL ของหน้าเว็บเป็นค่ากรอง ไม่ใช่รหัสสถานะ จึงไม่ได้ใส่ไว้
  */
 export const MANGO_MAP_STATUS = {
+  // รหัสใน unitstatus ของ mapeditor/mapdata — ยืนยันกับ LOVEIT แล้วตรงทุกจำนวน
+  0: "Available",        // ว่าง 530
+  H: "Pending",          // Holding 47
+  B: "Reserved",         // ใบจอง 29
+  C: "Waiting Payment",  // สัญญา 17
+  D: "Booked",           // ดาวน์ 100
+  // ข้อความภาษาไทย/อังกฤษ เผื่อ endpoint อื่นส่งเป็นคำ
   "ว่าง": "Available",
-  A: "Available",
   AVAILABLE: "Available",
   "ยกเลิก": "Available",
   CANCEL: "Available",

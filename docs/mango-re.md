@@ -353,10 +353,11 @@ PROJECT=2026001 TRY=1 node scripts/mango-discover-endpoints.mjs
 
 `indexLastTransaction()` ใน `scripts/lib/mangoProbe.mjs` เดาชื่อคอลัมน์เองจากรายการใน `LAST_TX_UNIT_KEYS` /
 `LAST_TX_STATUS_KEYS` เพราะยังไม่เคยเห็น schema จริง ถ้าผลรันบอกว่า "เดาไม่ได้" ให้เพิ่มชื่อคอลัมน์จริงลงใน
-สองค่านั้น แล้วสถานะ Holding จะแมปเป็น `Pending` ของ Booking โดยอัตโนมัติ
+สองค่านั้น แล้วสถานะ Holding จะแมปเป็น `Reserved` ของ Booking โดยอัตโนมัติ
 
-**ห้ามรันซิงก์จริงกับ LOVEIT จนกว่าจะยืนยันเรื่องนี้เสร็จ** ไม่อย่างนั้น 47 ห้อง Holding จะถูกเปลี่ยนเป็น
-Available ใน Booking
+**หมายเหตุ: ข้อนี้คลี่คลายแล้วในหัวข้อ 11** แหล่งข้อมูลจริงคือ `mapeditor/mapdata` ไม่ใช่ endpoint นี้
+เดิมเคยเตือนไว้ว่าห้ามซิงก์ LOVEIT เพราะห้อง Holding จะถูกเปลี่ยนเป็น Available
+ตอนนี้ตัวซิงก์อ่านสถานะจาก mapdata แล้ว จึงซิงก์ได้ตามปกติ
 
 ### ลำดับสถานะ Mango → Booking (ปรับแล้ว)
 
@@ -367,7 +368,7 @@ Available ใน Booking
 | ดาวน์ | Booked |
 | สัญญา | Waiting Payment |
 | ใบจอง | Reserved |
-| Holding | Pending |
+| Holding | Reserved |
 | ว่าง | Available |
 
 ## 10. ย่อรหัสห้อง (APOLLO323 → A323)
@@ -440,13 +441,18 @@ endpoint นี้อยู่ใต้ `mapeditor` ไม่ใช่ `rex_trn_
 | `unitstatus` | ความหมาย | จำนวน | Booking |
 | --- | --- | --- | --- |
 | `0` | ว่าง | 530 | Available |
-| `H` | Holding | 47 | Pending |
+| `H` | Holding | 47 | Reserved |
 | `B` | ใบจอง | 29 | Reserved |
 | `C` | สัญญา | 17 | Waiting Payment |
 | `D` | ดาวน์ | 100 | Booked |
 
 `status=A` ที่เห็นใน URL ของหน้าเว็บเป็น**ค่ากรอง ไม่ใช่รหัสสถานะ** (รหัสจริงไม่มี `A` เลย)
 จึงไม่ได้ใส่ไว้ในตารางแปลง
+
+**Holding ลงเป็น Reserved ไม่ใช่ Pending** ตามที่ผู้ดูแลระบบกำหนด เพราะ `Pending` ใน Booking
+คือการกันห้องชั่วคราวที่หมดอายุเองใน 10 นาที ส่วน Holding ของ Mango เป็นการกันห้องระยะยาว
+ที่มีวันหมดอายุของตัวเองใน `holding_exp_date` จึงตรงกับ Reserved มากกว่า
+จำนวนห้องกลุ่มนี้เปลี่ยนตามการขายจริง (ยืนยันครั้งแรก 47 ห้อง ภายหลังเป็น 49)
 
 ### คอลัมน์อื่นที่ใช้
 

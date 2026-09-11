@@ -223,10 +223,10 @@ describe("indexLastTransaction", () => {
 });
 
 describe("proposeBookingStatus: Holding", () => {
-  it("hold_status = Y → Pending", () => {
-    expect(proposeBookingStatus({ hold_status: "Y" })).toBe("Pending");
+  it("hold_status = Y → Reserved", () => {
+    expect(proposeBookingStatus({ hold_status: "Y" })).toBe("Reserved");
   });
-  it("ใบจองชนะ Holding", () => {
+  it("ใบจองและ Holding ให้ผลเดียวกันคือ Reserved", () => {
     expect(proposeBookingStatus({ hold_status: "Y", book_status: "Y" })).toBe("Reserved");
   });
 });

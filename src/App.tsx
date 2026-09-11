@@ -9,6 +9,7 @@ import { FloorPlan } from "./components/FloorPlan";
 import { RoomDetailsModal } from "./components/RoomDetailsModal";
 import { ManagerView } from "./components/ManagerView";
 import { MatrixView } from "./components/MatrixView";
+import { MarinaBuildingMatrix } from "./components/MarinaBuildingMatrix";
 import { MapEditor } from "./components/MapEditor";
 import { UserManager } from "./components/UserManager";
 import { RoomManager } from "./components/RoomManager";
@@ -3421,6 +3422,20 @@ export default function App() {
                                   </>
                                 )}
                               </div>
+                              {isMarinaTab && selectedFloorRange === "ALL" ? (
+                              /* Marina หน้า ALL: Building Matrix รูปทรงอาคารตามผัง Pricelist & Matrix */
+                              <MarinaBuildingMatrix
+                                rooms={filteredRooms}
+                                selectedRooms={selectedRooms}
+                                onRoomClick={(room) => {
+                                  if ((room.Status === "Available" || room.Status === "Waiting Payment") && saleUser) {
+                                    toggleRoomSelection(room);
+                                  } else {
+                                    setSelectedRoom(room);
+                                  }
+                                }}
+                              />
+                              ) : (
                               <MatrixView
                                 rooms={filteredRooms}
                                 isOtherProject={activeProject === "other"}
@@ -3448,6 +3463,7 @@ export default function App() {
                                   }
                                 }}
                               />
+                              )}
                             </div>
                           )}
                         </div>

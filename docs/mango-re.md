@@ -13,7 +13,7 @@ export MANGO_PASS='<password>'
 npm run mango:probe            # = node scripts/mango-re-probe.mjs
 ```
 
-ตัวเลือก (env): `MANGO_BASE_URL` (ค่าเริ่มต้น production.re), `MANGO_PROJECTS=P01,P02` (จำกัดโครงการ), `OUT=` ไฟล์รายงาน, `SAMPLES=` จำนวนแถวตัวอย่าง (0 = ไม่เก็บ), `TIMEOUT_MS`
+ตัวเลือก (env): `MANGO_BASE_URL` (ค่าเริ่มต้น production.re), `MANGO_MAINCODE` (บริษัทที่ login: MG1 ไชยธนินทร์ (ค่าเริ่มต้น), MG2 เดอะ ซัน ไลท์ เรสซิเด้นซ์ 9, MG3 มาริน่า โกลเด้น เบย์ วิคทอเรีย, MG4 โกลบอล ท็อป กรุ๊ป, MG5 มาริน่า โกลเด้น เบย์ เอลย่า, MG6 มาริน่า โกลเด้น เบย์ เจนีวา), `MANGO_PROJECTS=P01,P02` (จำกัดโครงการ), `OUT=` ไฟล์รายงาน, `SAMPLES=` จำนวนแถวตัวอย่าง (0 = ไม่เก็บ), `TIMEOUT_MS`
 
 รันได้จากเครื่องที่เข้าถึง Mango ได้ (Cloud Shell ก็ได้ — มี Node 22) ไม่ต้องติดตั้งอะไรเพิ่ม (ใช้ `fetch` ในตัวของ Node)
 
@@ -21,7 +21,7 @@ npm run mango:probe            # = node scripts/mango-re-probe.mjs
 
 | ขั้น | endpoint | ใช้ทำอะไร |
 |---|---|---|
-| login | `GET/POST /Authentication/Login` แล้วเช็ค `GET /api/public/AuthStatus` | อ่านฟอร์ม ASP.NET (ชื่อ field + `__RequestVerificationToken`) เอง, เก็บ session cookie |
+| login | `GET /Authentication/Login` → `POST /authentication/login_do` `{userid, userpass, maincode}` แล้วเช็ค `GET /api/public/AuthStatus` | หน้า login เป็น Vue (ปุ่ม `doLogin()` ยิง axios) ไม่ใช่ฟอร์ม ASP.NET; สคริปต์อ่านรายชื่อบริษัท (`compData`) จากหน้า, ส่ง JSON ก่อน ถ้าไม่รับค่อยส่ง form-urlencoded, เก็บ session cookie เอง; ถ้ารหัสผ่านหมดอายุ (`error_type=ChangePassword`) จะบอกให้ไปเปลี่ยนในหน้าเว็บก่อน |
 | projects | `RE_Master_data/projectmodal3` | รหัสโครงการ `pre_event2` + ชื่อ |
 | unit status count | `rex_master_center_data/mas_center_unit_status_count` | จำนวนยูนิตแยกสถานะ |
 | units | `RE/MasterX/ProjectData_ProjectModal?show_unit=Y` | **unit master** — ที่เดียวที่น่าจะมี ตึก/ชั้น/ประเภท/ขนาด (รูปแบบผลลัพธ์ยังไม่เคยเปิดดู สคริปต์รองรับทั้ง array และ object ซ้อน) |

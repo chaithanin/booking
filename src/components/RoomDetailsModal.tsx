@@ -38,6 +38,8 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
   const [isEditingExtra, setIsEditingExtra] = useState(false);
   const [extraDesc, setExtraDesc] = useState('');
   const [extraImages, setExtraImages] = useState<string[]>([]);
+  // รูปที่โหลดไม่ได้ (ลิงก์เสีย/ไฟล์หาย) → ตัดออกจากแกลเลอรี ไม่แสดงกรอบว่าง
+  const [brokenImages, setBrokenImages] = useState<string[]>([]);
   const [previewImageStr, setPreviewImageStr] = useState<string | null>(null);
   const [showQuotation, setShowQuotation] = useState(false);
 
@@ -52,6 +54,7 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
       
       setExtraDesc('');
       setExtraImages([]);
+      setBrokenImages([]);
       setCurrentImageIndex(0);
       setPreviewImageStr(null);
       
@@ -103,6 +106,11 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
   if (combinedImagesLocal.length > 1) {
     combinedImagesLocal = combinedImagesLocal.filter(img => img !== '/soon.jpg');
   }
+  if (brokenImages.length) {
+    const alive = combinedImagesLocal.filter((img) => !brokenImages.includes(img));
+    combinedImagesLocal = alive.length ? alive : ['/soon.jpg'];
+  }
+  const safeIndex = Math.min(currentImageIndex, combinedImagesLocal.length - 1);
   
   const hasMultipleImages = combinedImagesLocal.length > 1;
 
@@ -180,13 +188,19 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
                return (
                  <>
                    <img 
-                     src={combinedImagesLocal[currentImageIndex] || combinedImagesLocal[0]} 
-                     alt={`Room Image ${currentImageIndex + 1}`} 
+                     src={combinedImagesLocal[safeIndex] || combinedImagesLocal[0]} 
+                     alt={`Room Image ${safeIndex + 1}`} 
                      className="w-full h-full object-contain p-8 cursor-zoom-in transition-transform duration-500 group-hover:scale-105"
                      referrerPolicy="no-referrer"
                      onClick={() => setIsZoomed(true)}
                      onError={(e) => {
-                       (e.target as HTMLImageElement).src = "/soon.jpg";
+                       const failed = combinedImagesLocal[safeIndex] || combinedImagesLocal[0];
+                       if (failed && failed !== '/soon.jpg') {
+                         setBrokenImages((prev) => (prev.includes(failed) ? prev : [...prev, failed]));
+                         setCurrentImageIndex(0);
+                       } else {
+                         (e.target as HTMLImageElement).src = "/soon.jpg";
+                       }
                      }}
                    />
                    {hasMultipleImages && (
@@ -204,7 +218,7 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
                          <ChevronRight size={20} />
                        </button>
                        <div className="absolute top-4 left-4 bg-black/40 text-white text-[10px] font-bold px-3 py-1 rounded-full pointer-events-none">
-                         {currentImageIndex + 1} / {combinedImagesLocal.length}
+                         {safeIndex + 1} / {combinedImagesLocal.length}
                        </div>
                      </>
                    )}
@@ -593,7 +607,7 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
                 return (
                   <>
                     <img 
-                      src={combinedImagesLocal[currentImageIndex] || combinedImagesLocal[0]} 
+                      src={combinedImagesLocal[safeIndex] || combinedImagesLocal[0]} 
                       alt="Zoomed Room Plan" 
                       className="max-w-full max-h-full object-contain pointer-events-auto shadow-2xl"
                       referrerPolicy="no-referrer"
@@ -614,7 +628,7 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
                           <ChevronRight size={24} />
                         </button>
                         <div className="absolute top-4 left-4 bg-white/10 text-white text-xs font-bold px-4 py-2 rounded-full pointer-events-none backdrop-blur-md border border-white/20">
-                          {currentImageIndex + 1} / {combinedImagesLocal.length}
+                          {safeIndex + 1} / {combinedImagesLocal.length}
                         </div>
                       </>
                     )}

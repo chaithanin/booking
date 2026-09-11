@@ -305,8 +305,22 @@ export function extractEndpoints(html, source = "page") {
   return [...found.values()].sort((a, b) => Number(b.readOnly) - Number(a.readOnly) || a.path.localeCompare(b.path));
 }
 
-/** path ของไฟล์ .js ที่หน้านั้นโหลด (ไว้ตามไปสแกนต่อ) — ข้าม CDN ภายนอก */
-export function extractScriptSrcs(html) {
+/** ไลบรารีของบุคคลที่สาม — ไม่มี endpoint ของ Mango อยู่ในนั้น ข้ามไปเพื่อไม่ให้กินโควตาการสแกน */
+export const VENDOR_SCRIPT_PATTERNS = [
+  /jquery/i, /\bvue(\.min)?\.js/i, /lodash/i, /moment/i, /axios/i, /bootstrap/i, /toastr/i,
+  /decimal/i, /datetimepicker/i, /datepicker/i, /json-viewer/i, /jslinq/i, /jquery-confirm/i,
+  /popper/i, /chart(\.min)?\.js/i, /select2/i, /sweetalert/i, /polyfill/i, /babel/i, /core-js/i,
+];
+
+export const isVendorScript = (src) => VENDOR_SCRIPT_PATTERNS.some((re) => re.test(String(src)));
+
+/**
+ * path ของไฟล์ .js ที่หน้านั้นโหลด (ไว้ตามไปสแกนต่อ) — ข้าม CDN ภายนอก
+ * เรียงไฟล์ของแอปเองขึ้นก่อนไลบรารี และดันไฟล์ที่ชื่อเกี่ยวข้องกับหน้านั้นขึ้นบนสุด
+ * @param {string} html
+ * @param {string} page path ของหน้า ใช้หาไฟล์ที่ชื่อใกล้เคียงกัน
+ */
+export function extractScriptSrcs(html, page = "") {
   const out = [];
   for (const m of String(html || "").matchAll(/<script[^>]+src\s*=\s*["']([^"']+)["']/gi)) {
     const src = m[1].trim();
@@ -314,7 +328,14 @@ export function extractScriptSrcs(html) {
     if (!/\.js(\?|$)/i.test(src)) continue;
     out.push(src);
   }
-  return [...new Set(out)];
+  const words = String(page).split(/[^A-Za-z0-9]+/).filter((w) => w.length >= 4).map((w) => w.toLowerCase());
+  const rank = (src) => {
+    const low = src.toLowerCase();
+    if (words.some((w) => low.includes(w))) return 0;   // ไฟล์ของหน้านี้เอง
+    if (!isVendorScript(src)) return 1;                 // ไฟล์ของแอป
+    return 2;                                           // ไลบรารี
+  };
+  return [...new Set(out)].sort((a, b) => rank(a) - rank(b));
 }
 
 /**

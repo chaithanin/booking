@@ -217,3 +217,57 @@ gcloud scheduler jobs create http mango-room-sync-daily \
 ```bash
 gcloud run jobs update mango-room-sync --region=$REGION --image=$IMAGE
 ```
+
+## 9. สถานะ Holding — Api/Public/LastTransaction
+
+ชุด `re/reportx/All_Transaction_Data` **ไม่มี** สถานะ Holding ทำให้ห้องที่ Mango ถือ Holding อยู่ออกมาเป็น
+`Available` ในการซิงก์ (LOVEIT-D มี 47 ห้องที่เข้าข่ายนี้) หน้าจอ `rex_trn_sale/trn_sale_020100_show_units`
+ของ Mango ดึงจาก endpoint นี้แทน:
+
+```
+GET Api/Public/LastTransaction?maincode=MG1&pre_event2=<รหัสโครงการ>&pre_event=
+```
+
+ดูโครงสร้างจริงด้วยคำสั่งเดียว (อ่านอย่างเดียว ไม่เขียนอะไรกลับไป Mango):
+
+```bash
+read -p  'Mango user: ' MANGO_USER
+read -sp 'Mango pass: ' MANGO_PASS; echo
+export MANGO_USER MANGO_PASS
+PROJECT=2026001 node scripts/mango-last-transaction.mjs
+```
+
+สคริปต์จะพิมพ์ชื่อคอลัมน์ทั้งหมด คอลัมน์ที่เดาว่าเป็นรหัสยูนิต/สถานะ จำนวนแต่ละสถานะ และจำนวนยูนิตที่เป็น
+Holding แล้วเขียน `mango-last-transaction.json` (ปิดบังชื่อลูกค้า/เบอร์โทรแล้ว)
+
+`indexLastTransaction()` ใน `scripts/lib/mangoProbe.mjs` เดาชื่อคอลัมน์เองจากรายการใน `LAST_TX_UNIT_KEYS` /
+`LAST_TX_STATUS_KEYS` เพราะยังไม่เคยเห็น schema จริง ถ้าผลรันบอกว่า "เดาไม่ได้" ให้เพิ่มชื่อคอลัมน์จริงลงใน
+สองค่านั้น แล้วสถานะ Holding จะแมปเป็น `Pending` ของ Booking โดยอัตโนมัติ
+
+**ห้ามรันซิงก์จริงกับ LOVEIT จนกว่าจะยืนยันเรื่องนี้เสร็จ** ไม่อย่างนั้น 47 ห้อง Holding จะถูกเปลี่ยนเป็น
+Available ใน Booking
+
+### ลำดับสถานะ Mango → Booking (ปรับแล้ว)
+
+| Mango | Booking |
+| --- | --- |
+| ยกเลิก | Available |
+| โอน | Booked |
+| ดาวน์ | Booked |
+| สัญญา | Waiting Payment |
+| ใบจอง | Reserved |
+| Holding | Pending |
+| ว่าง | Available |
+
+## 10. ย่อรหัสห้อง (APOLLO323 → A323)
+
+ตอนนำเข้าหลายอาคาร ระบบเติมชื่ออาคารหน้ารหัสห้องเพื่อกันเลขยูนิตชนกัน ทำให้ Olympus ได้รหัสยาวอย่าง
+`APOLLO323` เครื่องมือย่อรหัสจะหาตัวนำหน้าที่สั้นที่สุดที่ยังไม่ซ้ำกันระหว่างอาคาร แล้วเปลี่ยนเป็น `A323`
+
+* ในหน้า Room Management: เลือกโครงการ แล้วกดปุ่ม **Shorten unit codes** — จะแสดงรายการก่อนเสมอ ต้องยืนยันจึงจะเขียนจริง
+* ผ่าน API: `POST /api/admin/rooms/renumber` body `{ project, dryRun: true }` เพื่อดูก่อน แล้วส่ง
+  `{ project, confirm: "<ชื่อโครงการ>" }` เพื่อเขียนจริง
+
+ข้อกำหนด: ถ้ามีรหัสชนกันจะไม่เขียนอะไรเลยและรายงานคู่ที่ชน, รหัสห้องรวม (`APOLLO809-810`) ถูกย่อตามปกติ,
+รหัสที่ไม่ใช่รูปแบบ "ตัวอักษรแล้วตัวเลข" (เช่น `PLOT 7`) ถูกข้าม, ทุกการเปลี่ยนถูกบันทึกใน `RoomAudit`
+และ `Building.code` ใน Project Management ถูกอัปเดตตาม

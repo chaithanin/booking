@@ -127,5 +127,14 @@ export function createMangoClient(opts) {
     return datasets;
   }
 
-  return { base: BASE, maincode: MAINCODE, request, getJson, checkAuth, login, fetchDatasets };
+  /**
+   * ธุรกรรมล่าสุดต่อยูนิต (หน้าจอ rex_trn_sale/trn_sale_020100_show_units ใช้ endpoint นี้)
+   * เป็นแหล่งเดียวที่มีสถานะ "Holding" ซึ่ง All_Transaction_Data ไม่มี
+   * @param {string} preEvent2 รหัสโครงการ เช่น 2026001
+   */
+  async function fetchLastTransaction(preEvent2, preEvent = "") {
+    return getJson("Api/Public/LastTransaction", { maincode: MAINCODE, pre_event2: preEvent2, pre_event: preEvent });
+  }
+
+  return { base: BASE, maincode: MAINCODE, request, getJson, checkAuth, login, fetchDatasets, fetchLastTransaction };
 }

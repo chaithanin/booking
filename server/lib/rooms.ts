@@ -356,3 +356,63 @@ export function disambiguateRoomCodes<T extends RoomCodeRow>(rows: T[], building
   }
   return { rows: rows.map((r) => out.get(r) ?? r), renamed, prefixes };
 }
+
+
+/**
+ * วางแผนย่อรหัสห้องให้สั้นลง: ห้องที่ขึ้นต้นด้วยชื่ออาคารเต็ม (APOLLO323) → รหัสสั้น (A323)
+ * ใช้เมื่อรหัสห้องถูกสร้างด้วยรหัสอาคารยาว แล้วอยากให้เหลือตัวอักษรเดียวเหมือนโครงการอื่น
+ *
+ * @param rooms      ห้องของโครงการเดียว (project, building, room)
+ * @param prefixMap  กำหนดรหัสใหม่เองรายอาคาร เช่น { APOLLO: "A" } — ไม่ระบุจะคำนวณตัวอักษรสั้นสุดที่ไม่ซ้ำให้
+ * @returns renames (รหัสเก่า → ใหม่), conflicts (รหัสใหม่ชนกับห้องที่มีอยู่), prefixes (อาคาร → รหัสที่ใช้)
+ */
+export interface RenumberPlan {
+  renames: { id?: string; building: string; from: string; to: string }[];
+  conflicts: { building: string; from: string; to: string; reason: string }[];
+  prefixes: Record<string, string>;
+  unchanged: number;
+}
+export function planShortRoomCodes<T extends { id?: string; project: string; building: string; room: string }>(
+  rooms: T[],
+  prefixMap: Record<string, string> = {},
+): RenumberPlan {
+  const buildings = [...new Set(rooms.map((r) => r.building.trim()).filter(Boolean))].sort();
+  const prefixes: Record<string, string> = {};
+  const used = new Set<string>();
+  for (const b of buildings) {
+    const given = (prefixMap[b] ?? prefixMap[b.toUpperCase()] ?? "").trim().toUpperCase();
+    let p = given;
+    if (!p) {
+      const letters = b.toUpperCase().replace(/^BUILDING\s+/, "").replace(/[^A-Z0-9]/g, "") || "X";
+      for (let n = 1; n <= letters.length; n++) { p = letters.slice(0, n); if (!used.has(p)) break; }
+      while (used.has(p)) p += "X";
+    }
+    if (used.has(p)) throw new Error(`Prefix "${p}" is used by more than one building (${b})`);
+    used.add(p);
+    prefixes[b] = p;
+  }
+
+  const existing = new Set(rooms.map((r) => r.room.trim().toUpperCase()));
+  const claimed = new Set<string>();
+  const renames: RenumberPlan["renames"] = [];
+  const conflicts: RenumberPlan["conflicts"] = [];
+  let unchanged = 0;
+
+  for (const r of rooms) {
+    const building = r.building.trim();
+    const from = r.room.trim();
+    const target = prefixes[building];
+    if (!target || !from) { unchanged++; continue; }
+    const upper = from.toUpperCase();
+    // ตัดตัวอักษรนำหน้าทั้งหมดออกแล้วใส่รหัสสั้นแทน ("APOLLO323" → "323" → "A323")
+    const digits = upper.replace(/^[A-Z]+/, "");
+    if (!digits || !/^[0-9]/.test(digits)) { unchanged++; continue; } // รหัสที่ไม่ได้ขึ้นต้นด้วยตัวอักษร+ตัวเลข ไม่แตะ
+    const to = `${target}${digits}`;
+    if (to === upper) { unchanged++; continue; }
+    if (claimed.has(to)) { conflicts.push({ building, from, to, reason: "another room in this run already takes that code" }); continue; }
+    if (existing.has(to) && to !== upper) { conflicts.push({ building, from, to, reason: "a different room already uses that code" }); continue; }
+    claimed.add(to);
+    renames.push({ id: r.id, building, from, to });
+  }
+  return { renames, conflicts, prefixes, unchanged };
+}

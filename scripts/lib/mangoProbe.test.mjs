@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BOOKING_FIELDS, CookieJar, coverage, fillRate, mask, maskRow, parseLoginForm, proposeBookingStatus, resolveActionUrl, unwrap } from "./mangoProbe.mjs";
+import { BOOKING_FIELDS, CookieJar, coverage, fillRate, indexLastTransaction, mask, maskRow, parseLoginForm, proposeBookingStatus, resolveActionUrl, unwrap } from "./mangoProbe.mjs";
 
 const LOGIN_HTML = `<html><body>
 <form id="search" action="/x" method="get"><input type="text" name="q"></form>
@@ -98,6 +98,7 @@ describe("proposeBookingStatus", () => {
   it("maps Mango flags to Booking statuses in priority order", () => {
     expect(proposeBookingStatus({ book_status: "Y", contract_status: "Y", transfer_status: "Y", cancel_status: "Y" })).toBe("Available");
     expect(proposeBookingStatus({ book_status: "Y", contract_status: "Y", transfer_status: true })).toBe("Booked");
+    expect(proposeBookingStatus({ book_status: "Y", contract_status: "Y", down_status: "Y" })).toBe("Booked"); // ดาวน์แล้ว = ขายแล้ว
     expect(proposeBookingStatus({ book_status: "Y", contract_status: 1 })).toBe("Waiting Payment");
     expect(proposeBookingStatus({ book_status: "Y" })).toBe("Reserved");
     expect(proposeBookingStatus({})).toBe("Available");
@@ -187,5 +188,45 @@ describe("mangoRowsToBooking", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ Customer: "A", Sale: "S", "Booking ID": "B1" });
     expect(skipped.otherProject).toBe(1);
+  });
+});
+
+describe("indexLastTransaction", () => {
+  const payload = {
+    data: [
+      { unit_code: "A 101", status_name: "Holding", cust_name: "สมชาย" },
+      { unit_code: "A102", status_name: "ใบจอง" },
+      { unit_code: "A103", status_name: "ว่าง" },
+      { unit_code: "A104", status_name: "holding" },
+    ],
+  };
+  it("เดาคอลัมน์รหัสยูนิตและสถานะได้", () => {
+    const idx = indexLastTransaction(payload);
+    expect(idx.unitKey).toBe("unit_code");
+    expect(idx.statusKey).toBe("status_name");
+  });
+  it("normalize รหัสยูนิตและเก็บเฉพาะ Holding", () => {
+    const idx = indexLastTransaction(payload);
+    expect([...idx.holding].sort()).toEqual(["A101", "A104"]);
+    expect(idx.byUnit.get("A101")).toBeTruthy();
+  });
+  it("นับจำนวนแต่ละสถานะ", () => {
+    const idx = indexLastTransaction(payload);
+    expect(idx.statuses["ใบจอง"]).toBe(1);
+    expect(idx.rows).toBe(4);
+  });
+  it("payload ที่ไม่มีแถวไม่ทำให้พัง", () => {
+    const idx = indexLastTransaction({ data: [] });
+    expect(idx.rows).toBe(0);
+    expect(idx.holding.size).toBe(0);
+  });
+});
+
+describe("proposeBookingStatus: Holding", () => {
+  it("hold_status = Y → Pending", () => {
+    expect(proposeBookingStatus({ hold_status: "Y" })).toBe("Pending");
+  });
+  it("ใบจองชนะ Holding", () => {
+    expect(proposeBookingStatus({ hold_status: "Y", book_status: "Y" })).toBe("Reserved");
   });
 });

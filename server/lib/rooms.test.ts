@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Room as DbRoom } from "@prisma/client";
-import { canonicalProjectName, maskClientRoom, normalizeImportRow, normalizeStatus, pickProvided, providedFields, toClientRoom } from "./rooms";
+import { canonicalProjectName, maskClientRoom, normalizeImportRow, normalizeStatus, pickProvided, providedFields, toClientRoom, disambiguateRoomCodes } from "./rooms";
 
 const dbRoom = (over: Partial<DbRoom> = {}): DbRoom => ({
   id: "r1", project: "Project LOVEIT", building: "A", floor: "1", room: "A101", status: "Booked", size: "26", sizeValue: 26, view: "",
@@ -96,5 +96,33 @@ describe("toClientRoom / maskClientRoom (SEC-01)", () => {
   it("maskClientRoom is idempotent", () => {
     const once = maskClientRoom(toClientRoom(dbRoom()));
     expect(maskClientRoom(once)).toEqual(once);
+  });
+});
+
+describe("disambiguateRoomCodes", () => {
+  const row = (building: string, room: string, project = "OLYMPUS CITY GARDEN") => ({ project, building, room });
+  it("prefixes every room of a project whose numbers repeat across buildings", () => {
+    const rows = [row("APOLLO", "101"), row("APOLLO", "102"), row("BARCELON", "101"), row("CORSICA", "205"), row("DELOS", "101"), row("EDEN", "101"), row("FLORENCE", "101")];
+    const r = disambiguateRoomCodes(rows);
+    expect(r.rows.map((x) => x.room)).toEqual(["A101", "A102", "B101", "C205", "D101", "E101", "F101"]);
+    expect(r.renamed).toHaveLength(7);
+    expect(r.prefixes["OLYMPUS CITY GARDEN"]).toEqual({ APOLLO: "A", BARCELON: "B", CORSICA: "C", DELOS: "D", EDEN: "E", FLORENCE: "F" });
+  });
+  it("leaves projects alone when codes are already unique", () => {
+    const rows = [row("MGB", "1001", "MARINA"), row("MGB", "1002", "MARINA"), row("APUS", "A101", "HARMONIA"), row("BELLA", "B101", "HARMONIA")];
+    const r = disambiguateRoomCodes(rows);
+    expect(r.rows.map((x) => x.room)).toEqual(["1001", "1002", "A101", "B101"]);
+    expect(r.renamed).toEqual([]);
+  });
+  it("does not double-prefix and keeps letter-coded rooms", () => {
+    const rows = [row("APOLLO", "A101"), row("APOLLO", "102"), row("BARCELON", "101"), row("BARCELON", "102"), row("BARCELON", "APL205")];
+    const r = disambiguateRoomCodes(rows);
+    expect(r.rows.map((x) => x.room)).toEqual(["A101", "A102", "B101", "B102", "APL205"]);
+  });
+  it("uses configured building codes and resolves same-initial buildings", () => {
+    const rows = [row("Building A", "101"), row("Building B", "101"), row("BELLA", "101"), row("BARCELON", "101")];
+    const r = disambiguateRoomCodes(rows, [{ projectName: "OLYMPUS CITY GARDEN", name: "Building A", code: "AP" }]);
+    expect(r.prefixes["OLYMPUS CITY GARDEN"]).toEqual({ "Building A": "AP", "Building B": "B", BELLA: "BE", BARCELON: "BA" });
+    expect(r.rows.map((x) => x.room)).toEqual(["AP101", "B101", "BE101", "BA101"]);
   });
 });

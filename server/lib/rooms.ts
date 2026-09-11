@@ -296,3 +296,63 @@ export function isQuotaControlled(project: string, building: string): boolean {
 }
 
 export const FQ_LIMIT_PERCENT = 49;
+
+/**
+ * รหัสห้องต้องไม่ซ้ำกันภายในโครงการ (unique = project + room; ระบบทั้งฝั่งเว็บ/การจองอ้างอิงห้องด้วยรหัส)
+ * ไฟล์ของโครงการที่มีหลายตึกมักใช้เลขห้องซ้ำกันทุกตึก (APOLLO 101, BARCELON 101 …) → ถ้าพบเลขซ้ำข้ามตึก
+ * ให้เติมรหัสตึกนำหน้าให้ทุกห้องของโครงการนั้น (A101, B101 …) เพื่อไม่ให้ห้องทับกันตอนนำเข้า
+ *   - prefix ใช้ code ของตึกจาก Project Management ถ้ามี ไม่มีก็ใช้ตัวอักษรนำหน้าชื่อตึก (เพิ่มจำนวนตัวอักษรจนไม่ซ้ำกับตึกอื่นในไฟล์)
+ *   - ห้องที่ขึ้นต้นด้วย prefix อยู่แล้ว (A101) ไม่เติมซ้ำ
+ */
+export interface RoomCodeRow { project: string; building: string; room: string }
+export interface DisambiguateResult<T extends RoomCodeRow> {
+  rows: T[];
+  renamed: { project: string; building: string; from: string; to: string }[];
+  prefixes: Record<string, Record<string, string>>; // project → building → prefix
+}
+export function disambiguateRoomCodes<T extends RoomCodeRow>(rows: T[], buildingCodes: { projectName: string; name: string; code: string }[] = []): DisambiguateResult<T> {
+  const codeMap = new Map<string, string>();
+  for (const b of buildingCodes) if (b.code?.trim()) codeMap.set(`${b.projectName.trim().toLowerCase()}::${b.name.trim().toLowerCase()}`, b.code.trim().toUpperCase());
+  const byProject = new Map<string, T[]>();
+  for (const r of rows) byProject.set(r.project, [...(byProject.get(r.project) || []), r]);
+  const renamed: DisambiguateResult<T>["renamed"] = [];
+  const prefixes: Record<string, Record<string, string>> = {};
+  const out = new Map<T, T>();
+  for (const [project, list] of byProject) {
+    // มีเลขห้องเดียวกันในตึกต่างกันไหม
+    const buildingsOfRoom = new Map<string, Set<string>>();
+    for (const r of list) {
+      const b = r.building.trim().toUpperCase();
+      if (!b || !r.room) continue;
+      buildingsOfRoom.set(r.room, (buildingsOfRoom.get(r.room) || new Set()).add(b));
+    }
+    const collides = [...buildingsOfRoom.values()].some((s) => s.size > 1);
+    if (!collides) continue;
+    const buildings = [...new Set(list.map((r) => r.building.trim()).filter(Boolean))];
+    const prefixOf = new Map<string, string>();
+    const used = new Set<string>();
+    for (const b of buildings) {
+      const configured = codeMap.get(`${project.trim().toLowerCase()}::${b.toLowerCase()}`);
+      let p = configured || "";
+      if (!p || used.has(p)) {
+        const letters = b.toUpperCase().replace(/^BUILDING\s+/, "").replace(/[^A-Z0-9]/g, "") || "X";
+        for (let n = 1; n <= letters.length; n++) { p = letters.slice(0, n); if (!used.has(p)) break; }
+        while (used.has(p)) p += "X";
+      }
+      used.add(p);
+      prefixOf.set(b, p);
+    }
+    prefixes[project] = Object.fromEntries(prefixOf);
+    for (const r of list) {
+      const p = prefixOf.get(r.building.trim());
+      if (!p || !r.room) continue;
+      const room = r.room.toUpperCase();
+      if (room.startsWith(p) && /^[0-9]/.test(room.slice(p.length))) continue; // มี prefix แล้ว
+      if (!/^[0-9]/.test(room)) continue; // รหัสมีตัวอักษรนำหน้าแบบอื่นอยู่แล้ว (เช่น APL101) ไม่ยุ่ง
+      const to = `${p}${room}`;
+      renamed.push({ project, building: r.building, from: r.room, to });
+      out.set(r, { ...r, room: to });
+    }
+  }
+  return { rows: rows.map((r) => out.get(r) ?? r), renamed, prefixes };
+}

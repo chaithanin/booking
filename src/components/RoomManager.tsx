@@ -477,10 +477,11 @@ export const RoomManager: React.FC<RoomManagerProps> = ({ currentUser, can, onRo
     if (importMode === 'replace' && !window.confirm('Replace mode deletes rooms of the projects in this file that are not listed in the file. Continue?')) return;
     setImporting(true);
     try {
-      const res = await apiFetch<{ created: number; updated: number; deleted: number; skipped: number; total: number }>('/api/admin/rooms/import', {
+      const res = await apiFetch<{ created: number; updated: number; deleted: number; skipped: number; total: number; prefixed?: number; prefixes?: Record<string, Record<string, string>> }>('/api/admin/rooms/import', {
         method: 'POST', body: JSON.stringify({ rooms: importPreview.rows, mode: importMode }),
       });
-      showToast('ok', `Imported ${res.total} rows — ${res.created} added, ${res.updated} updated${res.skipped ? `, ${res.skipped} not found (skipped)` : ''}${res.deleted ? `, ${res.deleted} deleted` : ''}.`);
+      const prefixNote = res.prefixed ? ` ${res.prefixed} unit codes were prefixed with the building code (${Object.values(res.prefixes ?? {}).map((m) => Object.entries(m).map(([b, p]) => `${b}→${p}`).join(', ')).join('; ')}) because the same numbers repeat across buildings.` : '';
+      showToast(res.prefixed ? 'warn' : 'ok', `Imported ${res.total} rows — ${res.created} added, ${res.updated} updated${res.skipped ? `, ${res.skipped} not found (skipped)` : ''}${res.deleted ? `, ${res.deleted} deleted` : ''}.${prefixNote}`);
       setImportPreview(null);
       if (fileInput.current) fileInput.current.value = '';
       await Promise.all([load(), loadFacets()]);

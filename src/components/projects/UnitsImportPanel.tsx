@@ -49,7 +49,7 @@ export const UnitsImportPanel: React.FC<{ project: ProjectDetail; canManage: boo
     setBusy(true);
     try {
       const r = await importRooms(toImport, mode);
-      ok(`Imported: ${r.created} new, ${r.updated} updated${r.skipped ? `, ${r.skipped} skipped` : ''}`);
+      ok(`Imported: ${r.created} new, ${r.updated} updated${r.skipped ? `, ${r.skipped} skipped` : ''}${r.prefixed ? `, ${r.prefixed} unit codes prefixed with the building code` : ''}`);
       setRows([]); setPreview(null); setFileName('');
       onImported();
     } catch (e) { err(e); } finally { setBusy(false); }

@@ -150,3 +150,5 @@ legacy-nextjs/               # แอปเวอร์ชันแรก (Next.
 ## Permissions
 
 กำหนดสิทธิ์รายผู้ใช้ (โครงการ/ตึก/ฟังก์ชัน) และ templates ที่เมนู Permission Management — ดู [docs/permissions.md](docs/permissions.md)
+
+`npm run mango:sync` ซิงก์ราคา/สถานะห้องจาก Mango RE เข้า Booking ตามตาราง — ดู [docs/mango-re.md](docs/mango-re.md) ข้อ 8

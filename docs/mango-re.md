@@ -187,6 +187,22 @@ printf %s "$BOOKING_PASSWORD" | gcloud secrets create booking-sync-password --da
 unset MANGO_USER MANGO_PASS BOOKING_USER BOOKING_PASSWORD
 ```
 
+ให้สิทธิ์ service account อ่าน secret — **ข้ามขั้นนี้ไม่ได้** ไม่งั้น Job จะ deploy ไม่ผ่านด้วย
+`Permission denied on secret ... must be granted the 'Secret Manager Secret Accessor' role`
+
+```bash
+SA=booking-run@$PROJECT_ID.iam.gserviceaccount.com
+
+for S in mango-sync-user mango-sync-password booking-sync-user booking-sync-password; do
+  gcloud secrets add-iam-policy-binding $S \
+    --project=$PROJECT_ID \
+    --member="serviceAccount:$SA" \
+    --role="roles/secretmanager.secretAccessor"
+done
+```
+
+การสร้าง secret ไม่ได้ให้สิทธิ์อ่านกับใครโดยอัตโนมัติ แม้แต่ service account ที่จะใช้มันเอง
+
 สร้าง Job (รอบแรกตั้ง `DRY_RUN=1` ไว้ก่อน)
 
 ```bash
@@ -270,6 +286,18 @@ Job ที่ยังไม่ถูกสร้างจะถูกข้า�
 ```bash
 gcloud run jobs update mango-room-sync --region=$REGION --image=$IMAGE
 ```
+
+### ปัญหาที่เจอบ่อย
+
+| อาการ | สาเหตุ | แก้ |
+| --- | --- | --- |
+| `Job [mango-room-sync] could not be found` | อยู่ผิดโปรเจกต์ | `gcloud config get-value project` ต้องเป็น `ctn-booking` ไม่ใช่ `gtg-crm-499607` ซึ่งเป็นของ Agency Care |
+| `Permission denied on secret` | service account ยังไม่มีสิทธิ์อ่าน secret | รันบล็อก `add-iam-policy-binding` ข้างบน |
+| Job ขึ้น ✗ ใน `gcloud run jobs list` | revision ล่าสุด deploy ไม่สำเร็จ | แก้สาเหตุแล้วสั่ง `update` ซ้ำ ไม่ต้องลบ Job ทิ้ง |
+| `sed: can't read docs/mango-re.md` | ไม่ได้อยู่ในโฟลเดอร์โปรเจกต์ | `cd ~/booking` ก่อน |
+
+**ตรวจโปรเจกต์ทุกครั้งก่อนสั่งอะไรที่เขียนข้อมูล** โปรเจกต์ `gtg-crm-499607` คือระบบ Agency Care
+ซึ่งตกลงกันว่าจะไม่ไปแตะอะไรทั้งสิ้น
 
 ## 9. สถานะ Holding — Api/Public/LastTransaction
 

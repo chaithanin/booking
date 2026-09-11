@@ -234,8 +234,15 @@ GET Api/Public/LastTransaction?maincode=MG1&pre_event2=<รหัสโครง
 read -p  'Mango user: ' MANGO_USER
 read -sp 'Mango pass: ' MANGO_PASS; echo
 export MANGO_USER MANGO_PASS
+
+node scripts/mango-last-transaction.mjs              # ดูรหัสโครงการทั้งหมดก่อน
+PROJECT=all node scripts/mango-last-transaction.mjs  # ไล่ดูทุกโครงการ
 PROJECT=2026001 node scripts/mango-last-transaction.mjs
 ```
+
+รันเปล่าๆ จะพิมพ์รายชื่อโครงการพร้อมรหัส `pre_event2` ที่บัญชีนั้นเห็น เพราะรหัสที่คัดลอกมาจาก URL
+ของหน้าจอหนึ่งอาจไม่ใช่โครงการที่ต้องการ ถ้าได้ 0 แถว สคริปต์จะพิมพ์ HTTP status, content-type
+และข้อความดิบ 300 ตัวแรกให้ดูว่าเป็นเพราะรหัสผิด สิทธิ์ไม่พอ หรือรูปแบบข้อมูลต่างจากที่คาด
 
 สคริปต์จะพิมพ์ชื่อคอลัมน์ทั้งหมด คอลัมน์ที่เดาว่าเป็นรหัสยูนิต/สถานะ จำนวนแต่ละสถานะ และจำนวนยูนิตที่เป็น
 Holding แล้วเขียน `mango-last-transaction.json` (ปิดบังชื่อลูกค้า/เบอร์โทรแล้ว)

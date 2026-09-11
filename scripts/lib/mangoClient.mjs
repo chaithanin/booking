@@ -36,12 +36,17 @@ export function createMangoClient(opts) {
     } finally { clearTimeout(t); }
   }
 
-  async function getJson(path, params = {}) {
+  /** ข้อความดิบของคำขอ GET ล่าสุด (ไว้ดูตอน endpoint ตอบ 0 แถวแล้วไม่รู้ว่าเพราะอะไร) */
+  let lastRaw = { path: "", url: "", status: 0, contentType: "", body: "" };
+  const lastResponse = () => lastRaw;
+
+  async function getJson(path, params = {}, headers = {}) {
     const url = new URL(`${BASE}/${path.replace(/^\//, "")}`);
     for (const [k, v] of Object.entries(params)) url.searchParams.set(k, String(v));
-    const res = await request(url.toString());
+    const res = await request(url.toString(), { headers });
     const text = await res.text();
     const ct = res.headers.get("content-type") || "";
+    lastRaw = { path, url: url.toString(), status: res.status, contentType: ct, body: text };
     if (!res.ok) throw new Error(`GET ${path} → HTTP ${res.status} ${text.slice(0, 200)}`);
     if (!/json/i.test(ct)) throw new Error(`GET ${path} ไม่ได้ตอบ JSON (${ct || "no content-type"}; session หลุดหรือไม่มีสิทธิ์?) ${text.slice(0, 120).replace(/\s+/g, " ")}`);
     return unwrap(JSON.parse(text), path);
@@ -133,8 +138,24 @@ export function createMangoClient(opts) {
    * @param {string} preEvent2 รหัสโครงการ เช่น 2026001
    */
   async function fetchLastTransaction(preEvent2, preEvent = "") {
-    return getJson("Api/Public/LastTransaction", { maincode: MAINCODE, pre_event2: preEvent2, pre_event: preEvent });
+    // หน้าเว็บที่เรียก endpoint นี้อยู่ในโมดูล REWEB และส่ง Referer ของหน้ารายการยูนิตมาด้วย
+    if (!jar.has("re_module")) jar.set("re_module", "REWEB");
+    const referer = `${BASE}/rex_trn_sale/trn_sale_020100_show_units?pre_event2=${encodeURIComponent(preEvent2)}`;
+    return getJson("Api/Public/LastTransaction", { maincode: MAINCODE, pre_event2: preEvent2, pre_event: preEvent }, { Referer: referer });
   }
 
-  return { base: BASE, maincode: MAINCODE, request, getJson, checkAuth, login, fetchDatasets, fetchLastTransaction };
+  /** รายชื่อโครงการพร้อมรหัส pre_event2 (ไว้หาว่ารหัสของโครงการที่ต้องการคืออะไร) */
+  async function listProjects() {
+    const data = await getJson("RE/MasterX/ProjectData_ProjectModal", { show_zero_unit: "Y", show_unit: "N", text: "", skip: 0, take: "" });
+    const rows = Array.isArray(data) ? data : Object.values(data || {}).find((v) => Array.isArray(v)) || [];
+    const seen = new Map();
+    for (const r of rows) {
+      const code = String(r?.pre_event2 ?? "").trim();
+      if (!code || seen.has(code)) continue;
+      seen.set(code, { code, name: String(r?.pre_des ?? "").trim() });
+    }
+    return [...seen.values()];
+  }
+
+  return { base: BASE, maincode: MAINCODE, jar, request, getJson, checkAuth, login, fetchDatasets, fetchLastTransaction, listProjects, lastResponse };
 }

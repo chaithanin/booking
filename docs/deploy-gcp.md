@@ -9,7 +9,7 @@
 | Migration / seed | **Cloud Run Jobs** `booking-migrate`, `booking-seed` | ใช้ image เดียวกับเว็บ รันคำสั่ง `prisma migrate deploy` / `node prisma/seed.mjs` |
 | Image | **Artifact Registry** repo `booking` | สร้างโดย Cloud Build |
 | ความลับ | **Secret Manager** `booking-database-url`, `booking-session-secret` | ฉีดเข้า Cloud Run เป็น env var |
-| CI/CD | **Cloud Build** (`cloudbuild.yaml`) | build → push → migrate → deploy |
+| CI/CD | **Cloud Build** (`cloudbuild.yaml`) | build → push → migrate → deploy → verify → ชี้ Job งานซิงก์ไป image ใหม่ |
 
 ## โดเมน
 
@@ -77,7 +77,11 @@ Pull Request ──► GitHub Actions (CI)            merge เข้า main �
   ถ้าขั้นไหนล้ม PR จะขึ้นกากบาท ไม่ควร merge จนกว่าจะเขียว
 - **CD** (`cloudbuild.yaml`) รันโดย trigger เมื่อมี commit ใหม่บน `main` เท่านั้น
   ทุก build จะรัน `prisma migrate deploy` ก่อน deploy ถ้า migration ล้มจะไม่ deploy เวอร์ชันใหม่
-  และขั้นสุดท้าย `verify` จะ curl `/api/health` ของ service ถ้าไม่ตอบ `"db":"ok"` build จะ FAIL
+  ขั้น `verify` จะ curl `/api/health` ของ service ถ้าไม่ตอบ `"db":"ok"` build จะ FAIL
+  และขั้นสุดท้าย `sync-jobs` ชี้ Cloud Run Job ของงานซิงก์ (`mango-room-sync`, `agency-care-sync`)
+  ไป image ใหม่ให้เอง ทำหลังผ่าน health check แล้วเท่านั้น อัปเดตเฉพาะ image
+  ส่วน env, secret, ตารางเวลา และ service account คงเดิม
+  Job ที่ยังไม่ถูกสร้างจะถูกข้าม ไม่ทำให้ build ล้ม — แก้รายชื่อได้ที่ substitution `_SYNC_JOBS`
 - สถานะ: [Actions](https://github.com/chaithanin/booking/actions) และ
   [Cloud Build history](https://console.cloud.google.com/cloud-build/builds?project=ctn-booking)
 

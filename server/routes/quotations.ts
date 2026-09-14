@@ -2,6 +2,7 @@ import { Router } from "express";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db";
 import { requireAuth, requireFunction, type AuthedRequest } from "../auth";
+import { checkRoomAvailableInMango, mangoCheckMode } from "../lib/mangoAvailability";
 
 export const quotationsRouter = Router();
 
@@ -46,12 +47,55 @@ quotationsRouter.get("/api/quotations/exists", requireAuth, async (req, res) => 
   res.json({ exists: !!found });
 });
 
+/** หาอาคารของห้องจากฐานข้อมูล Booking เพื่อให้จับคู่กับ Mango ได้แม่นขึ้น (เลขห้องซ้ำกันข้ามอาคารได้) */
+async function buildingOf(project: string, unit: string) {
+  if (!project || !unit) return "";
+  const row = await prisma.room.findFirst({ where: { project, room: unit }, select: { building: true } });
+  return row?.building ?? "";
+}
+
+/**
+ * ตรวจกับ Mango ว่าห้องยังว่างอยู่ไหม ก่อนออกใบเสนอราคา
+ * ใช้ก่อนบันทึกจริง และให้หน้าจอเรียกล่วงหน้าเพื่อเตือนผู้ใช้ตั้งแต่เลือกห้อง
+ */
+quotationsRouter.get("/api/quotations/room-status", requireAuth, async (req, res) => {
+  const project = String(req.query.project ?? "").trim();
+  const unit = String(req.query.unit ?? "").trim();
+  const building = String(req.query.building ?? "").trim() || (await buildingOf(project, unit));
+  const result = await checkRoomAvailableInMango(project, unit, building);
+  res.json({ status: "success", data: { project, unit, building, mode: mangoCheckMode(), ...result } });
+});
+
 quotationsRouter.post("/api/quotations", requireAuth, async (req: AuthedRequest, res) => {
   const b = req.body ?? {};
   const quotationNo = String(b.QuotationNo ?? "").trim();
   if (!quotationNo) return res.status(400).json({ error: "QuotationNo required" });
   if (await prisma.quotation.findUnique({ where: { quotationNo } })) return res.status(409).json({ error: "Quotation number already exists" });
   const s = (k: string) => String(b[k] ?? "");
+
+  // ห้ามออกใบเสนอราคาให้ห้องที่ไม่ว่างแล้วใน Mango — Mango เป็นต้นทางความจริงของสถานะห้อง
+  const mode = mangoCheckMode();
+  if (mode !== "off") {
+    const project = s("Project");
+    const unit = s("Unit");
+    const check = await checkRoomAvailableInMango(project, unit, await buildingOf(project, unit));
+    if (check.checked && check.available === false) {
+      return res.status(409).json({
+        error: `ออกใบเสนอราคาไม่ได้ ห้อง ${unit} ${check.reason}`,
+        code: "MANGO_ROOM_NOT_AVAILABLE",
+        mango: check,
+      });
+    }
+    if (!check.checked && mode === "strict") {
+      return res.status(503).json({
+        error: `ตรวจสถานะห้องกับ Mango ไม่ได้ จึงยังออกใบเสนอราคาไม่ได้ (${check.reason})`,
+        code: "MANGO_CHECK_UNAVAILABLE",
+        mango: check,
+      });
+    }
+    if (!check.checked) console.warn(`[quotation] ข้ามการตรวจกับ Mango: ${check.reason}`);
+  }
+
   const q = await prisma.quotation.create({
     data: {
       project: s("Project"),

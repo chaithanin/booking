@@ -121,6 +121,28 @@ export const checkQuotationExists = async (quotationNo: string): Promise<boolean
   }
 };
 
+export interface MangoRoomStatus {
+  checked: boolean;
+  available: boolean | null;
+  mangoStatus: string;
+  status: string | null;
+  reason: string;
+  mode: 'on' | 'off' | 'strict';
+}
+
+/** ถามเซิร์ฟเวอร์ว่าห้องนี้ยังว่างใน Mango ไหม ใช้เตือนผู้ใช้ก่อนกรอกใบเสนอราคาจนจบ */
+export const checkRoomStatusInMango = async (project: string, unit: string, building = ''): Promise<MangoRoomStatus | null> => {
+  if (!project || !unit) return null;
+  try {
+    const qs = new URLSearchParams({ project, unit, ...(building ? { building } : {}) });
+    const res = await apiFetch<{ data: MangoRoomStatus }>(`/api/quotations/room-status?${qs}`);
+    return res?.data ?? null;
+  } catch (e) {
+    console.warn('checkRoomStatusInMango failed', e);
+    return null;
+  }
+};
+
 export const saveQuotation = async (data: QuotationData): Promise<boolean> => {
   try {
     await apiFetch('/api/quotations', { method: 'POST', body: JSON.stringify(data) });

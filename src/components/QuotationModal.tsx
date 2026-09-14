@@ -5,7 +5,7 @@ import { formatCurrency, formatDisplayPrice, getRoomPrice } from '../lib/utils';
 import { MAX_DISCOUNT, applyDiscount, clampDiscount, parseDiscountFromRemark } from '../lib/quotation';
 import { getFloorPlanUrl } from '../lib/utils';
 import { getRoomPreview } from './RoomDetailsModal';
-import { saveQuotation, checkQuotationExists, QuotationData } from '../services/api';
+import { saveQuotation, checkQuotationExists, checkRoomStatusInMango, QuotationData, MangoRoomStatus } from '../services/api';
 import { apiFetch } from '../lib/apiClient';
 import { submitQuotationApproval } from '../services/quotationApproval';
 import { toCanvas } from 'html-to-image';
@@ -118,6 +118,7 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
     }
   }, [availableProjects, manualProject]);
 
+
   const availableRoomsInProject = allRooms ? allRooms.filter(r => r.Project === manualProject && r.Status === 'Available') : [];
   const availableBuildings = Array.from(new Set(availableRoomsInProject.map(r => r.Building).filter(Boolean)))
     .filter(b => String(b).trim() !== '')
@@ -136,6 +137,24 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
 
   // Generate Quotation Number
   const currentProjectName = activeRoom?.Project || manualProject;
+
+  // ตรวจกับ Mango ว่าห้องยังว่างอยู่ไหม — เตือนตั้งแต่เลือกห้อง ไม่ต้องรอจนกดบันทึกแล้วถูกปฏิเสธ
+  const [mangoStatus, setMangoStatus] = useState<MangoRoomStatus | null>(null);
+  const [mangoChecking, setMangoChecking] = useState(false);
+  const checkProject = activeRoom?.Project || manualProject;
+  const checkUnit = activeRoom?.Room || manualRoom;
+  const checkBuilding = activeRoom?.Building || manualBuilding;
+  React.useEffect(() => {
+    let cancelled = false;
+    if (!checkProject || !checkUnit) { setMangoStatus(null); return; }
+    setMangoChecking(true);
+    checkRoomStatusInMango(checkProject, checkUnit, checkBuilding).then((r) => {
+      if (!cancelled) { setMangoStatus(r); setMangoChecking(false); }
+    });
+    return () => { cancelled = true; };
+  }, [checkProject, checkUnit, checkBuilding]);
+  const mangoBlocks = mangoStatus?.checked === true && mangoStatus.available === false;
+
   
   React.useEffect(() => {
     if (currentProjectName === 'Project LUMINA' && quota === 'Foreigner') {
@@ -255,7 +274,9 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
         return;
       }
 
-      await saveQuotation(quotationData);
+      // เซิร์ฟเวอร์เป็นคนตัดสินใจสุดท้าย ถ้าไม่ผ่าน (เช่น Mango บอกว่าห้องไม่ว่างแล้ว) ต้องไม่ออกไฟล์ PDF ตามมา
+      const saved = await saveQuotation(quotationData);
+      if (!saved) { setIsSaving(false); return; }
       setIsSaved(true);
 
       // Generate and download PDF
@@ -489,6 +510,28 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
                   ))}
                 </select>
               </div>
+
+              {(mangoChecking || mangoStatus) && (
+                <div className="col-span-2">
+                  {mangoChecking ? (
+                    <div className="text-[11px] text-slate-500 border border-slate-200 bg-slate-50 rounded p-2">
+                      กำลังตรวจสถานะห้องกับ Mango…
+                    </div>
+                  ) : mangoBlocks ? (
+                    <div className="text-[11px] font-bold text-rose-700 border border-rose-300 bg-rose-50 rounded p-2">
+                      {mangoStatus?.reason} — ออกใบเสนอราคาห้องนี้ไม่ได้
+                    </div>
+                  ) : mangoStatus?.checked && mangoStatus.available ? (
+                    <div className="text-[11px] text-emerald-700 border border-emerald-200 bg-emerald-50 rounded p-2">
+                      ตรวจกับ Mango แล้ว ห้องยังว่างอยู่
+                    </div>
+                  ) : mangoStatus?.checked === false ? (
+                    <div className="text-[11px] text-amber-700 border border-amber-200 bg-amber-50 rounded p-2">
+                      ตรวจกับ Mango ไม่ได้ ({mangoStatus.reason})
+                    </div>
+                  ) : null}
+                </div>
+              )}
 
               <div className="col-span-2">
                 <label className="block text-xs font-bold mb-1">Room <span className="text-red-500">*</span></label>

@@ -617,3 +617,9 @@ gcloud run services update booking --region=asia-southeast1 \
 ```
 
 service account `booking-run` มีสิทธิ์อ่าน secret ทั้งสองอยู่แล้ว (ทำไว้ตอนตั้ง Job)
+
+คำสั่งข้างบนใช้ตอนตั้งครั้งแรกหรือตอนแก้ด่วน ส่วนการ deploy ปกติ `cloudbuild.yaml` ใส่ให้เองแล้ว
+
+> `--set-secrets` **แทนที่รายการ secret ทั้งหมด ไม่ใช่เพิ่มเข้าไป** ถ้าเพิ่ม secret ใหม่ให้บริการ
+> ต้องใส่ในบรรทัด `--set-secrets` ของ `cloudbuild.yaml` ด้วย ไม่งั้น deploy ครั้งถัดไปจะลบทิ้งเงียบๆ
+> และการตรวจก่อนออกใบเสนอราคาจะหยุดทำงานโดยไม่มีใครรู้

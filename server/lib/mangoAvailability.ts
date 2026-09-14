@@ -35,7 +35,7 @@ const TTL_MS = Math.max(0, Number(env("MANGO_CHECK_TTL_MS", "120000")) || 120000
 const PROJECT_TTL_MS = 60 * 60 * 1000;
 
 type MapIndex = ReturnType<typeof indexMapStatuses>;
-let projectCache: { at: number; byBookingName: Map<string, string> } | null = null;
+let projectCache: { at: number; projects: { code: string; name: string }[] } | null = null;
 const mapCache = new Map<string, { at: number; index: MapIndex }>();
 
 const fresh = (at: number, ttl: number) => Date.now() - at < ttl;
@@ -51,23 +51,42 @@ function newClient() {
   });
 }
 
+/**
+ * ชื่อโครงการย่อให้เทียบกันได้: ตัดคำว่า "Project" นำหน้า แล้วเหลือแต่ตัวอักษรกับตัวเลข
+ *   "Project LOVEIT" → "loveit" · "Love It Wongamat Beach Pattaya" → "loveitwongamatbeachpattaya"
+ */
+const squashName = (s: unknown) =>
+  String(s ?? "").trim().toLowerCase().replace(/^project\s+/, "").replace(/[^a-z0-9]/g, "");
+
+/**
+ * จับคู่ชื่อโครงการฝั่ง Booking กับรายการโครงการของ Mango
+ *
+ * เทียบตรงตัวไม่พอ เพราะชื่อสองฝั่งยาวไม่เท่ากัน: Booking ใช้ "Project LOVEIT"
+ * ส่วน Mango ใช้ "Love It Wongamat Beach Pattaya" และตาราง MANGO_PROJECT_MAP
+ * มีคีย์ที่ลงท้ายด้วย " - d" ซึ่งไม่ตรงกับชื่อที่ listProjects ส่งกลับมา
+ * จึงยอมให้ฝั่งใดฝั่งหนึ่งเป็นคำขึ้นต้นของอีกฝั่งได้ (ต้องยาวอย่างน้อย 4 ตัวอักษร กันจับคู่มั่ว)
+ */
+export function matchProjectCode(project: string, mangoProjects: { code: string; name: string }[]): string | null {
+  const target = squashName(project);
+  if (target.length < 3) return null;
+  const hit = (c: string) =>
+    c === target || (Math.min(c.length, target.length) >= 4 && (c.startsWith(target) || target.startsWith(c)));
+  for (const p of mangoProjects ?? []) {
+    const mapped = MANGO_PROJECT_MAP[norm(p.name)];
+    const candidates = [squashName(p.name), mapped ? squashName(mapped) : ""].filter(Boolean);
+    if (candidates.some(hit)) return p.code;
+  }
+  return null;
+}
+
 /** ชื่อโครงการฝั่ง Booking → รหัส pre_event2 ของ Mango (อ่านจาก Mango เอง ไม่ฝังรหัสไว้ในโค้ด) */
 async function projectCodeOf(project: string): Promise<string | null> {
-  if (projectCache && fresh(projectCache.at, PROJECT_TTL_MS)) {
-    return projectCache.byBookingName.get(norm(project)) ?? null;
+  if (!projectCache || !fresh(projectCache.at, PROJECT_TTL_MS)) {
+    const client = newClient();
+    await client.login();
+    projectCache = { at: Date.now(), projects: await client.listProjects() };
   }
-  const client = newClient();
-  await client.login();
-  const rows = await client.listProjects();
-  const byBookingName = new Map<string, string>();
-  for (const p of rows) {
-    const mangoName = norm(p.name);
-    const bookingName = MANGO_PROJECT_MAP[mangoName] ?? p.name;
-    byBookingName.set(norm(bookingName), p.code);
-    byBookingName.set(mangoName, p.code);
-  }
-  projectCache = { at: Date.now(), byBookingName };
-  return byBookingName.get(norm(project)) ?? null;
+  return matchProjectCode(project, projectCache.projects);
 }
 
 /** ดัชนีสถานะของโครงการหนึ่ง เก็บแคชสั้นๆ เพื่อไม่ให้ยิง Mango ทุกครั้งที่กดออกใบเสนอราคา */

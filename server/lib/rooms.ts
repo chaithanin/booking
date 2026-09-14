@@ -33,6 +33,32 @@ export interface ClientRoom {
 
 export const ROOM_STATUSES = ["Available", "Reserved", "Pending", "Waiting Payment", "Booked"] as const;
 
+/** สถานะที่ถือว่าเป็น "การกันห้องระหว่างทำรายการ" และมีกำหนดหมดอายุ */
+export const HOLD_STATUSES = ["Pending", "Waiting Payment"] as const;
+
+/**
+ * ห้องนี้เป็นการกันห้องที่ค้างจริงไหม
+ *
+ * เดิมระบบปล่อยห้องที่ค้าง Pending/Waiting Payment เกิน 10 นาทีกลับเป็น Available ทุกครั้งที่มีคนเปิดหน้าห้อง
+ * แต่ตัวซิงก์ Mango ก็เขียนสถานะเหล่านี้เหมือนกัน เช่น "สัญญา" ของ Mango → Waiting Payment
+ * ซึ่งเป็นสถานะระยะยาว ไม่ใช่การกันห้องชั่วคราว ผลคือห้องเด้งกลับเป็นว่างทุก 10 นาที
+ * แล้วซิงก์รอบถัดไปก็เขียนกลับ วนอยู่แบบนั้น และการปล่อยห้องยังล้างชื่อลูกค้าทิ้งด้วย
+ *
+ * การกันห้องจริงต้องมีร่องรอยของการทำรายการ: ชื่อลูกค้า เบอร์โทร เลขที่จอง หรือการล็อกโดยผู้ใช้
+ * ห้องที่ไม่มีอะไรเลยคือสถานะที่ระบบอื่นเขียนไว้ ไม่ใช่ของค้าง จึงไม่ต้องปล่อย
+ */
+export function isStaleHold(
+  room: { status: string; lastUpdate: Date | string; customer?: string; mobile?: string; bookingId?: string; lockedBy?: string | null },
+  cutoff: Date,
+): boolean {
+  if (!HOLD_STATUSES.includes(room.status as (typeof HOLD_STATUSES)[number])) return false;
+  const at = room.lastUpdate instanceof Date ? room.lastUpdate : new Date(room.lastUpdate);
+  if (!(at.getTime() < cutoff.getTime())) return false;
+  const held = [room.customer, room.mobile, room.bookingId].some((v) => String(v ?? "").trim() !== "")
+    || String(room.lockedBy ?? "").trim() !== "";
+  return held;
+}
+
 const INACTIVE_SUFFIX = /[\s\-–—]*\(?\b(?:NO\s*ACTIVE|NO\s*ACTVE|NOT\s*ACTIVE|INACTIVE|IN\s*ACTIVE)\b\)?\s*$/i;
 
 /**

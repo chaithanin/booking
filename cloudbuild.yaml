@@ -57,7 +57,9 @@ steps:
       - --allow-unauthenticated
       - --port=8080
       - --set-cloudsql-instances=${PROJECT_ID}:${_REGION}:${_SQL_INSTANCE}
-      - --set-secrets=DATABASE_URL=booking-database-url:latest,SESSION_SECRET=booking-session-secret:latest
+      # --set-secrets แทนที่รายการทั้งหมด ไม่ใช่เพิ่มเข้าไป — ทุก secret ที่บริการต้องใช้ต้องอยู่ในบรรทัดนี้
+      # MANGO_* ใช้ตรวจสถานะห้องกับ Mango ก่อนออกใบเสนอราคา ถ้าตกหล่นการตรวจจะเงียบไปเฉยๆ
+      - --set-secrets=DATABASE_URL=booking-database-url:latest,SESSION_SECRET=booking-session-secret:latest,MANGO_USER=mango-sync-user:latest,MANGO_PASS=mango-sync-password:latest
       - --service-account=${_SERVICE_ACCOUNT}@${PROJECT_ID}.iam.gserviceaccount.com
       - --min-instances=0
       - --max-instances=3

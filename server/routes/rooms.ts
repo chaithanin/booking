@@ -4,7 +4,7 @@ import { prisma } from "../db";
 import { optionalAuth, requireAdmin, requireAuth, requireFunction, type AuthedRequest } from "../auth";
 import { createHash } from "node:crypto";
 import { buildBookingEvent, enqueueBookingEvent, scheduleDelivery } from "../lib/webhooks";
-import { FQ_LIMIT_PERCENT, INACTIVE_NOTE, canonicalProjectName, disambiguateRoomCodes, isQuotaControlled, normalizeImportRow, normalizeStatus, pickProvided, planShortRoomCodes, providedFields, toClientRoom } from "../lib/rooms";
+import { FQ_LIMIT_PERCENT, HOLD_STATUSES, INACTIVE_NOTE, canonicalProjectName, disambiguateRoomCodes, isQuotaControlled, normalizeImportRow, normalizeStatus, pickProvided, planShortRoomCodes, providedFields, toClientRoom } from "../lib/rooms";
 import { buildingResolver } from "../lib/projects";
 
 export const roomsRouter = Router();
@@ -13,12 +13,27 @@ const HOLD_MINUTES = Number(process.env.BOOKING_HOLD_MINUTES || 10);
 const LOCK_MINUTES = 2;
 const BOOKING_STATUSES = ["Pending", "Waiting Payment", "Booked"];
 
-/** คืนสถานะห้องที่ค้าง Pending / Waiting Payment เกินกำหนดให้กลับเป็น Available (เหมือน logic 10 นาทีของระบบเดิม) */
+/**
+ * คืนสถานะห้องที่ค้าง Pending / Waiting Payment เกินกำหนดให้กลับเป็น Available (เหมือน logic 10 นาทีของระบบเดิม)
+ *
+ * ปล่อยเฉพาะห้องที่มีร่องรอยการทำรายการจริง (ชื่อลูกค้า เบอร์โทร เลขที่จอง หรือถูกล็อกอยู่)
+ * เพราะตัวซิงก์ Mango เขียนสถานะเดียวกันนี้ให้ห้องที่ทำสัญญาแล้ว ซึ่งเป็นสถานะระยะยาว ไม่ใช่ของค้าง
+ * ดู isStaleHold() สำหรับเหตุผลเต็ม
+ */
 async function expireStaleHolds() {
   if (HOLD_MINUTES <= 0) return;
   const cutoff = new Date(Date.now() - HOLD_MINUTES * 60 * 1000);
   const stale = await prisma.room.findMany({
-    where: { status: { in: ["Pending", "Waiting Payment"] }, lastUpdate: { lt: cutoff } },
+    where: {
+      status: { in: [...HOLD_STATUSES] },
+      lastUpdate: { lt: cutoff },
+      OR: [
+        { customer: { not: "" } },
+        { mobile: { not: "" } },
+        { bookingId: { not: "" } },
+        { lockedBy: { not: null } },
+      ],
+    },
   });
   if (stale.length === 0) return;
   await prisma.$transaction(async (tx) => {

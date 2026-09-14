@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Room as DbRoom } from "@prisma/client";
-import { canonicalProjectName, maskClientRoom, normalizeImportRow, normalizeStatus, pickProvided, providedFields, toClientRoom, disambiguateRoomCodes, planShortRoomCodes } from "./rooms";
+import { canonicalProjectName, disambiguateRoomCodes, isStaleHold, maskClientRoom, normalizeImportRow, normalizeStatus, pickProvided, planShortRoomCodes, providedFields, toClientRoom } from "./rooms";
 
 const dbRoom = (over: Partial<DbRoom> = {}): DbRoom => ({
   id: "r1", project: "Project LOVEIT", building: "A", floor: "1", room: "A101", status: "Booked", size: "26", sizeValue: 26, view: "",
@@ -160,5 +160,34 @@ describe("planShortRoomCodes", () => {
     const plan = planShortRoomCodes([room("LUMINA", "PLOT 7"), room("LUMINA", "L7")]);
     expect(plan.renames).toEqual([]);
     expect(plan.unchanged).toBe(2);
+  });
+});
+
+describe("isStaleHold", () => {
+  const old = new Date("2026-09-14T00:00:00Z");
+  const cutoff = new Date("2026-09-14T01:00:00Z");
+  const fresh = new Date("2026-09-14T02:00:00Z");
+  const base = { status: "Waiting Payment", lastUpdate: old, customer: "", mobile: "", bookingId: "", lockedBy: null };
+
+  it("ปล่อยห้องที่มีร่องรอยการจองและค้างเกินกำหนด", () => {
+    expect(isStaleHold({ ...base, customer: "สมชาย" }, cutoff)).toBe(true);
+    expect(isStaleHold({ ...base, mobile: "0812345678" }, cutoff)).toBe(true);
+    expect(isStaleHold({ ...base, bookingId: "BK-1" }, cutoff)).toBe(true);
+    expect(isStaleHold({ ...base, lockedBy: "user-1" }, cutoff)).toBe(true);
+  });
+  it("ไม่ปล่อยห้องที่ไม่มีร่องรอยการจอง — เป็นสถานะที่ตัวซิงก์เขียนไว้ ไม่ใช่ของค้าง", () => {
+    expect(isStaleHold(base, cutoff)).toBe(false);
+    expect(isStaleHold({ ...base, status: "Pending" }, cutoff)).toBe(false);
+  });
+  it("ไม่ปล่อยห้องที่ยังไม่เกินกำหนด", () => {
+    expect(isStaleHold({ ...base, customer: "สมชาย", lastUpdate: fresh }, cutoff)).toBe(false);
+  });
+  it("ไม่แตะสถานะอื่น", () => {
+    for (const status of ["Available", "Reserved", "Booked"]) {
+      expect(isStaleHold({ ...base, status, customer: "สมชาย" }, cutoff)).toBe(false);
+    }
+  });
+  it("รับ lastUpdate ที่เป็นสตริงได้", () => {
+    expect(isStaleHold({ ...base, customer: "สมชาย", lastUpdate: old.toISOString() }, cutoff)).toBe(true);
   });
 });

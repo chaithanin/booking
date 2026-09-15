@@ -63,7 +63,7 @@ import {
 } from "lucide-react";
 import { MangoDataView } from './components/MangoDataView';
 import { UserPermissionManager } from "./components/UserPermissionManager";
-import { UserPermissionConfig, filterRoomsByUserPermission, getUserPermissionsFromFirebase } from "./services/userPermission";
+import { UserPermissionConfig, filterRoomsByUserPermission, getUserPermissionsFromFirebase, isReadOnlyConfig } from "./services/userPermission";
 import { ProjectDashboardModal } from "./components/ProjectDashboardModal";
 import {
   getAssignedProjectsForAgency,
@@ -72,7 +72,7 @@ import {
   filterUnitsByAgencyPermission,
   AgencyProjectPermission
 } from "./services/agencyPermission";
-import { Compass, ShieldCheck, FolderKanban } from "lucide-react";
+import { Compass, ShieldCheck, FolderKanban, Eye } from "lucide-react";
 import { ProjectManagement } from "./components/projects/ProjectManagement";
 import { ProjectPlanView } from "./components/projects/ProjectPlanView";
 import { IntegrationKeys } from "./components/IntegrationKeys";
@@ -1725,8 +1725,24 @@ export default function App() {
     return !!userPermissions.functions[fnId];
   };
 
+  /**
+   * โหมดตรวจสอบ (Audit): เห็นทุกเมนูและทุกข้อมูล แต่แก้ไขอะไรไม่ได้
+   * เซิร์ฟเวอร์เป็นคนบังคับจริง (server/lib/readOnly.ts) ตรงนี้แค่ปิดปุ่มไม่ให้ผู้ใช้เข้าไปเจอ 403
+   */
+  const isAuditMode = isReadOnlyConfig(userPermissions);
+  const canWrite = (fnId: string) => !isAuditMode && hasPermission(fnId);
+  /** เหมือน canWrite แต่ใช้กับจุดที่เดิมเช็คธงตรง ๆ (ไม่มีสิทธิ์ที่ตั้งไว้ = ทำไม่ได้) */
+  const canWriteFlag = (fnId: string) => !isAuditMode && (!!saleUser?.isAdmin || !!userPermissions?.functions?.[fnId]);
+
   return (
     <div className="flex flex-col h-screen overflow-hidden font-sans relative print:h-auto print:overflow-visible print:bg-white">
+      {/* โหมดตรวจสอบ (Audit) — บอกให้ชัดว่าดูได้อย่างเดียว จะได้ไม่งงว่าทำไมกดแก้ไขไม่ได้ */}
+      {isAuditMode && (
+        <div className="shrink-0 bg-amber-100 border-b border-amber-300 text-amber-900 text-xs font-bold px-4 py-1.5 flex items-center justify-center gap-2 print:hidden">
+          <Eye size={14} />
+          โหมดตรวจสอบ (Audit) — ดูข้อมูลได้ทุกส่วน แต่แก้ไข เพิ่ม หรือลบอะไรไม่ได้
+        </div>
+      )}
       {/* Locked Building Alert */}
       <AnimatePresence>
         {lockedBuildingAlert && (
@@ -2613,11 +2629,11 @@ export default function App() {
                 <RoomManager
                   currentUser={saleUser ? { id: saleUser.id, name: saleUser.name, isAdmin: !!saleUser.isAdmin } : null}
                   can={{
-                    edit: !!saleUser?.isAdmin || !!userPermissions?.functions?.["room.edit"],
-                    price: !!saleUser?.isAdmin || !!userPermissions?.functions?.["room.price_edit"],
-                    status: !!saleUser?.isAdmin || !!userPermissions?.functions?.["room.status_edit"],
-                    remove: !!saleUser?.isAdmin || !!userPermissions?.functions?.["room.delete"],
-                    importExport: !!saleUser?.isAdmin || !!userPermissions?.functions?.["room.import_export"],
+                    edit: canWriteFlag("room.edit"),
+                    price: canWriteFlag("room.price_edit"),
+                    status: canWriteFlag("room.status_edit"),
+                    remove: canWriteFlag("room.delete"),
+                    importExport: canWriteFlag("room.import_export"),
                   }}
                   onRoomsChanged={() => { loadData(); }}
                 />
@@ -2632,7 +2648,7 @@ export default function App() {
                 className="h-full w-full bg-slate-50 overflow-hidden"
               >
                 <ProjectManagement
-                  canManage={!!saleUser?.isAdmin || !!userPermissions?.functions?.["project.manage"]}
+                  canManage={canWriteFlag("project.manage")}
                   onOpenMatrix={openProjectMatrix}
                   onOpenFloorPlan={openProjectPlan}
                   onRoomsChanged={() => { loadData(); }}
@@ -3796,10 +3812,10 @@ export default function App() {
         onClose={() => setSelectedRoom(null)}
         onUpdateStatus={handleUpdateStatus}
         isLoggedIn={!!saleUser}
-        isAdmin={!!saleUser?.isAdmin}
-        canEditImages={hasPermission("room.images")}
-        canQuote={hasPermission("quotation.create")}
-        canDiscount={hasPermission("quotation.discount")}
+        isAdmin={!isAuditMode && !!saleUser?.isAdmin}
+        canEditImages={canWrite("room.images")}
+        canQuote={canWrite("quotation.create")}
+        canDiscount={canWrite("quotation.discount")}
         buildingMap={buildingMap}
         isOtherProject={activeProject === "other"}
       />

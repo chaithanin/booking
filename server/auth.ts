@@ -1,4 +1,5 @@
 import { prisma } from "./db";
+import { READ_ONLY_MESSAGE, hasReadOnlyFlag, isReadOnlyBlocked } from "./lib/readOnly";
 import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import jwt from "jsonwebtoken";
 import type { Request, Response, NextFunction } from "express";
@@ -92,6 +93,26 @@ export async function userHasFunction(user: AuthUser, fnId: string): Promise<boo
   const perm = await prisma.userPermission.findUnique({ where: { userId: user.uid } });
   const functions = (perm?.functions ?? {}) as Record<string, unknown>;
   return functions[fnId] === true;
+}
+
+/**
+ * ด่านโหมดตรวจสอบ: ปฏิเสธทุกคำขอที่เปลี่ยนข้อมูล ถ้าผู้ใช้ถูกตั้งเป็นโหมดตรวจสอบ
+ *
+ * ตั้งไว้ก่อน router ทุกตัว จึงครอบคลุมทุก endpoint รวมถึงอันที่เพิ่มในอนาคต
+ * **ไม่ยกเว้นให้ Admin** เพราะโหมดนี้เป็นข้อจำกัดที่ตั้งใจเปิดให้บัญชีนั้นโดยเฉพาะ
+ * ไม่ใช่สิทธิ์ที่สิทธิ์อื่นที่สูงกว่าจะมาลบล้างได้
+ */
+export async function blockReadOnlyWrites(req: AuthedRequest, res: Response, next: NextFunction) {
+  try {
+    if (!isReadOnlyBlocked(req.method, req.path)) return next();
+    const user = readToken(getBearer(req));
+    if (!user) return next();   // ไม่ได้ล็อกอินด้วย token ของผู้ใช้ (เช่น integration API) → ให้ด่านอื่นจัดการ
+    const perm = await prisma.userPermission.findUnique({ where: { userId: user.uid } });
+    if (!hasReadOnlyFlag(perm?.functions as Record<string, unknown> | undefined)) return next();
+    return res.status(403).json({ error: READ_ONLY_MESSAGE, code: "READ_ONLY_MODE" });
+  } catch (e) {
+    return next(e);
+  }
 }
 
 export function requireFunction(fnId: string) {

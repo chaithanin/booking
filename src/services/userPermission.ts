@@ -144,6 +144,20 @@ export const ALL_FUNCTIONS: PermissionFunction[] = [
 ];
 
 export const FUNCTION_IDS = new Set(ALL_FUNCTIONS.map((f) => f.id));
+
+/**
+ * โหมดตรวจสอบ (Audit) — เห็นทุกฟังก์ชันแต่แก้ไขอะไรไม่ได้เลย
+ *
+ * ตั้งใจไม่ใส่ไว้ใน ALL_FUNCTIONS เพราะนี่ไม่ใช่ "สิทธิ์ที่ได้เพิ่ม" แต่เป็นข้อจำกัดที่ครอบทับ
+ * ถ้าใส่รวมไว้ template ที่เปิดทุกฟังก์ชัน (เช่น Admin) จะกวาดคีย์นี้ติดไปด้วยโดยไม่ตั้งใจ
+ * ค่านี้ต้องตรงกับ READ_ONLY_FUNCTION ใน server/lib/readOnly.ts ซึ่งเป็นด่านที่บังคับจริง
+ */
+export const READ_ONLY_FUNCTION = 'system.read_only';
+
+/** config นี้อยู่ในโหมดตรวจสอบหรือไม่ */
+export const isReadOnlyConfig = (config: Pick<UserPermissionConfig, 'functions'> | null | undefined): boolean =>
+  config?.functions?.[READ_ONLY_FUNCTION] === true;
+
 export const functionsFrom = (ids: string[]): Record<string, boolean> => Object.fromEntries(ids.map((id) => [id, true]));
 const GROUP = (g: string) => ALL_FUNCTIONS.filter((f) => f.group === g).map((f) => f.id);
 
@@ -178,6 +192,11 @@ export const PERMISSION_TEMPLATES: Record<string, PermissionTemplate> = {
   'Quotation Only': { name: 'Quotation Only', description: 'ออกใบเสนอราคาอย่างเดียว', functions: functionsFrom([...VIEW_BASE, 'quotation.view', 'quotation.create']) },
   'Read Only': { name: 'Read Only', description: 'ดูอย่างเดียว: ผังห้องและรายละเอียด ไม่ดาวน์โหลด ไม่ทำรายการ', functions: functionsFrom(['inventory.view', 'inventory.unit_detail']) },
   'Admin': { name: 'Admin', description: 'ทุกฟังก์ชัน รวม Administration', functions: functionsFrom(ALL_FUNCTIONS.map((f) => f.id)) },
+  'Audit': {
+    name: 'Audit',
+    description: 'ผู้ตรวจสอบ: เห็นทุกฟังก์ชันและทุกข้อมูลในระบบ แต่แก้ไข/เพิ่ม/ลบอะไรไม่ได้เลย (เซิร์ฟเวอร์ปฏิเสธทุกคำขอที่เขียนข้อมูล)',
+    functions: { ...functionsFrom(ALL_FUNCTIONS.map((f) => f.id)), [READ_ONLY_FUNCTION]: true },
+  },
 };
 
 /** สรุปสิทธิ์ที่มีผลจริงของ config (ใช้แสดงในแท็บ Advanced และ tooltip) */
@@ -190,8 +209,8 @@ export const summarizePermissions = (config: UserPermissionConfig, catalog: Proj
     const disabledBuildings = cfg?.buildings ? Object.entries(cfg.buildings).filter(([, v]) => v === false).map(([k]) => k) : [];
     return { id, label: entry?.label || id, access: !cfg || cfg.enabled !== false, disabledBuildings };
   });
-  const unknown = Object.keys(config.functions).filter((k) => config.functions[k] && !FUNCTION_IDS.has(k));
-  return { functions: enabledFns.length, totalFunctions: ALL_FUNCTIONS.length, byGroup, projects, unknownFunctions: unknown };
+  const unknown = Object.keys(config.functions).filter((k) => config.functions[k] && k !== READ_ONLY_FUNCTION && !FUNCTION_IDS.has(k));
+  return { functions: enabledFns.length, totalFunctions: ALL_FUNCTIONS.length, byGroup, projects, unknownFunctions: unknown, readOnly: isReadOnlyConfig(config) };
 };
 
 /* ------------------------------------------------------------------ */

@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ShieldAlert, X, Save, Copy, Users, Check, Search, User as UserIcon, Download, Upload, Trash2, Info, RotateCcw, Building2, LayoutGrid, Sparkles, ChevronDown } from 'lucide-react';
+import { ShieldAlert, X, Save, Copy, Users, Check, Search, User as UserIcon, Download, Upload, Trash2, Info, RotateCcw, Building2, LayoutGrid, Sparkles, ChevronDown, Eye } from 'lucide-react';
 import {
   ALL_FUNCTIONS, FUNCTION_GROUPS, PERMISSION_TEMPLATES, UserPermissionConfig, PermissionTemplate, ProjectCatalogEntry,
   buildProjectCatalog, getUserPermissionsFromFirebase, saveUserPermissionsToFirebase, bulkSaveUserPermissions,
-  listCustomTemplates, saveCustomTemplate, deleteCustomTemplate, summarizePermissions,
+  listCustomTemplates, saveCustomTemplate, deleteCustomTemplate, summarizePermissions, READ_ONLY_FUNCTION, isReadOnlyConfig,
 } from '../services/userPermission';
 import { getSalesUsers } from '../constants/sales';
 import { fetchRooms } from '../services/api';
@@ -96,6 +96,7 @@ export const UserPermissionManager: React.FC<UserPermissionManagerProps> = ({ on
   };
 
   const toggleFunction = (fnId: string) => setConfig((prev) => ({ ...prev, functions: { ...prev.functions, [fnId]: !prev.functions[fnId] } }));
+  const readOnly = isReadOnlyConfig(config);
   const setGroup = (group: string, value: boolean) => setConfig((prev) => {
     const functions = { ...prev.functions };
     for (const f of ALL_FUNCTIONS) if (f.group === group) functions[f.id] = value;
@@ -177,7 +178,7 @@ export const UserPermissionManager: React.FC<UserPermissionManagerProps> = ({ on
             <div className="min-w-0">
               <h2 className="text-xl sm:text-2xl font-black text-white uppercase tracking-wider">Permission Management</h2>
               <p className="text-amber-400 font-bold text-[11px] uppercase tracking-widest mt-1 truncate">
-                {selectedUser ? <>Editing <span className="text-white">{selectedUser.name}</span> · {summary.functions}/{summary.totalFunctions} functions · {summary.projects.filter((p) => p.access).length}/{summary.projects.length || '–'} projects{selectedUser.isAdmin && <span className="ml-2 text-purple-300">(Admin: all functions always allowed)</span>}</> : 'Manage user access and rights'}
+                {selectedUser ? <>Editing <span className="text-white">{selectedUser.name}</span> · {summary.functions}/{summary.totalFunctions} functions · {summary.projects.filter((p) => p.access).length}/{summary.projects.length || '–'} projects{selectedUser.isAdmin && <span className="ml-2 text-purple-300">(Admin: all functions always allowed)</span>}{summary.readOnly && <span className="ml-2 text-amber-300">(Audit: ดูอย่างเดียว แก้ไขไม่ได้)</span>}</> : 'Manage user access and rights'}
               </p>
             </div>
           </div>
@@ -347,6 +348,19 @@ export const UserPermissionManager: React.FC<UserPermissionManagerProps> = ({ on
                         <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
                         <input value={fnSearch} onChange={(e) => setFnSearch(e.target.value)} placeholder="Filter functions…" className="pl-8 pr-3 py-1.5 border border-slate-200 rounded-lg text-xs outline-none focus:border-amber-400" />
                       </div>
+                    </div>
+
+                    {/* โหมดตรวจสอบ (Audit) — ไม่ใช่ฟังก์ชันที่เพิ่มสิทธิ์ แต่เป็นข้อจำกัดที่ครอบทับทุกฟังก์ชันด้านล่าง */}
+                    <div className={`flex items-start gap-3 rounded-2xl border p-4 ${readOnly ? 'border-amber-300 bg-amber-50' : 'border-slate-200 bg-white'}`}>
+                      <Eye size={18} className={`mt-0.5 shrink-0 ${readOnly ? 'text-amber-600' : 'text-slate-400'}`} />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-sm font-black text-slate-900">โหมดตรวจสอบ (Audit) — ดูอย่างเดียว</div>
+                        <div className="text-[11px] leading-snug text-slate-500">
+                          เปิดแล้วผู้ใช้ยังเห็นทุกเมนูและทุกข้อมูลตามฟังก์ชันที่ติ๊กไว้ แต่เซิร์ฟเวอร์จะปฏิเสธทุกคำขอที่เขียนข้อมูล (สร้าง แก้ไข ลบ นำเข้า) ครอบทับทุกฟังก์ชัน แม้แต่บัญชี Admin
+                        </div>
+                        <div className="text-[9px] font-mono text-slate-300">{READ_ONLY_FUNCTION}</div>
+                      </div>
+                      <Toggle checked={readOnly} onChange={() => toggleFunction(READ_ONLY_FUNCTION)} label="โหมดตรวจสอบ (Audit)" />
                     </div>
                     <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
                       {groupedFunctions.map(({ group, fns }) => {

@@ -2,7 +2,7 @@ import "dotenv/config";
 import express from "express";
 import path from "node:path";
 import { prisma } from "./db";
-import { jwtSecret } from "./auth";
+import { blockReadOnlyWrites, jwtSecret } from "./auth";
 import { authRouter } from "./routes/auth";
 import { roomsRouter } from "./routes/rooms";
 import { roomAdminRouter } from "./routes/roomAdmin";
@@ -40,6 +40,7 @@ async function startServer() {
     }
   });
 
+  app.use(blockReadOnlyWrites);   // โหมดตรวจสอบ (Audit): ปฏิเสธทุกคำขอที่เขียนข้อมูล ต้องอยู่ก่อน router ทุกตัว
   app.use(authRouter);
   app.use(roomAdminRouter);
   app.use(roomsRouter);

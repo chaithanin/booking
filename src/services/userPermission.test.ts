@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ALL_FUNCTIONS, FUNCTION_IDS, PERMISSION_TEMPLATES, buildProjectCatalog, filterRoomsByUserPermission, permissionProjectIdOf, summarizePermissions } from "./userPermission";
+import { ALL_FUNCTIONS, FUNCTION_IDS, PERMISSION_TEMPLATES, READ_ONLY_FUNCTION, buildProjectCatalog, filterRoomsByUserPermission, isReadOnlyConfig, permissionProjectIdOf, summarizePermissions } from "./userPermission";
 import type { Room } from "../types";
 
 const room = (o: Partial<Room>): Room => ({ Project: "", Building: "", Floor: "", Room: "", Status: "Available", Size: "", View: "", Price: 0, Type: "", LastUpdate: "", Note: "", ...o } as Room);
@@ -10,7 +10,7 @@ describe("permission catalog", () => {
     for (const [name, t] of Object.entries(PERMISSION_TEMPLATES)) {
       expect(t.name).toBe(name);
       expect(t.description.length).toBeGreaterThan(5);
-      for (const id of Object.keys(t.functions)) expect(FUNCTION_IDS.has(id), `${name}: ${id}`).toBe(true);
+      for (const id of Object.keys(t.functions)) expect(FUNCTION_IDS.has(id) || id === READ_ONLY_FUNCTION, `${name}: ${id}`).toBe(true);
     }
   });
   it("orders templates from least to most privileged sensibly", () => {
@@ -65,5 +65,34 @@ describe("filterRoomsByUserPermission", () => {
     expect(s.functions).toBe(Object.keys(PERMISSION_TEMPLATES.Sales.functions).length);
     expect(s.projects.find((p) => p.id === "marina")?.access).toBe(false);
     expect(s.unknownFunctions).toEqual(["legacy.fn"]);
+    expect(s.readOnly).toBe(false);
+  });
+});
+
+describe("Audit (read-only) mode", () => {
+  it("โหมดตรวจสอบไม่ถูกนับเป็นฟังก์ชันปกติ จึงไม่ถูก template ที่เปิดทุกฟังก์ชันกวาดติดไปด้วย", () => {
+    expect(FUNCTION_IDS.has(READ_ONLY_FUNCTION)).toBe(false);
+    expect(PERMISSION_TEMPLATES.Admin.functions[READ_ONLY_FUNCTION]).toBeUndefined();
+    expect(PERMISSION_TEMPLATES.Manager.functions[READ_ONLY_FUNCTION]).toBeUndefined();
+  });
+
+  it("template Audit เปิดครบทุกฟังก์ชัน และตั้งธงอ่านอย่างเดียว", () => {
+    const audit = PERMISSION_TEMPLATES.Audit;
+    for (const f of ALL_FUNCTIONS) expect(audit.functions[f.id], f.id).toBe(true);
+    expect(audit.functions[READ_ONLY_FUNCTION]).toBe(true);
+    expect(isReadOnlyConfig({ functions: audit.functions })).toBe(true);
+  });
+
+  it("summarizePermissions รายงานโหมดตรวจสอบ ไม่ใช่ฟังก์ชันที่ไม่รู้จัก", () => {
+    const s = summarizePermissions({ user_id: "u", functions: PERMISSION_TEMPLATES.Audit.functions, projects: {} });
+    expect(s.readOnly).toBe(true);
+    expect(s.unknownFunctions).toEqual([]);
+    expect(s.functions).toBe(ALL_FUNCTIONS.length);
+  });
+
+  it("ค่าอื่นที่ไม่ใช่ true ไม่นับเป็นโหมดตรวจสอบ", () => {
+    expect(isReadOnlyConfig({ functions: {} })).toBe(false);
+    expect(isReadOnlyConfig({ functions: { [READ_ONLY_FUNCTION]: false } })).toBe(false);
+    expect(isReadOnlyConfig(null)).toBe(false);
   });
 });

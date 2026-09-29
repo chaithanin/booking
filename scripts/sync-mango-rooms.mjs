@@ -88,7 +88,7 @@ try {
   let mapInfo = null;
   if (USE_MAP_STATUS) {
     const codes = [...new Set(study.rooms.map((r) => String(r.projectCode ?? "").trim()).filter(Boolean))];
-    const merged = { byBuildingCode: new Map(), byCode: new Map(), sizeByBuildingCode: new Map(), sizeByCode: new Map(), tally: {}, rows: 0 };
+    const merged = { byBuildingCode: new Map(), byCode: new Map(), sizeByBuildingCode: new Map(), sizeByCode: new Map(), buildings: [], tally: {}, rows: 0 };
     for (const code of codes) {
       try {
         const rows = mapDataRows(await mango.fetchMapData(code));
@@ -97,6 +97,7 @@ try {
         for (const [k, v] of idx.byCode) if (!merged.byCode.has(k)) merged.byCode.set(k, v);
         for (const [k, v] of idx.sizeByBuildingCode) merged.sizeByBuildingCode.set(k, v);
         for (const [k, v] of idx.sizeByCode) if (!merged.sizeByCode.has(k)) merged.sizeByCode.set(k, v);
+        for (const b of idx.buildings ?? []) if (!merged.buildings.includes(b)) merged.buildings.push(b);
         for (const [k, v] of Object.entries(idx.tally)) merged.tally[k] = (merged.tally[k] || 0) + v;
         merged.rows += idx.rows;
         log(`Mango map ${code}: ${idx.rows} units (unit=${idx.unitKey ?? "?"}, status=${idx.statusKey ?? "?"}, building=${idx.buildingKey ?? "?"}, size=${idx.sizeKey ?? "?"})`);
@@ -123,6 +124,8 @@ try {
         for (const [k, rooms] of groups) {
           log(`    ${k} (${rooms.length}): ${rooms.sort((a, b) => String(a).localeCompare(String(b), undefined, { numeric: true })).join(", ")}`);
         }
+        // ชื่ออาคารที่ mapdata ใช้จริง — ไว้เทียบด้วยตาว่าสะกดต่างจากฝั่งชุดธุรกรรมตรงไหน
+        log(`    ชื่ออาคารใน mapdata: ${merged.buildings.sort().join(", ") || "(ไม่มี)"}`);
       }
       if (Object.keys(mapInfo.unknownStatuses).length) {
         log(`  ⚠ สถานะที่ยังไม่รู้จัก ${Object.entries(mapInfo.unknownStatuses).map(([k, v]) => `"${k}"=${v}`).join(", ")} — ${mapInfo.skipped.length} ห้องจะไม่ถูกซิงก์สถานะ (ไม่เดา) เพิ่มค่าเหล่านี้ลง MANGO_MAP_STATUS เมื่อยืนยันความหมายแล้ว`);

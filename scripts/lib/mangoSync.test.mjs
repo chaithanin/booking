@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyMapStatuses, comparableCode, mapMangoStatus, planRoomSync, roomKey, summarizePlan } from "./mangoSync.mjs";
+import { applyMapStatuses, buildingMatches, comparableCode, mapMangoStatus, planRoomSync, resolveBuildingName, roomKey, summarizePlan } from "./mangoSync.mjs";
 
 const bookingRoom = (o) => ({ Project: "OLYMPUS", Building: "APOLLO", Floor: "1", Room: "A101", Type: "1 Bedroom", Price: 2000000, PriceTC: 2000000, Status: "Available", Customer: "", BookingID: "", ...o });
 const mangoRow = (o) => ({ Project: "OLYMPUS", Building: "APOLLO", Floor: "1", Room: "101", Type: "1 Bedroom", Price: "2000000", Status: "Available", ...o });
@@ -223,5 +223,66 @@ describe("ซิงก์พื้นที่", () => {
   it("ไม่เลือก size ใน FIELDS ก็ไม่เขียนพื้นที่", () => {
     const plan = planRoomSync(applyMapStatuses(mangoRows, index).rows, booking, { fields: ["status"] });
     expect(plan.updates).toHaveLength(0);
+  });
+});
+
+describe("จับคู่ชื่ออาคารที่สะกดต่างกันระหว่าง mapdata กับชุดธุรกรรม", () => {
+  it("ชื่อเหมือนกันหลังตัดอักขระพิเศษถือว่าตรง", () => {
+    expect(buildingMatches("BUILDING A", "BUILDINGA")).toBe(true);
+    expect(buildingMatches("delos", "DELOS")).toBe(true);
+    expect(buildingMatches("APOLLO", "APOLLO")).toBe(true);
+  });
+
+  it("ชื่อหนึ่งเป็นคำขึ้นต้นของอีกชื่อถือว่าตรง — เคสจริง BARCELON / BARCELONA", () => {
+    expect(buildingMatches("BARCELON", "BARCELONA")).toBe(true);
+    expect(buildingMatches("BARCELONA", "BARCELON")).toBe(true);
+  });
+
+  it("ชื่อสั้นกว่า 4 ตัวอักษรไม่ใช้กติกาคำขึ้นต้น เพราะเสี่ยงจับผิดตึก", () => {
+    expect(buildingMatches("A", "APOLLO")).toBe(false);
+    expect(buildingMatches("B", "BARCELONA")).toBe(false);
+    expect(buildingMatches("ED", "EDEN")).toBe(false);
+  });
+
+  it("ตึกคนละชื่อต้องไม่ตรงกัน", () => {
+    expect(buildingMatches("APOLLO", "BARCELONA")).toBe(false);
+    expect(buildingMatches("DELOS", "EDEN")).toBe(false);
+    expect(buildingMatches("", "APOLLO")).toBe(false);
+  });
+
+  it("ถ้าตรงกับหลายตึกถือว่ากำกวม ไม่เดา", () => {
+    expect(resolveBuildingName("BARCELON", ["BARCELONA", "APOLLO"])).toBe("BARCELONA");
+    expect(resolveBuildingName("BARCELON", ["BARCELONA", "BARCELON 2"])).toBeNull();
+    expect(resolveBuildingName("ZZZ", ["APOLLO"])).toBeNull();
+  });
+
+  it("applyMapStatuses จับคู่ห้องได้แม้ชื่ออาคารสะกดต่างกัน", () => {
+    const mangoRows = [
+      { Project: "OLYMPUS CITY GARDEN", Building: "BARCELON", Room: "101", Status: "Available" },
+      { Project: "OLYMPUS CITY GARDEN", Building: "APOLLO", Room: "101", Status: "Available" },
+    ];
+    const index = {
+      // mapdata สะกด BARCELONA และบอกว่าห้องนี้เป็น Holding
+      byBuildingCode: new Map([["BARCELONA::101", "H"], ["APOLLO::101", "0"]]),
+      byCode: new Map(),
+      sizeByBuildingCode: new Map([["BARCELONA::101", 35]]),
+      sizeByCode: new Map(),
+      buildings: ["BARCELONA", "APOLLO"],
+    };
+    const r = applyMapStatuses(mangoRows, index);
+    expect(r.matched).toBe(2);
+    expect(r.unmatched).toBe(0);
+    expect(r.rows[0].Status).toBe("Reserved");   // H → Reserved ไม่ใช่ Available อีกต่อไป
+    expect(r.rows[0].Size).toBe(35);             // ได้พื้นที่จาก mapdata ด้วย
+    expect(r.rows[1].Status).toBe("Available");  // ตึกอื่นไม่ถูกกระทบ
+  });
+
+  it("ไม่มีชื่ออาคารที่เทียบได้ก็ยังนับเป็น unmatched ตามเดิม", () => {
+    const r = applyMapStatuses(
+      [{ Project: "X", Building: "ZZZZ", Room: "101", Status: "Available" }],
+      { byBuildingCode: new Map([["APOLLO::101", "H"]]), byCode: new Map(), sizeByBuildingCode: new Map(), sizeByCode: new Map(), buildings: ["APOLLO"] },
+    );
+    expect(r.unmatched).toBe(1);
+    expect(r.rows[0].Status).toBe("Available");
   });
 });

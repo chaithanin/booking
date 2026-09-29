@@ -339,7 +339,9 @@ export function indexMapStatuses(rows) {
   for (const [c, v] of counts) if (v.n === 1) byCode.set(c, v.raw);
   const sizeByCode = new Map();
   for (const [c, v] of sizeCounts) if (v.n === 1 && v.size !== null) sizeByCode.set(c, v.size);
-  return { unitKey, statusKey, buildingKey, sizeKey, byBuildingCode, byCode, sizeByBuildingCode, sizeByCode, tally, rows: list.length };
+  // ชื่ออาคารที่ mapdata ใช้จริง — เอาไว้เทียบกับชื่อฝั่งชุดธุรกรรมที่อาจสะกดต่างกัน
+  const buildings = [...new Set([...byBuildingCode.keys()].map((k) => k.split("::")[0]).filter(Boolean))];
+  return { unitKey, statusKey, buildingKey, sizeKey, byBuildingCode, byCode, sizeByBuildingCode, sizeByCode, buildings, tally, rows: list.length };
 }
 
 /**

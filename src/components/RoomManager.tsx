@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import * as XLSX from 'xlsx';
+import * as XLSX from 'xlsx'; // ใช้เขียนไฟล์ออกเท่านั้น — การอ่านใช้ lib/spreadsheet
+import { readRowsFromFile } from '../lib/spreadsheet';
 import {
   Download, Upload, Edit2, Trash2, X, Check, Search, RefreshCw, FileSpreadsheet, AlertTriangle,
   ChevronUp, ChevronDown, ChevronsUpDown, ChevronLeft, ChevronRight, History, Clock, Save, Merge, ImageOff, Scissors,
@@ -484,14 +485,8 @@ export const RoomManager: React.FC<RoomManagerProps> = ({ currentUser, can, onRo
 
   const readFile = async (file: File) => {
     try {
-      let list: Record<string, unknown>[] = [];
-      if (/\.json$/i.test(file.name)) {
-        const parsed = JSON.parse(await file.text());
-        list = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.data) ? parsed.data : [];
-      } else {
-        const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
-        list = XLSX.utils.sheet_to_json<Record<string, unknown>>(wb.Sheets[wb.SheetNames[0]], { defval: '' });
-      }
+      // อ่านด้วย lib/spreadsheet (exceljs) ไม่ใช่ XLSX.read — ดูเหตุผลในไฟล์นั้น
+      let list = await readRowsFromFile(file);
       list = list.filter((r) => String(r.Room ?? r.room ?? r.Unit ?? '').trim() !== '');
       if (list.length === 0) { showToast('error', 'No room rows found in file (a "Room" column is required).'); return; }
       setImportPreview({ fileName: file.name, rows: list });

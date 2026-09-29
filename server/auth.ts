@@ -115,6 +115,25 @@ export async function blockReadOnlyWrites(req: AuthedRequest, res: Response, nex
   }
 }
 
+/**
+ * ต้องมีสิทธิ์เมื่อล็อกอินอยู่ แต่ผู้เยี่ยมชมที่ยังไม่ล็อกอินยังเรียกได้
+ *
+ * ใช้กับข้อมูลที่หน้าสาธารณะแสดงอยู่แล้ว (เช่น รายละเอียดห้องในหน้าขาย)
+ * เพื่อปิดช่องที่ผู้ใช้ซึ่งถูกจำกัดสิทธิ์ไว้ยังเรียกได้ โดยไม่ทำให้หน้าสาธารณะพัง
+ * ไม่ใช่ด่านกันข้อมูลรั่วสู่ภายนอก — ถ้าต้องการปิดจากคนนอกด้วย ให้ใช้ requireFunction
+ */
+export function requireFunctionWhenLoggedIn(fnId: string) {
+  return async (req: AuthedRequest, res: Response, next: NextFunction) => {
+    const user = readToken(getBearer(req));
+    if (!user) return next();
+    if (!(await userHasFunction(user, fnId))) {
+      return res.status(403).json({ error: `Forbidden - permission '${fnId}' required` });
+    }
+    req.user = user;
+    next();
+  };
+}
+
 export function requireFunction(fnId: string) {
   return async (req: AuthedRequest, res: Response, next: NextFunction) => {
     const user = readToken(getBearer(req));

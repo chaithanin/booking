@@ -1,11 +1,12 @@
 import { Router } from "express";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db";
-import { optionalAuth, requireAdmin, requireAuth, requireFunction, userHasFunction, type AuthedRequest } from "../auth";
+import { optionalAuth, requireAdmin, requireAuth, requireFunction, userHasFunction, type AuthUser, type AuthedRequest } from "../auth";
 import { createHash } from "node:crypto";
 import { buildBookingEvent, enqueueBookingEvent, scheduleDelivery } from "../lib/webhooks";
 import { FQ_LIMIT_PERCENT, HOLD_STATUSES, INACTIVE_NOTE, ROOM_STATUSES, canonicalProjectName, disambiguateRoomCodes, isQuotaControlled, normalizeImportRow, normalizeStatus, parseStatus, pickProvided, planShortRoomCodes, providedFields, toClientRoom } from "../lib/rooms";
 import { buildingResolver } from "../lib/projects";
+import { scopeRooms, type AgencyScope, type ProjectScope, type UnitVisibility } from "../lib/roomScope";
 
 export const roomsRouter = Router();
 
@@ -27,6 +28,26 @@ export const STATUS_FUNCTION: Record<string, string> = {
 
 /** ฟิลด์ข้อมูลการจอง — แก้เมื่อไม่ได้เปลี่ยนสถานะ ก็ยังต้องมีสิทธิ์ทำรายการจอง */
 const BOOKING_FIELDS = ["Customer", "Mobile", "Sale", "Agency", "Quota", "Payment", "BookingID"] as const;
+
+/**
+ * รวบรวมขอบเขตข้อมูลของผู้ใช้คนนี้ (สิทธิ์โครงการ + ขอบเขตเอเจนซี่ + สิทธิ์เห็นข้อมูลลูกค้า)
+ * ดู lib/roomScope.ts สำหรับกติกา — ลอกจากฝั่ง client ทุกข้อเพื่อไม่ให้ผู้ใช้เดิมเห็นน้อยลง
+ */
+async function scopeOptionsFor(user: AuthUser) {
+  const [perm, agencyRows] = await Promise.all([
+    prisma.userPermission.findUnique({ where: { userId: user.uid } }),
+    user.isAgency ? prisma.agencyPermission.findMany({ where: { agencyId: user.uid } }) : Promise.resolve([]),
+  ]);
+  const functions = (perm?.functions ?? {}) as Record<string, unknown>;
+  return {
+    isAdmin: user.isAdmin,
+    isAgency: user.isAgency,
+    projects: perm ? ((perm.projects ?? {}) as Record<string, ProjectScope>) : null,
+    agencyScopes: agencyRows.map((r): AgencyScope => ({ projectId: r.projectId, status: r.status, unitVisibility: (r.unitVisibility ?? {}) as UnitVisibility })),
+    // ยังไม่ได้ตั้งสิทธิ์ไว้เลย = เห็นได้ (ค่าเริ่มต้นเดียวกับฝั่ง client) ไม่งั้นผู้ใช้เดิมจะมองไม่เห็นข้อมูลที่เคยเห็น
+    canSeeCustomer: user.isAdmin || !perm || functions["customer.view"] === true,
+  };
+}
 
 /**
  * คืนสถานะห้องที่ค้าง Pending / Waiting Payment เกินกำหนดให้กลับเป็น Available (เหมือน logic 10 นาทีของระบบเดิม)
@@ -100,7 +121,10 @@ roomsRouter.get("/api/rooms", optionalAuth, async (req: AuthedRequest, res) => {
   }
   const rooms = await prisma.room.findMany({ orderBy: [{ project: "asc" }, { building: "asc" }, { sortOrder: "asc" }, { room: "asc" }] });
   const isPublic = !req.user;
-  const body = JSON.stringify({ status: "success", data: rooms.map((r) => toClientRoom(r, { public: isPublic })) });
+  const all = rooms.map((r) => toClientRoom(r, { public: isPublic }));
+  // ผู้ที่ล็อกอินเห็นเฉพาะโครงการ/ตึกที่มีสิทธิ์ และเห็นข้อมูลลูกค้าเมื่อมี customer.view
+  const data = isPublic ? all : scopeRooms(all, await scopeOptionsFor(req.user!));
+  const body = JSON.stringify({ status: "success", data });
   const etag = `W/"${createHash("sha1").update(body).digest("base64url")}${isPublic ? "-p" : ""}"`;
   res.setHeader("ETag", etag);
   res.setHeader("Cache-Control", "private, no-cache");
@@ -110,10 +134,25 @@ roomsRouter.get("/api/rooms", optionalAuth, async (req: AuthedRequest, res) => {
   res.type("application/json").send(body);
 });
 
-roomsRouter.get("/api/rooms/logs", requireAuth, async (req, res) => {
+/**
+ * ประวัติการเปลี่ยนสถานะห้อง — payload มีชื่อและเบอร์ลูกค้า จึงต้องมีสิทธิ์ดูรายงาน
+ * และเห็นเฉพาะโครงการที่ตัวเองมีสิทธิ์ ถ้าไม่มี customer.view ให้ตัด payload ออก
+ */
+roomsRouter.get("/api/rooms/logs", requireFunction("report.view"), async (req: AuthedRequest, res) => {
   const limit = Math.min(Number(req.query.limit || 200), 1000);
+  const user = req.user!;
+  const scope = await scopeOptionsFor(user);
   const logs = await prisma.bookingLog.findMany({ orderBy: { createdAt: "desc" }, take: limit });
-  res.json({ status: "success", data: logs });
+  const allowedProjects = new Set(
+    scopeRooms(
+      logs.map((l) => ({ Project: l.project, Building: "", Room: l.roomCode }) as unknown as Parameters<typeof scopeRooms>[0][number]),
+      scope,
+    ).map((r) => r.Project),
+  );
+  const data = logs
+    .filter((l) => scope.isAdmin || allowedProjects.has(l.project))
+    .map((l) => (scope.canSeeCustomer ? l : { ...l, payload: {} }));
+  res.json({ status: "success", data });
 });
 
 /**
@@ -150,6 +189,7 @@ roomsRouter.post("/api/rooms/update", requireAuth, async (req: AuthedRequest, re
   if (needed && !(await userHasFunction(user, needed))) {
     return res.status(403).json({ error: `Forbidden - permission '${needed}' required` });
   }
+  const scope = await scopeOptionsFor(user);
 
   try {
     const result = await prisma.$transaction(async (tx) => {
@@ -163,6 +203,11 @@ roomsRouter.post("/api/rooms/update", requireAuth, async (req: AuthedRequest, re
       // ล็อกแถวเพื่อกัน race condition
       await tx.$queryRaw`SELECT id FROM "Room" WHERE id = ${room.id} FOR UPDATE`;
       const fresh = await tx.room.findUniqueOrThrow({ where: { id: room.id } });
+
+      // แก้ได้เฉพาะห้องที่อยู่ในขอบเขตของตัวเอง ไม่งั้นเรียก API ตรงข้ามโครงการได้
+      if (scopeRooms([toClientRoom(fresh)], scope).length === 0) {
+        throw Object.assign(new Error(`Forbidden - room ${roomCode} is outside your assigned projects`), { status: 403 });
+      }
 
       const now = new Date();
       const lockActive = !!fresh.lockedBy && !!fresh.lockExpires && fresh.lockExpires > now;

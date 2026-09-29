@@ -1,7 +1,7 @@
 import { Router, type Request } from "express";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db";
-import { readToken, getBearer, requireAdmin, requireAuth, requireFunction } from "../auth";
+import { readToken, getBearer, optionalAuth, requireAdmin, requireFunction, requireFunctionWhenLoggedIn, type AuthedRequest } from "../auth";
 import { clientIp, secretIpLimiter } from "../lib/rateLimit";
 import { isDataUri, persistImages, storageBucketName, storageEnabled } from "../lib/storage";
 
@@ -52,7 +52,13 @@ miscRouter.delete("/api/queue", async (req, res) => {
 
 // ---------- รายละเอียด/รูปเพิ่มเติมของห้อง ----------
 
-miscRouter.get("/api/room-details/:key", async (req, res) => {
+/**
+ * รายละเอียดและรูปห้อง
+ * หน้าขายสาธารณะ (ยังไม่ล็อกอิน) ใช้ข้อมูลนี้อยู่ จึงยังเปิดให้ผู้เยี่ยมชมเรียกได้เหมือนเดิม
+ * แต่ผู้ใช้ที่ล็อกอินและถูกจำกัดสิทธิ์ต้องมี inventory.unit_detail
+ * หมายเหตุ: key เดาได้ (โครงการ_ตึก_ห้อง) ถ้าต้องการปิดจากคนนอกด้วยต้องเปลี่ยนเป็น requireFunction
+ */
+miscRouter.get("/api/room-details/:key", requireFunctionWhenLoggedIn("inventory.unit_detail"), async (req, res) => {
   const row = await prisma.roomDetail.findUnique({ where: { key: String(req.params.key) } });
   res.json({ status: "success", data: row ? { description: row.description, images: row.images, updatedAt: row.updatedAt.toISOString() } : null });
 });
@@ -123,7 +129,11 @@ miscRouter.get("/api/admin/storage/status", requireAdmin, async (_req, res) => {
 
 // ---------- LINE Messaging ----------
 
-miscRouter.post("/api/line-notify", requireAuth, async (req, res) => {
+/**
+ * แจ้งเตือน LINE — ใช้ token ของบริษัท จึงจำกัดสิทธิ์ให้ตรงกับที่เรียกใช้จริง
+ * (ฝั่ง client เรียกจากขั้นตอนอนุมัติใบเสนอราคาเท่านั้น — services/quotationApproval.ts)
+ */
+miscRouter.post("/api/line-notify", requireFunction("quotation.approve"), async (req, res) => {
   const channelAccessToken = process.env.LINE_CHANNEL_ACCESS_TOKEN || "";
   const targetUserId = process.env.LINE_TARGET_USER_ID || "";
   if (!channelAccessToken || !targetUserId) {
@@ -137,8 +147,8 @@ miscRouter.post("/api/line-notify", requireAuth, async (req, res) => {
       body: JSON.stringify({ to: targetUserId, messages: [req.body] }),
     });
     if (!response.ok) {
-      const errData = await response.text();
-      return res.status(response.status).json({ status: "error", message: "Failed to send LINE notification", error: errData });
+      console.error(`[LINE] push failed ${response.status}: ${(await response.text()).slice(0, 500)}`);
+      return res.status(response.status).json({ status: "error", message: "Failed to send LINE notification" });
     }
     res.json({ status: "success", message: "LINE notification sent successfully" });
   } catch (error) {
@@ -149,7 +159,14 @@ miscRouter.post("/api/line-notify", requireAuth, async (req, res) => {
 
 // ---------- Allkons API proxy (Mango Data view) ----------
 
-miscRouter.use("/api/allkons", requireAuth, async (req, res) => {
+/**
+ * Proxy ไป Allkons (หน้า Mango Data) — ใช้ ALLKONS_API_KEY ของเซิร์ฟเวอร์
+ *
+ * เดิมผู้ใช้ที่ล็อกอินคนใดก็ได้ยิง endpoint ใดก็ได้ด้วย method ใดก็ได้ผ่านคีย์ของบริษัท
+ * ตอนนี้ต้องมีสิทธิ์ดูรายงาน และอ่านได้อย่างเดียว (หน้า Mango Data เป็นหน้าอ่าน)
+ */
+miscRouter.use("/api/allkons", requireFunction("report.view"), async (req, res) => {
+  if (req.method !== "GET" && req.method !== "HEAD") return res.status(405).json({ error: "Allkons proxy is read-only" });
   const base = process.env.ALLKONS_API_BASE || "https://openapi-sit.allkons.com/open-api-sv/api/adapter";
   const targetUrl = base + req.url;
   try {
@@ -157,17 +174,22 @@ miscRouter.use("/api/allkons", requireAuth, async (req, res) => {
       method: req.method,
       headers: { "Content-Type": "application/json", Accept: "application/json", apikey: process.env.ALLKONS_API_KEY || "" },
     };
-    if (req.method !== "GET" && req.method !== "HEAD" && req.body && Object.keys(req.body).length > 0) {
-      options.body = JSON.stringify(req.body);
-    }
     const response = await fetch(targetUrl, options);
-    res.status(response.status).send(await response.text());
+    const text = await response.text();
+    if (!response.ok) {
+      // ไม่ส่งเนื้อหา error ของปลายทางกลับ อาจมีรายละเอียดภายในของระบบนั้น
+      console.error(`[Allkons Proxy] ${response.status} ${targetUrl}: ${text.slice(0, 500)}`);
+      return res.status(response.status).json({ error: `Allkons request failed (${response.status})` });
+    }
+    res.status(response.status).send(text);
   } catch (error) {
     console.error("[Allkons Proxy Error]:", error);
     res.status(500).json({ error: "Proxy error" });
   }
 });
 
-miscRouter.get("/api/external/info", (_req, res) => {
+/** health check ของระบบภายนอก — ไม่บอกชื่อ/เวอร์ชันระบบกับคนที่ยังไม่ได้ล็อกอิน */
+miscRouter.get("/api/external/info", optionalAuth, (req: AuthedRequest, res) => {
+  if (!req.user) return res.json({ status: "active" });
   res.json({ system: "CHAITHANIN BOOKING SYSTEM", version: "2.0", status: "active" });
 });

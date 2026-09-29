@@ -10,9 +10,11 @@ interface ManagerViewProps {
   rooms: Room[];
   onBack?: () => void;
   onRoomClick?: (room: Room) => void;
+  /** สิทธิ์ report.export — ไม่มี = ไม่แสดงปุ่มส่งออกรายงาน */
+  canExport?: boolean;
 }
 
-export const ManagerView: React.FC<ManagerViewProps> = ({ rooms, onBack, onRoomClick }) => {
+export const ManagerView: React.FC<ManagerViewProps> = ({ rooms, onBack, onRoomClick, canExport = true }) => {
   const stats = useMemo(() => {
     const summary = rooms.reduce((acc, room) => {
       acc[room.Status] = (acc[room.Status] || 0) + 1;
@@ -119,13 +121,15 @@ export const ManagerView: React.FC<ManagerViewProps> = ({ rooms, onBack, onRoomC
           <p className="text-slate-500 font-medium tracking-wide">Real-time performance metrics and inventory distribution</p>
         </div>
         <div className="flex items-center gap-4">
-          <button 
-            onClick={handleExportReport}
-            className="flex items-center gap-2 bg-slate-900 text-white px-4 py-2 rounded-xl hover:bg-slate-800 transition-colors font-bold text-[11px] uppercase tracking-wider"
-          >
-            <Download size={16} />
-            Export Report (Excel)
-          </button>
+          {canExport && (
+            <button 
+              onClick={handleExportReport}
+              className="flex items-center gap-2 bg-slate-900 text-white px-4 py-2 rounded-xl hover:bg-slate-800 transition-colors font-bold text-[11px] uppercase tracking-wider"
+            >
+              <Download size={16} />
+              Export Report (Excel)
+            </button>
+          )}
           <div className="bg-white px-4 py-2 rounded-xl border border-slate-200 flex items-center gap-3 shadow-sm">
             <div className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
             <span className="text-[10px] font-black uppercase text-slate-400 tracking-widest">Live System Status</span>

@@ -108,10 +108,10 @@ export const FUNCTION_GROUPS = ['General', 'Sales', 'Quotation', 'Reports', 'Roo
 export const ALL_FUNCTIONS: PermissionFunction[] = [
   // General
   { id: 'inventory.view', label: 'View Inventory', group: 'General', desc: 'ดูผังห้อง แปลน และสถานะห้องของโครงการที่ได้รับสิทธิ์', enforced: ['ui'] },
-  { id: 'inventory.unit_detail', label: 'View Unit Detail', group: 'General', desc: 'เปิดรายละเอียดห้อง (ราคา ขนาด รูป)', enforced: ['ui'] },
+  { id: 'inventory.unit_detail', label: 'View Unit Detail', group: 'General', desc: 'เปิดรายละเอียดห้อง (ราคา ขนาด รูป)', enforced: ['ui', 'api'] },
   { id: 'inventory.download', label: 'Download Matrix', group: 'General', desc: 'ดาวน์โหลด/พิมพ์ตาราง matrix เป็นไฟล์', enforced: ['ui'] },
   { id: 'inventory.print', label: 'Print', group: 'General', desc: 'สั่งพิมพ์ผังห้องและ matrix', enforced: ['ui'] },
-  { id: 'customer.view', label: 'View Customer Info', group: 'General', desc: 'เห็นชื่อลูกค้า เบอร์โทร และเซลส์ผู้จองในรายละเอียดห้อง', enforced: ['ui'] },
+  { id: 'customer.view', label: 'View Customer Info', group: 'General', desc: 'เห็นชื่อลูกค้า เบอร์โทร และเซลส์ผู้จองในรายละเอียดห้อง', enforced: ['api'] },
   // Sales
   { id: 'reservation.reserve', label: 'Hold / Reserve Unit', group: 'Sales', desc: 'เลือกห้องเพื่อกันห้อง (Pending) และจองห้อง (Reserved)', enforced: ['api'] },
   { id: 'reservation.cancel', label: 'Cancel Reservation', group: 'Sales', desc: 'ยกเลิกการกันห้อง/การจองของตนเอง', enforced: ['api'] },
@@ -123,7 +123,7 @@ export const ALL_FUNCTIONS: PermissionFunction[] = [
   { id: 'quotation.discount', label: 'Special Price / Discount', group: 'Quotation', desc: 'ใส่ส่วนลด (Special Price) ในใบเสนอราคาได้ ไม่เกินเพดานที่กำหนด', enforced: ['ui'] },
   { id: 'quotation.approve', label: 'Approve Quotations', group: 'Quotation', desc: 'เมนู Quotation Approvals: อนุมัติ/ปฏิเสธคำขอใบเสนอราคา', enforced: ['ui', 'api'] },
   // Reports
-  { id: 'report.view', label: 'Manager Dashboard', group: 'Reports', desc: 'เมนู Manager Dashboard: ยอดขาย สรุปสถานะ และรายงาน', enforced: ['ui'] },
+  { id: 'report.view', label: 'Manager Dashboard', group: 'Reports', desc: 'เมนู Manager Dashboard: ยอดขาย สรุปสถานะ และรายงาน', enforced: ['ui', 'api'] },
   { id: 'report.export', label: 'Export Reports', group: 'Reports', desc: 'ส่งออกรายงานเป็น Excel/PDF', enforced: ['ui'] },
   // Room Management
   { id: 'room.view', label: 'Room Management — View', group: 'Room Management', desc: 'เมนู Room Management: ดูรายการห้องทั้งหมดแบบตาราง', enforced: ['ui', 'api'] },

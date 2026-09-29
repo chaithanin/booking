@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Room as DbRoom } from "@prisma/client";
-import { canonicalProjectName, disambiguateRoomCodes, isStaleHold, maskClientRoom, normalizeImportRow, normalizeStatus, pickProvided, planShortRoomCodes, providedFields, toClientRoom } from "./rooms";
+import { canonicalProjectName, disambiguateRoomCodes, isStaleHold, maskClientRoom, normalizeImportRow, normalizeStatus, parseStatus, pickProvided, planShortRoomCodes, providedFields, toClientRoom } from "./rooms";
 
 const dbRoom = (over: Partial<DbRoom> = {}): DbRoom => ({
   id: "r1", project: "Project LOVEIT", building: "A", floor: "1", room: "A101", status: "Booked", size: "26", sizeValue: 26, view: "",
@@ -189,5 +189,35 @@ describe("isStaleHold", () => {
   });
   it("รับ lastUpdate ที่เป็นสตริงได้", () => {
     expect(isStaleHold({ ...base, customer: "สมชาย", lastUpdate: old.toISOString() }, cutoff)).toBe(true);
+  });
+});
+
+describe("parseStatus", () => {
+  it("รับคำสถานะทุกแบบที่ระบบใช้จริง", () => {
+    expect(parseStatus("Available")).toBe("Available");
+    expect(parseStatus("ว่าง")).toBe("Available");
+    expect(parseStatus("pending")).toBe("Pending");
+    expect(parseStatus("RESERVED")).toBe("Reserved");
+    expect(parseStatus("จองแล้ว")).toBe("Reserved");
+    expect(parseStatus("Waiting Payment")).toBe("Waiting Payment");
+    expect(parseStatus("waiting")).toBe("Waiting Payment");
+    expect(parseStatus("รอชำระเงิน")).toBe("Waiting Payment");
+    expect(parseStatus("Booked")).toBe("Booked");
+    expect(parseStatus("SOLD")).toBe("Booked");
+    expect(parseStatus("  booked  ")).toBe("Booked");
+  });
+
+  it("คืน null เมื่อคำไม่ตรงกับสถานะใดเลย — จุดสำคัญที่กัน API ล้างข้อมูลลูกค้าทิ้ง", () => {
+    for (const bad of ["x", "", "   ", "Availabl", "cancel", "ยกเลิก", "0"]) {
+      expect(parseStatus(bad), bad).toBeNull();
+    }
+    expect(parseStatus(undefined)).toBeNull();
+    expect(parseStatus(null)).toBeNull();
+  });
+
+  it("normalizeStatus ยังตีความค่าที่ไม่รู้จักเป็น Available เหมือนเดิม (ใช้กับการนำเข้าไฟล์)", () => {
+    expect(normalizeStatus("x")).toBe("Available");
+    expect(normalizeStatus("")).toBe("Available");
+    expect(normalizeStatus("SOLD")).toBe("Booked");
   });
 });

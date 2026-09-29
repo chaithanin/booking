@@ -90,6 +90,7 @@ export function applyMapStatuses(mangoRows, index) {
   const changedStatus = [];
   const unknown = new Map();
   const skipped = [];
+  const unmatchedRows = [];
   let matched = 0;
   let unmatched = 0;
   let sizeFilled = 0;
@@ -107,7 +108,14 @@ export function applyMapStatuses(mangoRows, index) {
     const withSize = size === null ? {} : { Size: size };
     if (size !== null) sizeFilled++;
 
-    if (raw === undefined) { unmatched++; rows.push({ ...m, ...withSize }); continue; }
+    if (raw === undefined) {
+      // ไม่มีใน mapdata → ต้องใช้สถานะจากชุดธุรกรรมแทน ซึ่งไม่มี Holding (H)
+      // เก็บไว้รายงาน เพราะห้องที่ Mango ตั้ง Holding ไว้จะโผล่เป็นว่างใน Booking
+      unmatched++;
+      unmatchedRows.push({ project: m.Project, building: m.Building, room: m.Room, statusFromTransactions: m.Status });
+      rows.push({ ...m, ...withSize });
+      continue;
+    }
     matched++;
     const mapped = mapMangoStatus(raw);
     if (!mapped) {
@@ -121,7 +129,7 @@ export function applyMapStatuses(mangoRows, index) {
   }
 
   return {
-    rows, matched, unmatched, sizeFilled,
+    rows, matched, unmatched, unmatchedRows, sizeFilled,
     changedStatus,
     skipped,
     unknownStatuses: Object.fromEntries([...unknown].sort((a, b) => b[1] - a[1])),

@@ -109,6 +109,16 @@ try {
       mangoRows = mapInfo.rows;
       log(`Mango map: ${merged.rows} units, matched ${mapInfo.matched}, unmatched ${mapInfo.unmatched}, status corrected ${mapInfo.changedStatus.length}, size available ${mapInfo.sizeFilled}`);
       log(`  สถานะที่ Mango ส่งมา: ${Object.entries(merged.tally).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k}=${v}`).join(", ") || "(ไม่มี)"}`);
+      if (mapInfo.unmatchedRows.length) {
+        // ห้องกลุ่มนี้ใช้สถานะจากชุดธุรกรรม ซึ่งไม่มี Holding — ถ้า Mango ตั้ง Holding ไว้ Booking จะเห็นเป็นว่าง
+        const byBuilding = {};
+        for (const u of mapInfo.unmatchedRows) {
+          const k = `${u.project}/${u.building || "?"}`;
+          byBuilding[k] = (byBuilding[k] || 0) + 1;
+        }
+        log(`  ไม่พบใน mapdata ${mapInfo.unmatchedRows.length} ห้อง (ใช้สถานะจากชุดธุรกรรมแทน ซึ่งไม่มี Holding): ${Object.entries(byBuilding).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k}=${v}`).join(", ")}`);
+        log(`    ตัวอย่าง: ${mapInfo.unmatchedRows.slice(0, 15).map((u) => `${u.building || "?"}/${u.room}`).join(", ")}`);
+      }
       if (Object.keys(mapInfo.unknownStatuses).length) {
         log(`  ⚠ สถานะที่ยังไม่รู้จัก ${Object.entries(mapInfo.unknownStatuses).map(([k, v]) => `"${k}"=${v}`).join(", ")} — ${mapInfo.skipped.length} ห้องจะไม่ถูกซิงก์สถานะ (ไม่เดา) เพิ่มค่าเหล่านี้ลง MANGO_MAP_STATUS เมื่อยืนยันความหมายแล้ว`);
       }
@@ -136,7 +146,7 @@ try {
 
   if (REPORT) {
     writeFileSync(REPORT, JSON.stringify({ generatedAt: new Date().toISOString(), dryRun: DRY, fields: FIELDS, priceMode: PRICE_MODE, projects: PROJECTS, summary: s,
-      mapStatus: mapInfo ? { matched: mapInfo.matched, unmatched: mapInfo.unmatched, corrected: mapInfo.changedStatus.length, sizeFilled: mapInfo.sizeFilled, unknownStatuses: mapInfo.unknownStatuses, skipped: mapInfo.skipped } : null, byProject: plan.byProject, conflicts: plan.conflicts, staleCustomer: plan.staleCustomer, quotaPriceDrift: plan.quotaPriceDrift, missingInBooking: plan.missingInBooking, missingInMango: plan.missingInMango, updates: plan.updates.map((u) => ({ project: u.project, building: u.building, room: u.room, changed: u.changed })) }, null, 2));
+      mapStatus: mapInfo ? { matched: mapInfo.matched, unmatched: mapInfo.unmatched, unmatchedRows: mapInfo.unmatchedRows, corrected: mapInfo.changedStatus.length, sizeFilled: mapInfo.sizeFilled, unknownStatuses: mapInfo.unknownStatuses, skipped: mapInfo.skipped } : null, byProject: plan.byProject, conflicts: plan.conflicts, staleCustomer: plan.staleCustomer, quotaPriceDrift: plan.quotaPriceDrift, missingInBooking: plan.missingInBooking, missingInMango: plan.missingInMango, updates: plan.updates.map((u) => ({ project: u.project, building: u.building, room: u.room, changed: u.changed })) }, null, 2));
     log(`report: ${REPORT}`);
   }
 

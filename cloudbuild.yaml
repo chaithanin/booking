@@ -59,7 +59,9 @@ steps:
       - --set-cloudsql-instances=${PROJECT_ID}:${_REGION}:${_SQL_INSTANCE}
       # --set-secrets แทนที่รายการทั้งหมด ไม่ใช่เพิ่มเข้าไป — ทุก secret ที่บริการต้องใช้ต้องอยู่ในบรรทัดนี้
       # MANGO_* ใช้ตรวจสถานะห้องกับ Mango ก่อนออกใบเสนอราคา ถ้าตกหล่นการตรวจจะเงียบไปเฉยๆ
-      - --set-secrets=DATABASE_URL=booking-database-url:latest,SESSION_SECRET=booking-session-secret:latest,MANGO_USER=mango-sync-user:latest,MANGO_PASS=mango-sync-password:latest
+      # QUEUE_PASSWORD ถ้าตกหล่น เซิร์ฟเวอร์จะกลับไปใช้ค่าฝังในโค้ด "qq" ซึ่งเปิดให้ใครก็ได้
+      # สร้าง/ลบคิวบนจอ TV — ต้องอยู่ในบรรทัดนี้เสมอ
+      - --set-secrets=DATABASE_URL=booking-database-url:latest,SESSION_SECRET=booking-session-secret:latest,MANGO_USER=mango-sync-user:latest,MANGO_PASS=mango-sync-password:latest,QUEUE_PASSWORD=booking-queue-password:latest
       # TRUST_PROXY_HOPS=1 — วัดจากระบบจริงแล้ว: Cloud Run ต่อ IP ผู้เรียกไว้ท้ายสุดของ X-Forwarded-For
       # ส่วนค่าที่อยู่ซ้ายกว่านั้นผู้เรียกใส่มาเองได้ ถ้าไม่ตั้ง Express จะหยิบตัวซ้ายสุดมาเป็น req.ip
       # ทำให้ปลอม IP เพื่อรีเซ็ตโควตา rate limit ล็อกอิน และปลอม IP ใน audit log ได้

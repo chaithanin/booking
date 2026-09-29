@@ -70,11 +70,59 @@ export function mapMangoStatus(value) {
 }
 
 /**
+ * ชื่ออาคารเทียบกันได้ไหม — mapdata กับชุดธุรกรรมของ Mango สะกดไม่ตรงกันในบางตึก
+ * เคสจริง: ชุดธุรกรรมใช้ "BARCELON" ส่วน mapdata ใช้ "BARCELONA" ทำให้ทั้งตึก 130 ห้องจับคู่ไม่ได้
+ * ส่วน LOVEIT ใช้ชื่อตึกสั้น ๆ ว่า "A" กับ "B" ซึ่งอีกฝั่งอาจเขียนเต็มว่า "BUILDING A"
+ * (หน้าเว็บรับมือทั้งสองแบบอยู่แล้วที่ App.tsx — ที่นี่ใช้กติกาเดียวกัน)
+ *
+ * ยอมให้ตรงกันสามกรณี
+ *   1. ชื่อเหมือนกันหลังตัดอักขระที่ไม่ใช่ A-Z0-9
+ *   2. ชื่อหนึ่งเป็นคำขึ้นต้นของอีกชื่อ โดยทั้งคู่ยาวอย่างน้อย 4 ตัวอักษร
+ *      (สั้นกว่านั้นเสี่ยงจับผิดตึก เช่น "A" ไม่ควรไปตรงกับ "APOLLO")
+ *   3. ชื่อยาวลงท้ายด้วยชื่อสั้นแบบเต็มคำ เช่น "BUILDING A" หรือ "LOVEIT A" คู่กับ "A"
+ */
+export const squashBuilding = (s) => String(s ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+
+/** รวมช่องว่างซ้ำและตัดหัวท้าย เพื่อเทียบแบบเต็มคำ */
+const normSpaces = (s) => String(s ?? "").toUpperCase().trim().replace(/\s+/g, " ");
+
+/** ชื่อยาวลงท้ายด้วยชื่อสั้นแบบเต็มคำไหม — "BUILDING A" / "LOVEIT A" ถือว่าเป็นตึก "A" */
+function tailWordMatches(longName, shortName) {
+  const L = normSpaces(longName);
+  const T = normSpaces(shortName);
+  if (!L || !T || L === T) return false;
+  return L === `BUILDING ${T}` || L.endsWith(` ${T}`);
+}
+
+export function buildingMatches(a, b) {
+  const x = squashBuilding(a);
+  const y = squashBuilding(b);
+  if (!x || !y) return false;
+  if (x === y) return true;
+  if (Math.min(x.length, y.length) >= 4 && (x.startsWith(y) || y.startsWith(x))) return true;
+  return tailWordMatches(a, b) || tailWordMatches(b, a);
+}
+
+/**
+ * หาชื่ออาคารใน mapdata ที่ตรงกับชื่อนี้ — คืน null ถ้าไม่เจอ หรือเจอมากกว่าหนึ่ง (กำกวม ไม่เดา)
+ * ถ้ามีชื่อที่ตรงเป๊ะอยู่ด้วยให้ใช้ชื่อนั้น ไม่ต้องไปนับว่ากำกวมกับชื่อที่ตรงแบบหลวม ๆ
+ */
+export function resolveBuildingName(name, knownBuildings) {
+  const list = knownBuildings ?? [];
+  const exact = list.filter((k) => squashBuilding(k) === squashBuilding(name) && squashBuilding(k));
+  if (exact.length === 1) return exact[0];
+  if (exact.length > 1) return null;
+  const hits = list.filter((k) => buildingMatches(name, k));
+  return hits.length === 1 ? hits[0] : null;
+}
+
+/**
  * เอาสถานะและพื้นที่จาก mapeditor/mapdata มาทับค่าที่คำนวณจาก All_Transaction_Data
  * เพราะชุดธุรกรรมไม่มี Holding ห้องที่ Mango ถือ Holding อยู่จึงออกมาเป็น Available
  *
  * กติกา
  *   - จับคู่ด้วย "อาคาร::รหัสห้อง" ก่อน ถ้าไม่เจอจึงใช้รหัสห้องที่ไม่ซ้ำข้ามอาคาร
+ *   - ชื่ออาคารที่สะกดต่างกันสองฝั่ง (BARCELON / BARCELONA) เทียบผ่าน resolveBuildingName()
  *   - สถานะที่แปลงไม่ได้ → ล้าง Status ของแถวนั้น เพื่อให้ planRoomSync ข้ามการซิงก์สถานะ
  *     (ไม่เดา ไม่เปลี่ยนสถานะห้องนั้น) และรายงานไว้
  *   - แถวที่ไม่มีใน mapdata → ปล่อยสถานะเดิมจากชุดธุรกรรมไว้
@@ -95,10 +143,23 @@ export function applyMapStatuses(mangoRows, index) {
   let unmatched = 0;
   let sizeFilled = 0;
 
+  const knownBuildings = index?.buildings ?? [];
+  const aliasCache = new Map();
+  /** ชื่ออาคารฝั่งชุดธุรกรรม → ชื่อที่ mapdata ใช้จริง (จำผลไว้ ไม่ต้องคำนวณซ้ำทุกแถว) */
+  const aliasOf = (name) => {
+    if (!aliasCache.has(name)) aliasCache.set(name, resolveBuildingName(name, knownBuildings));
+    return aliasCache.get(name);
+  };
+
   for (const m of mangoRows) {
     const code = comparableCode(m.Room);
     const building = String(m.Building ?? "").trim().toUpperCase();
-    const key = `${building}::${code}`;
+    let key = `${building}::${code}`;
+    // ชื่ออาคารสะกดไม่ตรงกันระหว่าง mapdata กับชุดธุรกรรม → ลองเทียบแบบยืดหยุ่นก่อนยอมแพ้
+    if (!byBuildingCode.has(key) && building) {
+      const alias = aliasOf(building);
+      if (alias && byBuildingCode.has(`${alias}::${code}`)) key = `${alias}::${code}`;
+    }
     const raw = byBuildingCode.has(key) ? byBuildingCode.get(key)
       : byCode.has(code) ? byCode.get(code) : undefined;
 

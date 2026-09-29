@@ -15,7 +15,6 @@
     "db:seed": "node prisma/seed.mjs",
     "db:studio": "prisma studio",
     "import:rooms": "node scripts/import-rooms.mjs",
-    "demo:scan": "node scripts/purge-demo-data.mjs",
     "smoke": "node scripts/smoke-test.mjs",
     "mango:probe": "node scripts/mango-re-probe.mjs",
     "mango:to-booking": "node scripts/mango-to-booking.mjs",

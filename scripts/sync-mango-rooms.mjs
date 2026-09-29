@@ -109,6 +109,16 @@ try {
       mangoRows = mapInfo.rows;
       log(`Mango map: ${merged.rows} units, matched ${mapInfo.matched}, unmatched ${mapInfo.unmatched}, status corrected ${mapInfo.changedStatus.length}, size available ${mapInfo.sizeFilled}`);
       log(`  สถานะที่ Mango ส่งมา: ${Object.entries(merged.tally).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k}=${v}`).join(", ") || "(ไม่มี)"}`);
+      if (mapInfo.unmatchedRows.length) {
+        // ห้องกลุ่มนี้ใช้สถานะจากชุดธุรกรรม ซึ่งไม่มี Holding — ถ้า Mango ตั้ง Holding ไว้ Booking จะเห็นเป็นว่าง
+        const byBuilding = {};
+        for (const u of mapInfo.unmatchedRows) {
+          const k = `${u.project}/${u.building || "?"}`;
+          byBuilding[k] = (byBuilding[k] || 0) + 1;
+        }
+        log(`  ไม่พบใน mapdata ${mapInfo.unmatchedRows.length} ห้อง (ใช้สถานะจากชุดธุรกรรมแทน ซึ่งไม่มี Holding): ${Object.entries(byBuilding).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k}=${v}`).join(", ")}`);
+        log(`    ตัวอย่าง: ${mapInfo.unmatchedRows.slice(0, 15).map((u) => `${u.building || "?"}/${u.room}`).join(", ")}`);
+      }
       if (Object.keys(mapInfo.unknownStatuses).length) {
         log(`  ⚠ สถานะที่ยังไม่รู้จัก ${Object.entries(mapInfo.unknownStatuses).map(([k, v]) => `"${k}"=${v}`).join(", ")} — ${mapInfo.skipped.length} ห้องจะไม่ถูกซิงก์สถานะ (ไม่เดา) เพิ่มค่าเหล่านี้ลง MANGO_MAP_STATUS เมื่อยืนยันความหมายแล้ว`);
       }
@@ -129,14 +139,19 @@ try {
   const s = summarizePlan(plan);
   log(`Plan (fields: ${FIELDS.join(", ")}, price mode: ${PRICE_MODE}): update ${s.update}, unchanged ${s.unchanged}, overwrite active bookings ${s.conflicts}, stale customer data ${s.staleCustomer}, only in Mango ${s.missingInBooking}, only in Booking ${s.missingInMango}`);
   for (const [project, b] of Object.entries(plan.byProject)) log(`  ${project}: ${b.updates} rooms (price ${b.price}, status ${b.status}, size ${b.size}, layout ${b.layout})`);
-  for (const c of plan.conflicts.slice(0, 20)) log(`  ⚠ overwrite ${c.project}/${c.building}/${c.room}: ${c.bookingStatus} → ${c.mangoStatus}${c.customer ? ` (customer ${c.customer})` : ""}${c.bookingId ? ` [${c.bookingId}]` : ""}`);
+  // ไม่เขียนชื่อลูกค้าลง log — Cloud Logging เก็บไว้ยาวและใครมีสิทธิ์ดู log ก็เห็นหมด
+  // บอกแค่เลขที่จองก็พอให้ตามเรื่องต่อได้ ถ้าไม่มีเลขที่จองบอกแค่ว่ามีข้อมูลลูกค้าอยู่
+  for (const c of plan.conflicts.slice(0, 20)) {
+    const ref = c.bookingId ? ` [${c.bookingId}]` : c.customer ? " [มีข้อมูลลูกค้า ไม่มีเลขที่จอง]" : "";
+    log(`  ⚠ overwrite ${c.project}/${c.building}/${c.room}: ${c.bookingStatus} → ${c.mangoStatus}${ref}`);
+  }
   if (plan.conflicts.length > 20) log(`  … and ${plan.conflicts.length - 20} more (see the report file)`);
   if (plan.quotaPriceDrift.length) log(`  ℹ ${plan.quotaPriceDrift.length} rooms have quota prices (FQ/TQ) different from TC; PRICE_MODE=${PRICE_MODE} leaves them as they are — use PRICE_MODE=ratio to keep the quota premium`);
   if (plan.staleCustomer.length) log(`  ℹ ${plan.staleCustomer.length} rooms become Available but still hold customer data in Booking (this sync never touches customer fields — clear them in Room Management if needed)`);
 
   if (REPORT) {
     writeFileSync(REPORT, JSON.stringify({ generatedAt: new Date().toISOString(), dryRun: DRY, fields: FIELDS, priceMode: PRICE_MODE, projects: PROJECTS, summary: s,
-      mapStatus: mapInfo ? { matched: mapInfo.matched, unmatched: mapInfo.unmatched, corrected: mapInfo.changedStatus.length, sizeFilled: mapInfo.sizeFilled, unknownStatuses: mapInfo.unknownStatuses, skipped: mapInfo.skipped } : null, byProject: plan.byProject, conflicts: plan.conflicts, staleCustomer: plan.staleCustomer, quotaPriceDrift: plan.quotaPriceDrift, missingInBooking: plan.missingInBooking, missingInMango: plan.missingInMango, updates: plan.updates.map((u) => ({ project: u.project, building: u.building, room: u.room, changed: u.changed })) }, null, 2));
+      mapStatus: mapInfo ? { matched: mapInfo.matched, unmatched: mapInfo.unmatched, unmatchedRows: mapInfo.unmatchedRows, corrected: mapInfo.changedStatus.length, sizeFilled: mapInfo.sizeFilled, unknownStatuses: mapInfo.unknownStatuses, skipped: mapInfo.skipped } : null, byProject: plan.byProject, conflicts: plan.conflicts, staleCustomer: plan.staleCustomer, quotaPriceDrift: plan.quotaPriceDrift, missingInBooking: plan.missingInBooking, missingInMango: plan.missingInMango, updates: plan.updates.map((u) => ({ project: u.project, building: u.building, room: u.room, changed: u.changed })) }, null, 2));
     log(`report: ${REPORT}`);
   }
 

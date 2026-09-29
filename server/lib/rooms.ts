@@ -139,14 +139,29 @@ const parseNum = (val: unknown): number => {
   return 0;
 };
 
-export function normalizeStatus(raw: unknown): RoomStatus {
+/**
+ * แปลงคำสถานะแบบเข้มงวด — คืน null ถ้าคำที่ส่งมาไม่ตรงกับสถานะใดเลย
+ *
+ * ใช้กับ API ที่รับสถานะจากผู้ใช้ เพราะ normalizeStatus() แปลงคำที่ไม่รู้จักเป็น "Available"
+ * ซึ่งเป็นการล้างข้อมูลลูกค้าทิ้ง คำพิมพ์ผิดจึงต้องถูกปฏิเสธ ไม่ใช่ตีความเอาเอง
+ */
+export function parseStatus(raw: unknown): RoomStatus | null {
   const s = String(raw ?? "").trim();
   const u = s.toUpperCase();
+  if (u === "AVAILABLE" || s === "ว่าง") return "Available";
   if (u === "SOLD" || u === "BOOKED") return "Booked";
   if (u === "RESERVED" || s === "จองแล้ว") return "Reserved";
   if (u === "PENDING") return "Pending";
   if (u === "WAITING PAYMENT" || u === "WAITING" || s === "รอชำระเงิน") return "Waiting Payment";
-  return "Available";
+  return null;
+}
+
+/**
+ * แปลงสถานะแบบยืดหยุ่น: คำที่ไม่รู้จัก (รวมค่าว่าง) = "Available"
+ * ใช้กับการนำเข้าไฟล์ ที่ช่องสถานะว่างหมายถึงห้องว่าง — ห้ามใช้กับ input จาก API ดู parseStatus()
+ */
+export function normalizeStatus(raw: unknown): RoomStatus {
+  return parseStatus(raw) ?? "Available";
 }
 
 /**

@@ -113,10 +113,10 @@ export const ALL_FUNCTIONS: PermissionFunction[] = [
   { id: 'inventory.print', label: 'Print', group: 'General', desc: 'สั่งพิมพ์ผังห้องและ matrix', enforced: ['ui'] },
   { id: 'customer.view', label: 'View Customer Info', group: 'General', desc: 'เห็นชื่อลูกค้า เบอร์โทร และเซลส์ผู้จองในรายละเอียดห้อง', enforced: ['ui'] },
   // Sales
-  { id: 'reservation.reserve', label: 'Hold / Reserve Unit', group: 'Sales', desc: 'เลือกห้องเพื่อกันห้อง (Pending) และจองห้อง (Reserved)', enforced: ['ui'] },
-  { id: 'reservation.cancel', label: 'Cancel Reservation', group: 'Sales', desc: 'ยกเลิกการกันห้อง/การจองของตนเอง', enforced: ['ui'] },
-  { id: 'booking.create', label: 'Create Booking', group: 'Sales', desc: 'บันทึกข้อมูลลูกค้าและทำรายการจอง (Waiting Payment)', enforced: ['ui'] },
-  { id: 'booking.confirm', label: 'Confirm Booking (Sold)', group: 'Sales', desc: 'ยืนยันการขาย เปลี่ยนสถานะห้องเป็น Booked/Sold', enforced: ['ui'] },
+  { id: 'reservation.reserve', label: 'Hold / Reserve Unit', group: 'Sales', desc: 'เลือกห้องเพื่อกันห้อง (Pending) และจองห้อง (Reserved)', enforced: ['api'] },
+  { id: 'reservation.cancel', label: 'Cancel Reservation', group: 'Sales', desc: 'ยกเลิกการกันห้อง/การจองของตนเอง', enforced: ['api'] },
+  { id: 'booking.create', label: 'Create Booking', group: 'Sales', desc: 'บันทึกข้อมูลลูกค้าและทำรายการจอง (Waiting Payment)', enforced: ['api'] },
+  { id: 'booking.confirm', label: 'Confirm Booking (Sold)', group: 'Sales', desc: 'ยืนยันการขาย เปลี่ยนสถานะห้องเป็น Booked/Sold', enforced: ['api'] },
   // Quotation
   { id: 'quotation.view', label: 'View Quotations', group: 'Quotation', desc: 'ดูใบเสนอราคาที่เคยสร้าง', enforced: ['ui'] },
   { id: 'quotation.create', label: 'Create Quotation', group: 'Quotation', desc: 'สร้างใบเสนอราคาจากหน้ารายละเอียดห้อง', enforced: ['ui'] },

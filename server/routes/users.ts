@@ -5,6 +5,14 @@ import { hashPassword, requireAdmin, requireAuth, requireFunction, userHasFuncti
 
 export const usersRouter = Router();
 
+/**
+ * มีแต่ Admin ที่ตั้ง/ถอดธง isAdmin ได้
+ *
+ * isAdmin ผ่านทุกด่านสิทธิ์ (userHasFunction) ถ้าใครมี admin.users แล้วตั้ง isAdmin ให้ตัวเองได้
+ * สิทธิ์ "จัดการผู้ใช้" ก็เท่ากับสิทธิ์ Admin เต็ม ซึ่งเปิดทางยกระดับสิทธิ์
+ */
+const ADMIN_FLAG_DENIED = "Forbidden - only an admin can grant or revoke admin rights";
+
 const publicUser = (u: { id: string; name: string; isAdmin: boolean; isAgency: boolean }) => ({
   id: u.id,
   name: u.name,
@@ -27,18 +35,39 @@ usersRouter.put("/api/users", requireFunction("admin.users"), async (req: Authed
   if (!list) return res.status(400).json({ error: "users must be an array" });
 
   const me = req.user!.uid;
+  const callerIsAdmin = !!req.user!.isAdmin;
+
+  // ตั้งรหัสผ่านใหม่ต้องยาวอย่างน้อย 8 ตัว เท่ากับหน้าเปลี่ยนรหัสผ่านของผู้ใช้เอง (ไม่แตะแถวที่ไม่ได้ตั้งรหัสใหม่)
+  const short = list.find((raw: { password?: unknown }) => {
+    const pw = String(raw?.password ?? "");
+    return pw.length > 0 && pw.length < 8;
+  });
+  if (short) return res.status(400).json({ error: `Password for "${String(short.id ?? "")}" must be at least 8 characters` });
+
+  // ผู้เรียกที่ไม่ใช่ Admin ต้องส่งธง isAdmin ให้ตรงกับค่าที่เป็นอยู่ ไม่งั้นปฏิเสธทั้งคำขอ
+  if (!callerIsAdmin) {
+    const current = new Map((await prisma.user.findMany({ select: { id: true, isAdmin: true } })).map((u) => [u.id, u.isAdmin]));
+    for (const raw of list) {
+      const id = String(raw?.id ?? "").trim().toLowerCase();
+      if (!id) continue;
+      if (!!raw?.isAdmin !== (current.get(id) ?? false)) return res.status(403).json({ error: ADMIN_FLAG_DENIED });
+    }
+  }
+
   const ids: string[] = [];
   await prisma.$transaction(async (tx) => {
     for (const raw of list) {
       const id = String(raw?.id ?? "").trim().toLowerCase();
       const name = String(raw?.name ?? "").trim();
-      if (!id || !name) continue;
+      if (!id) continue;
+      // แถวที่ข้อมูลไม่ครบให้ข้ามแบบไม่แตะต้อง — ต้องนับใน ids ไม่งั้น deleteMany ด้านล่างจะลบผู้ใช้คนนั้นทิ้ง
       ids.push(id);
+      if (!name) continue;
       const password = String(raw?.password ?? "");
       const existing = await tx.user.findUnique({ where: { id } });
       const data = {
         name,
-        isAdmin: !!raw?.isAdmin,
+        isAdmin: callerIsAdmin ? !!raw?.isAdmin : (existing?.isAdmin ?? false),
         isAgency: !!raw?.isAgency,
         ...(password ? { passwordHash: hashPassword(password) } : {}),
       };
@@ -55,11 +84,13 @@ usersRouter.put("/api/users", requireFunction("admin.users"), async (req: Authed
   res.json({ status: "success", data: users.map(publicUser) });
 });
 
-usersRouter.post("/api/users", requireFunction("admin.users"), async (req, res) => {
+usersRouter.post("/api/users", requireFunction("admin.users"), async (req: AuthedRequest, res) => {
   const id = String(req.body?.id ?? "").trim().toLowerCase();
   const name = String(req.body?.name ?? "").trim();
   const password = String(req.body?.password ?? "");
   if (!id || !name || !password) return res.status(400).json({ error: "id, name and password are required" });
+  if (password.length < 8) return res.status(400).json({ error: "Password must be at least 8 characters" });
+  if (!!req.body?.isAdmin && !req.user!.isAdmin) return res.status(403).json({ error: ADMIN_FLAG_DENIED });
   if (await prisma.user.findUnique({ where: { id } })) return res.status(409).json({ error: "User ID already exists" });
   const user = await prisma.user.create({
     data: { id, name, passwordHash: hashPassword(password), isAdmin: !!req.body?.isAdmin, isAgency: !!req.body?.isAgency },

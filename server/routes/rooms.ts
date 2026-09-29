@@ -1,10 +1,10 @@
 import { Router } from "express";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db";
-import { optionalAuth, requireAdmin, requireAuth, requireFunction, type AuthedRequest } from "../auth";
+import { optionalAuth, requireAdmin, requireAuth, requireFunction, userHasFunction, type AuthedRequest } from "../auth";
 import { createHash } from "node:crypto";
 import { buildBookingEvent, enqueueBookingEvent, scheduleDelivery } from "../lib/webhooks";
-import { FQ_LIMIT_PERCENT, HOLD_STATUSES, INACTIVE_NOTE, canonicalProjectName, disambiguateRoomCodes, isQuotaControlled, normalizeImportRow, normalizeStatus, pickProvided, planShortRoomCodes, providedFields, toClientRoom } from "../lib/rooms";
+import { FQ_LIMIT_PERCENT, HOLD_STATUSES, INACTIVE_NOTE, ROOM_STATUSES, canonicalProjectName, disambiguateRoomCodes, isQuotaControlled, normalizeImportRow, normalizeStatus, parseStatus, pickProvided, planShortRoomCodes, providedFields, toClientRoom } from "../lib/rooms";
 import { buildingResolver } from "../lib/projects";
 
 export const roomsRouter = Router();
@@ -12,6 +12,21 @@ export const roomsRouter = Router();
 const HOLD_MINUTES = Number(process.env.BOOKING_HOLD_MINUTES || 10);
 const LOCK_MINUTES = 2;
 const BOOKING_STATUSES = ["Pending", "Waiting Payment", "Booked"];
+
+/**
+ * สิทธิ์ที่ต้องมีเพื่อเปลี่ยนห้องไปแต่ละสถานะ (บังคับที่เซิร์ฟเวอร์)
+ * ก่อนหน้านี้ /api/rooms/update ตรวจแค่ว่าล็อกอินอยู่ ใครก็เปลี่ยนสถานะห้องและล้างข้อมูลลูกค้าได้
+ */
+export const STATUS_FUNCTION: Record<string, string> = {
+  Available: "reservation.cancel",
+  Pending: "reservation.reserve",
+  Reserved: "reservation.reserve",
+  "Waiting Payment": "booking.create",
+  Booked: "booking.confirm",
+};
+
+/** ฟิลด์ข้อมูลการจอง — แก้เมื่อไม่ได้เปลี่ยนสถานะ ก็ยังต้องมีสิทธิ์ทำรายการจอง */
+const BOOKING_FIELDS = ["Customer", "Mobile", "Sale", "Agency", "Quota", "Payment", "BookingID"] as const;
 
 /**
  * คืนสถานะห้องที่ค้าง Pending / Waiting Payment เกินกำหนดให้กลับเป็น Available (เหมือน logic 10 นาทีของระบบเดิม)
@@ -115,8 +130,26 @@ roomsRouter.post("/api/rooms/update", requireAuth, async (req: AuthedRequest, re
   const data = (req.body?.data ?? {}) as Record<string, unknown>;
   if (!roomCode) return res.status(400).json({ error: "roomId required" });
 
-  const nextStatus = data.Status !== undefined ? normalizeStatus(data.Status) : undefined;
+  // สถานะที่สะกดไม่ตรงต้องถูกปฏิเสธ ไม่ใช่ตีความเป็น "Available" ซึ่งล้างข้อมูลลูกค้าทิ้ง
+  let nextStatus: string | undefined;
+  if (data.Status !== undefined) {
+    const parsed = parseStatus(data.Status);
+    if (!parsed) return res.status(400).json({ error: `Unknown status "${String(data.Status)}" — must be one of: ${ROOM_STATUSES.join(", ")}` });
+    nextStatus = parsed;
+  }
   const isBookingAction = !!nextStatus && BOOKING_STATUSES.includes(nextStatus);
+
+  // สิทธิ์: เปลี่ยนสถานะใช้สิทธิ์ตามสถานะเป้าหมาย, แก้ข้อมูลการจองโดยไม่เปลี่ยนสถานะใช้ booking.create
+  const needed = nextStatus
+    ? STATUS_FUNCTION[nextStatus]
+    : BOOKING_FIELDS.some((f) => data[f] !== undefined)
+      ? "booking.create"
+      : data.Note !== undefined
+        ? "room.edit"
+        : null;
+  if (needed && !(await userHasFunction(user, needed))) {
+    return res.status(403).json({ error: `Forbidden - permission '${needed}' required` });
+  }
 
   try {
     const result = await prisma.$transaction(async (tx) => {

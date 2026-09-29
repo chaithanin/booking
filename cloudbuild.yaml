@@ -60,6 +60,11 @@ steps:
       # --set-secrets แทนที่รายการทั้งหมด ไม่ใช่เพิ่มเข้าไป — ทุก secret ที่บริการต้องใช้ต้องอยู่ในบรรทัดนี้
       # MANGO_* ใช้ตรวจสถานะห้องกับ Mango ก่อนออกใบเสนอราคา ถ้าตกหล่นการตรวจจะเงียบไปเฉยๆ
       - --set-secrets=DATABASE_URL=booking-database-url:latest,SESSION_SECRET=booking-session-secret:latest,MANGO_USER=mango-sync-user:latest,MANGO_PASS=mango-sync-password:latest
+      # TRUST_PROXY_HOPS=1 — วัดจากระบบจริงแล้ว: Cloud Run ต่อ IP ผู้เรียกไว้ท้ายสุดของ X-Forwarded-For
+      # ส่วนค่าที่อยู่ซ้ายกว่านั้นผู้เรียกใส่มาเองได้ ถ้าไม่ตั้ง Express จะหยิบตัวซ้ายสุดมาเป็น req.ip
+      # ทำให้ปลอม IP เพื่อรีเซ็ตโควตา rate limit ล็อกอิน และปลอม IP ใน audit log ได้
+      # ใช้ --update-env-vars (ไม่ใช่ --set-env-vars) เพื่อไม่ให้ลบ env ตัวอื่นที่ตั้งไว้ด้วยมือ
+      - --update-env-vars=TRUST_PROXY_HOPS=1
       - --service-account=${_SERVICE_ACCOUNT}@${PROJECT_ID}.iam.gserviceaccount.com
       - --min-instances=0
       - --max-instances=3

@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
-import * as XLSX from 'xlsx';
+import * as XLSX from 'xlsx'; // ใช้เขียนไฟล์ออกเท่านั้น — การอ่านใช้ lib/spreadsheet
+import { readRowsFromFile } from '../../lib/spreadsheet';
 import { AlertTriangle, CheckCircle2, Copy, Download, FileSpreadsheet, Upload, XCircle } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { importRooms, previewImport, type ImportPreview, type ProjectDetail } from '../../services/projects';
@@ -35,8 +36,8 @@ export const UnitsImportPanel: React.FC<{ project: ProjectDetail; canManage: boo
   const readFile = async (file: File) => {
     setBusy(true);
     try {
-      const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
-      const list = XLSX.utils.sheet_to_json<Record<string, unknown>>(wb.Sheets[wb.SheetNames[0]], { defval: '' }).map(normalizeKeys);
+      // อ่านด้วย lib/spreadsheet (exceljs) ไม่ใช่ XLSX.read — ดูเหตุผลในไฟล์นั้น
+      const list = (await readRowsFromFile(file)).map(normalizeKeys);
       setRows(list);
       setFileName(file.name);
       setPreview(await previewImport(list, project.name));

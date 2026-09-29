@@ -17,24 +17,47 @@ export function jwtSecret(): string {
 
 // ---------- password hashing (scrypt, no external dependency) ----------
 
+/**
+ * ต้นทุนการคำนวณของ scrypt — ค่าเริ่มต้นของ Node คือ N=16384 ซึ่งต่ำกว่าคำแนะนำปัจจุบัน
+ * รหัสผ่านที่เก็บไว้เดิมยังใช้ได้ เพราะ N ถูกฝังอยู่ในผลลัพธ์ที่เทียบกัน — ไม่ ตรงกันข้าม
+ * scrypt ไม่ได้เก็บ N ไว้ในสตริง จึงต้องเก็บไว้เองเพื่อให้ตรวจรหัสเดิมได้
+ * รูปแบบใหม่: <N>$<salt>:<hash>  รูปแบบเดิม: <salt>:<hash> (ถือว่า N=16384)
+ */
+// N=2^15 ใช้หน่วยความจำ ~33 MB ต่อการคำนวณหนึ่งครั้ง — สูงกว่าเดิม 2 เท่าแต่ยังปลอดภัยกับ instance 512Mi
+// (N=2^17 ตามคำแนะนำ OWASP ใช้ ~134 MB ซึ่งเสี่ยง OOM เมื่อมีคนล็อกอินพร้อมกัน)
+const SCRYPT_N = Number(process.env.SCRYPT_COST || 1 << 15);
+const SCRYPT_KEYLEN = 64;
+const LEGACY_N = 1 << 14;
+/** scrypt ต้องการ memory ≈ 128 * N * r ไบต์ — ต้องยกเพดานให้พอกับ N ที่ตั้งไว้ */
+const scryptOpts = (n: number) => ({ N: n, maxmem: 256 * n * 8 });
+
 export function hashPassword(password: string): string {
   const salt = randomBytes(16).toString("hex");
-  return `${salt}:${scryptSync(password, salt, 64).toString("hex")}`;
+  return `${SCRYPT_N}$${salt}:${scryptSync(password, salt, SCRYPT_KEYLEN, scryptOpts(SCRYPT_N)).toString("hex")}`;
 }
 
 export function verifyPassword(password: string, stored: string | null | undefined): boolean {
   if (!stored) return false;
-  const [salt, hash] = stored.split(":");
+  const [costPart, rest] = stored.includes("$") ? stored.split("$", 2) : ["", stored];
+  const n = costPart ? Number(costPart) : LEGACY_N;
+  if (!Number.isInteger(n) || n < 1024) return false;
+  const [salt, hash] = rest.split(":");
   if (!salt || !hash) return false;
-  const candidate = scryptSync(password, salt, 64);
   const expected = Buffer.from(hash, "hex");
-  return candidate.length === expected.length && timingSafeEqual(candidate, expected);
+  if (expected.length !== SCRYPT_KEYLEN) return false;
+  const candidate = scryptSync(password, salt, SCRYPT_KEYLEN, scryptOpts(n));
+  return timingSafeEqual(candidate, expected);
 }
+
+/** รหัสผ่านนี้ยังใช้ต้นทุนแบบเก่าอยู่ไหม (ใช้เพื่ออัปเกรดตอนผู้ใช้ล็อกอินสำเร็จ) */
+export const needsRehash = (stored: string | null | undefined): boolean =>
+  !!stored && (!stored.includes("$") || Number(stored.split("$", 1)[0]) < SCRYPT_N);
 
 // ---------- JWT ----------
 
 export function signToken(user: AuthUser): string {
-  return jwt.sign(user, jwtSecret(), { expiresIn: "7d" });
+  // อายุ token ตั้งได้ด้วย TOKEN_TTL (เช่น "12h") — สั้นลง = ผู้ที่ถูกถอดสิทธิ์หลุดเร็วขึ้น
+  return jwt.sign(user, jwtSecret(), { expiresIn: (process.env.TOKEN_TTL || "7d") as jwt.SignOptions["expiresIn"] });
 }
 
 export function readToken(token: string | undefined): AuthUser | null {
@@ -76,10 +99,10 @@ export function requireAuth(req: AuthedRequest, res: Response, next: NextFunctio
   next();
 }
 
-export function requireAdmin(req: AuthedRequest, res: Response, next: NextFunction) {
+export async function requireAdmin(req: AuthedRequest, res: Response, next: NextFunction) {
   const user = readToken(getBearer(req));
   if (!user) return res.status(401).json({ error: "Unauthorized" });
-  if (!user.isAdmin) return res.status(403).json({ error: "Forbidden - Admin access required" });
+  if (!(await isAdminNow(user))) return res.status(403).json({ error: "Forbidden - Admin access required" });
   req.user = user;
   next();
 }
@@ -88,9 +111,24 @@ export function requireAdmin(req: AuthedRequest, res: Response, next: NextFuncti
  * ตรวจสิทธิ์รายฟังก์ชัน (UserPermission.functions[fnId]) — Admin ผ่านทุกฟังก์ชัน
  * ใช้กับ Room Management: room.view / room.edit / room.price_edit / room.status_edit / room.delete
  */
+/**
+ * ธง isAdmin ตามฐานข้อมูล ไม่ใช่ตามที่ฝังไว้ใน token
+ *
+ * token มีอายุ 7 วัน ถ้าอ่าน isAdmin จาก token ผู้ที่ถูกถอดสิทธิ์ Admin หรือถูกลบบัญชี
+ * จะยังใช้สิทธิ์เดิมได้จนกว่า token จะหมดอายุ — ผู้ใช้ที่ไม่มีในฐานข้อมูลแล้วคืน false
+ */
+export async function isAdminNow(user: AuthUser): Promise<boolean> {
+  const row = await prisma.user.findUnique({ where: { id: user.uid }, select: { isAdmin: true } });
+  return row?.isAdmin === true;
+}
+
 export async function userHasFunction(user: AuthUser, fnId: string): Promise<boolean> {
-  if (user.isAdmin) return true;
-  const perm = await prisma.userPermission.findUnique({ where: { userId: user.uid } });
+  const [row, perm] = await Promise.all([
+    prisma.user.findUnique({ where: { id: user.uid }, select: { isAdmin: true } }),
+    prisma.userPermission.findUnique({ where: { userId: user.uid } }),
+  ]);
+  if (!row) return false; // บัญชีถูกลบไปแล้วแต่ token ยังไม่หมดอายุ
+  if (row.isAdmin) return true;
   const functions = (perm?.functions ?? {}) as Record<string, unknown>;
   return functions[fnId] === true;
 }

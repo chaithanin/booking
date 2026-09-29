@@ -1,8 +1,9 @@
 import { Router, type Request } from "express";
+import { timingSafeEqual } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db";
 import { readToken, getBearer, optionalAuth, requireAdmin, requireFunction, requireFunctionWhenLoggedIn, type AuthedRequest } from "../auth";
-import { clientIp, secretIpLimiter } from "../lib/rateLimit";
+import { clientIp, forwardedChain, secretIpLimiter } from "../lib/rateLimit";
 import { isDataUri, persistImages, storageBucketName, storageEnabled } from "../lib/storage";
 
 export const miscRouter = Router();
@@ -10,10 +11,21 @@ export const miscRouter = Router();
 // ---------- คิวหน้าจอ TV ----------
 
 const QUEUE_PASSWORD = process.env.QUEUE_PASSWORD || "qq";
+if (process.env.NODE_ENV === "production" && !process.env.QUEUE_PASSWORD) {
+  console.warn('[queue] QUEUE_PASSWORD ไม่ได้ตั้งค่า กำลังใช้ค่าเริ่มต้น "qq" — ตั้งค่าใน Cloud Run ด้วย');
+}
+
+/** เทียบแบบ timing-safe เพื่อไม่ให้เดารหัสทีละตัวอักษรจากเวลาตอบกลับ */
+function sameSecret(a: string, b: string): boolean {
+  const ba = Buffer.from(a);
+  const bb = Buffer.from(b);
+  if (ba.length !== bb.length) return false;
+  return timingSafeEqual(ba, bb);
+}
 
 function queueAuthorized(req: { headers: Record<string, unknown>; body?: { password?: unknown } }): boolean {
   const key = String(req.headers["x-queue-key"] ?? req.body?.password ?? "");
-  return key === QUEUE_PASSWORD;
+  return sameSecret(key, QUEUE_PASSWORD);
 }
 
 /** อ่านคิวได้เมื่อมีรหัสคิว (จอ TV) หรือล็อกอินอยู่ — ไม่เปิดสาธารณะ */
@@ -125,6 +137,25 @@ miscRouter.get("/api/admin/storage/status", requireAdmin, async (_req, res) => {
     }
   }
   res.json({ enabled: storageEnabled(), bucket: storageBucketName() || null, roomDetails: rows.length, inlineImages, inlineMB: Math.round(inlineBytes / 1048576 * 10) / 10, urlImages });
+});
+
+/**
+ * ตรวจว่าควรตั้ง TRUST_PROXY_HOPS เป็นเท่าไหร่ — ต้องดูจากระบบจริงเท่านั้น
+ * เปิดหน้านี้ด้วยบัญชี Admin แล้วดูว่า X-Forwarded-For มีกี่รายการ และรายการไหนคือ IP จริงของคุณ
+ * นับจากขวา: รายการขวาสุด = hops 1, ถัดไปทางซ้าย = hops 2
+ */
+miscRouter.get("/api/admin/diagnostics/client-ip", requireAdmin, (req, res) => {
+  const chain = forwardedChain(req);
+  res.json({
+    xForwardedFor: String(req.headers["x-forwarded-for"] ?? ""),
+    chain,
+    reqIp: req.ip,
+    socketRemoteAddress: req.socket?.remoteAddress ?? null,
+    currentTrustProxyHops: process.env.TRUST_PROXY_HOPS ?? null,
+    resolvedClientIp: clientIp(req),
+    hopCandidates: chain.map((ip, i) => ({ hopsFromRight: chain.length - i, ip })),
+    note: "ตั้ง TRUST_PROXY_HOPS ให้ตรงกับ hopsFromRight ของ IP จริงของคุณ",
+  });
 });
 
 // ---------- LINE Messaging ----------

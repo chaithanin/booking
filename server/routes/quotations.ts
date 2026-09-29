@@ -40,7 +40,8 @@ quotationsRouter.get("/api/quotations", requireAuth, async (req: AuthedRequest, 
   res.json({ status: "success", data: rows.map(toClient) });
 });
 
-quotationsRouter.get("/api/quotations/exists", requireAuth, async (req, res) => {
+/** ตรวจเลขซ้ำก่อนบันทึก — ต้องมีสิทธิ์ออกใบเสนอราคา ไม่งั้นใช้ไล่เดาเลขที่ออกไปแล้วได้ */
+quotationsRouter.get("/api/quotations/exists", requireFunction("quotation.create"), async (req, res) => {
   const no = String(req.query.no ?? "").trim();
   if (!no) return res.json({ exists: false });
   const found = await prisma.quotation.findUnique({ where: { quotationNo: no } });
@@ -66,7 +67,7 @@ quotationsRouter.get("/api/quotations/room-status", requireAuth, async (req, res
   res.json({ status: "success", data: { project, unit, building, mode: mangoCheckMode(), ...result } });
 });
 
-quotationsRouter.post("/api/quotations", requireAuth, async (req: AuthedRequest, res) => {
+quotationsRouter.post("/api/quotations", requireFunction("quotation.create"), async (req: AuthedRequest, res) => {
   const b = req.body ?? {};
   const quotationNo = String(b.QuotationNo ?? "").trim();
   if (!quotationNo) return res.status(400).json({ error: "QuotationNo required" });
@@ -112,8 +113,10 @@ quotationsRouter.post("/api/quotations", requireAuth, async (req: AuthedRequest,
       salesPerson: s("SalesPerson"),
       unit: s("Unit"),
       remark: s("Remark"),
-      agencyId: s("agency_id") || (req.user!.isAgency ? req.user!.uid : ""),
-      createdBy: s("created_by") || req.user!.name,
+      // ผู้ออกและเอเจนซี่มาจากผู้ที่ล็อกอินอยู่เท่านั้น เดิมรับจาก body ทำให้ปลอมชื่อผู้ออกได้
+      // และเอเจนซี่ตั้ง agency_id เป็นของรายอื่นเพื่อให้ใบของตัวเองไปโผล่ในรายการของเจ้านั้นได้
+      agencyId: req.user!.isAgency ? req.user!.uid : "",
+      createdBy: req.user!.name,
     },
   });
   res.status(201).json({ status: "success", data: toClient(q) });
@@ -131,10 +134,12 @@ quotationsRouter.get("/api/quotation-requests", requireAuth, async (req: AuthedR
   res.json({ status: "success", data });
 });
 
-quotationsRouter.post("/api/quotation-requests", requireAuth, async (req: AuthedRequest, res) => {
+quotationsRouter.post("/api/quotation-requests", requireFunction("quotation.create"), async (req: AuthedRequest, res) => {
   const body = (req.body ?? {}) as Record<string, unknown>;
   const id = String(body.id ?? `QT-${new Date().toISOString().slice(0, 10).replace(/-/g, "")}-${Date.now().toString().slice(-4)}`);
-  const data = { ...body, id, status: "pending", createdBy: body.createdBy ?? req.user!.name };
+  if (await prisma.quotationRequest.findUnique({ where: { id } })) return res.status(409).json({ error: "Request id already exists" });
+  // createdBy มาจากผู้ที่ล็อกอินอยู่เท่านั้น — เดิมรับจาก body จึงอ้างชื่อคนอื่นเป็นผู้ขอได้
+  const data = { ...body, id, status: "pending", createdBy: req.user!.name, createdById: req.user!.uid };
   const row = await prisma.quotationRequest.create({ data: { id, status: "pending", data: data as Prisma.InputJsonValue } });
   res.status(201).json({ status: "success", data: { ...(row.data as object), id: row.id } });
 });
@@ -150,7 +155,8 @@ quotationsRouter.put("/api/quotation-requests/:id/status", requireFunction("quot
   const current = row.data as Record<string, unknown>;
   const auditLog = Array.isArray(current.auditLog) ? (current.auditLog as unknown[]) : [];
   const reason = req.body?.reason ? String(req.body.reason) : undefined;
-  const entry = { status, timestamp: new Date().toISOString(), user: String(req.body?.user ?? user.name), ...(reason ? { reason } : {}) };
+  // ผู้อนุมัติมาจาก token เท่านั้น เดิมรับ req.body.user จึงบันทึกชื่อคนอื่นเป็นผู้อนุมัติได้
+  const entry = { status, timestamp: new Date().toISOString(), user: user.name, userId: user.uid, ...(reason ? { reason } : {}) };
   const data = { ...current, status, ...(reason ? { rejectReason: reason } : {}), auditLog: [...auditLog, entry] };
   const updated = await prisma.quotationRequest.update({ where: { id }, data: { status, data: data as Prisma.InputJsonValue } });
   res.json({ status: "success", data: { ...(updated.data as object), id: updated.id } });

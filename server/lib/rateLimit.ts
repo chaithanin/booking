@@ -76,7 +76,32 @@ export class RateLimiter {
   }
 }
 
-export const clientIp = (req: Request): string => (req.ip || req.socket?.remoteAddress || "unknown").replace(/^::ffff:/, "");
+const strip = (ip: string) => ip.trim().replace(/^::ffff:/, "");
+
+/** รายการใน X-Forwarded-For ตามลำดับที่ส่งมา (ซ้ายสุด = ค่าที่ผู้เรียกใส่มาเอง) */
+export const forwardedChain = (req: Request): string[] =>
+  String(req.headers["x-forwarded-for"] ?? "").split(",").map(strip).filter(Boolean);
+
+/**
+ * IP ของผู้เรียกที่ใช้เป็นกุญแจของ rate limit และ audit log
+ *
+ * ปัญหา: app.set("trust proxy", true) ทำให้ Express เอา **รายการซ้ายสุด** ของ X-Forwarded-For
+ * มาเป็น req.ip ซึ่งผู้เรียกใส่เองได้ สุ่ม header ใหม่ทุกครั้งก็ได้โควตา rate limit ใหม่ทุกครั้ง
+ *
+ * ตั้ง TRUST_PROXY_HOPS=<n> เพื่อใช้รายการลำดับที่ n นับจากขวาแทน (ขวาสุดคือค่าที่ proxy
+ * ใกล้เซิร์ฟเวอร์ที่สุดเติมเข้ามา ซึ่งผู้เรียกปลอมไม่ได้) ค่าที่ถูกต้องขึ้นกับว่ามี load balancer
+ * คั่นอยู่กี่ชั้น — ดูได้จาก GET /api/admin/diagnostics/client-ip บนระบบจริง
+ * ไม่ตั้งค่า = ใช้ req.ip เหมือนเดิม เพื่อไม่ให้พฤติกรรมเปลี่ยนโดยไม่ได้วัดก่อน
+ */
+export const clientIp = (req: Request): string => {
+  const hops = Number(process.env.TRUST_PROXY_HOPS);
+  if (Number.isInteger(hops) && hops > 0) {
+    const chain = forwardedChain(req);
+    const pick = chain[chain.length - hops];
+    if (pick) return pick;
+  }
+  return strip(req.ip || req.socket?.remoteAddress || "unknown");
+};
 
 const envNum = (name: string, def: number) => {
   const n = Number(process.env[name]);
@@ -87,5 +112,11 @@ const envNum = (name: string, def: number) => {
 export const loginIpLimiter = new RateLimiter({ max: envNum("LOGIN_RATE_LIMIT_IP", 20), windowMs: envNum("LOGIN_RATE_WINDOW_MINUTES", 15) * 60_000 });
 /** ล็อกอินผิดต่อชื่อผู้ใช้ (กันเดารหัสบัญชีเดียวจากหลาย IP): ค่าเริ่มต้น 10 ครั้ง / 15 นาที */
 export const loginUserLimiter = new RateLimiter({ max: envNum("LOGIN_RATE_LIMIT_USER", 10), windowMs: envNum("LOGIN_RATE_WINDOW_MINUTES", 15) * 60_000 });
+/**
+ * คำขอแบบอ่านจากคนที่ยังไม่ล็อกอิน ต่อ IP — ค่าเริ่มต้น 120 ครั้ง / นาที
+ * /api/rooms ดึงห้องทั้งตาราง คืนสถานะที่ค้าง และคำนวณ ETag ทุกครั้ง จึงแพงพอที่จะถูกใช้ถล่มได้
+ */
+export const publicApiLimiter = new RateLimiter({ max: envNum("PUBLIC_RATE_LIMIT", 120), windowMs: 60_000, message: "Too many requests" });
+
 /** รหัสคิว / เปลี่ยนรหัสผ่านผิด ต่อ IP */
 export const secretIpLimiter = new RateLimiter({ max: envNum("LOGIN_RATE_LIMIT_IP", 20), windowMs: envNum("LOGIN_RATE_WINDOW_MINUTES", 15) * 60_000 });

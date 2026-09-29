@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { RateLimiter } from "./rateLimit";
+import { afterEach, describe, expect, it } from "vitest";
+import { RateLimiter, clientIp, forwardedChain } from "./rateLimit";
 
 describe("RateLimiter", () => {
   it("allows up to max failures then blocks with a retry-after", () => {
@@ -46,5 +46,37 @@ describe("RateLimiter", () => {
     expect(status).toBe(429);
     expect(headers["Retry-After"]).toMatch(/^\d+$/);
     expect(body).toMatchObject({ error: "slow down" });
+  });
+});
+
+describe("clientIp / forwardedChain", () => {
+  const req = (xff?: string, ip = "10.0.0.9") => ({ headers: xff === undefined ? {} : { "x-forwarded-for": xff }, ip, socket: { remoteAddress: ip } }) as unknown as Parameters<typeof clientIp>[0];
+
+  afterEach(() => { delete process.env.TRUST_PROXY_HOPS; });
+
+  it("อ่านรายการใน X-Forwarded-For ตามลำดับที่ส่งมา", () => {
+    expect(forwardedChain(req("1.1.1.1, 2.2.2.2 , 3.3.3.3"))).toEqual(["1.1.1.1", "2.2.2.2", "3.3.3.3"]);
+    expect(forwardedChain(req(""))).toEqual([]);
+    expect(forwardedChain(req(undefined))).toEqual([]);
+  });
+
+  it("ไม่ตั้ง TRUST_PROXY_HOPS = ใช้ req.ip เหมือนเดิม (ไม่เปลี่ยนพฤติกรรม)", () => {
+    expect(clientIp(req("1.1.1.1, 2.2.2.2", "9.9.9.9"))).toBe("9.9.9.9");
+  });
+
+  it("ตั้งแล้วนับจากขวา — ค่าที่ผู้เรียกใส่มาเองทางซ้ายจึงปลอมไม่ได้", () => {
+    process.env.TRUST_PROXY_HOPS = "1";
+    expect(clientIp(req("1.1.1.1, 2.2.2.2, 3.3.3.3"))).toBe("3.3.3.3");
+    process.env.TRUST_PROXY_HOPS = "2";
+    expect(clientIp(req("1.1.1.1, 2.2.2.2, 3.3.3.3"))).toBe("2.2.2.2");
+  });
+
+  it("ถ้า header สั้นกว่าที่ตั้งไว้ ถอยไปใช้ req.ip", () => {
+    process.env.TRUST_PROXY_HOPS = "5";
+    expect(clientIp(req("1.1.1.1", "9.9.9.9"))).toBe("9.9.9.9");
+  });
+
+  it("ตัด prefix ::ffff: ของ IPv4-mapped ออก", () => {
+    expect(clientIp(req(undefined, "::ffff:203.0.113.7"))).toBe("203.0.113.7");
   });
 });

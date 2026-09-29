@@ -8,7 +8,12 @@ import { createHash } from "node:crypto";
  * โหลด @google-cloud/storage แบบ lazy เพื่อไม่ให้เซิร์ฟเวอร์ต้องมี credential ตอนที่ไม่ได้ใช้
  */
 const DATA_URI = /^data:(image\/[a-z0-9.+-]+|application\/pdf);base64,([A-Za-z0-9+/=\s]+)$/i;
-const EXT: Record<string, string> = { "image/jpeg": "jpg", "image/jpg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif", "image/heic": "heic", "image/avif": "avif", "image/svg+xml": "svg", "application/pdf": "pdf" };
+/**
+ * ชนิดไฟล์ที่รับได้ — ไม่รับ image/svg+xml
+ * bucket เปิดอ่านสาธารณะ และ SVG รันสคริปต์ได้ คนที่มีสิทธิ์อัปโหลดรูปจึงจะโฮสต์
+ * เนื้อหาที่ทำงานได้บนโดเมนของ Google ซึ่งเอาไปใช้หลอกลวงต่อได้
+ */
+const EXT: Record<string, string> = { "image/jpeg": "jpg", "image/jpg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif", "image/heic": "heic", "image/avif": "avif", "application/pdf": "pdf" };
 /** ชนิดไฟล์ที่รับอัปโหลดเป็นโลโก้/แปลน */
 export const ASSET_MIMES = new Set(Object.keys(EXT));
 export const MAX_ASSET_BYTES = 15 * 1024 * 1024;

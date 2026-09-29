@@ -33,12 +33,9 @@ const INNER_CHECK: Record<string, string> = {
 
 /**
  * ยังไม่ได้แก้ — แต่ละข้อมาจากรายงาน audit และรอคิวแก้อยู่
- * ห้ามเพิ่มรายการใหม่: ที่นี่มีแต่ลดลง
+ * ตอนนี้ว่างแล้ว ห้ามเพิ่มรายการใหม่ (มี test บังคับไว้ด้านล่าง)
  */
-const KNOWN_GAPS: Record<string, string> = {
-  "POST /api/quotations": "M1 — ยังไม่ตรวจ quotation.create",
-  "POST /api/quotation-requests": "M1 — ยังไม่ตรวจ quotation.create",
-};
+const KNOWN_GAPS: Record<string, string> = {};
 
 interface RouteDef { method: string; routePath: string; middleware: string; file: string; line: number; guarded: boolean }
 
@@ -83,8 +80,8 @@ describe("authorization guards on write endpoints", () => {
     expect(unguarded, `endpoint ที่เขียนข้อมูลแต่ไม่มีด่านสิทธิ์:\n${unguarded.map((u) => `  ${u.key}  (${u.where})`).join("\n")}`).toEqual([]);
   });
 
-  it("รายการที่ยังไม่ได้แก้ต้องไม่เพิ่มขึ้น", () => {
-    expect(Object.keys(KNOWN_GAPS).length).toBeLessThanOrEqual(2);
+  it("ไม่มี endpoint ที่เขียนข้อมูลค้างอยู่โดยไม่มีด่านสิทธิ์อีกแล้ว", () => {
+    expect(Object.keys(KNOWN_GAPS)).toEqual([]);
   });
 
   it("ทุกรายการที่ขึ้นทะเบียนไว้ยังมีอยู่จริง (ลบ route แล้วต้องลบออกจากทะเบียนด้วย)", () => {

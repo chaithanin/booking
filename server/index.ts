@@ -2,7 +2,7 @@ import "dotenv/config";
 import express from "express";
 import path from "node:path";
 import { prisma } from "./db";
-import { blockReadOnlyWrites, jwtSecret } from "./auth";
+import { blockReadOnlyWrites, getBearer, jwtSecret } from "./auth";
 import { authRouter } from "./routes/auth";
 import { roomsRouter } from "./routes/rooms";
 import { roomAdminRouter } from "./routes/roomAdmin";
@@ -11,6 +11,8 @@ import { agencyRouter } from "./routes/agency";
 import { quotationsRouter } from "./routes/quotations";
 import { miscRouter } from "./routes/misc";
 import { errorHandler, requestLogger } from "./lib/logging";
+import { isLargeBodyPath, securityHeaders } from "./lib/securityHeaders";
+import { clientIp, publicApiLimiter } from "./lib/rateLimit";
 import { webhooksRouter } from "./routes/webhooks";
 import { projectsRouter } from "./routes/projects";
 import { integrationRouter } from "./routes/integration";
@@ -28,7 +30,15 @@ async function startServer() {
 
   app.disable("x-powered-by");
   app.set("trust proxy", true); // Cloud Run อยู่หลัง load balancer — ให้ req.ip เป็น IP ผู้ใช้จริง (ใช้ใน audit log)
-  app.use(express.json({ limit: "25mb" }));
+  app.use(securityHeaders(isProduction));
+
+  // ขนาด body: เดิม 25mb ทุกเส้นทางรวมที่คนนอกยิงได้ ซึ่งกินหน่วยความจำของ instance 512Mi ได้ง่าย
+  // เส้นทางที่รับไฟล์จริง (รูปโครงการ/แปลน/นำเข้าห้อง) อยู่ใต้ /api/admin ทั้งหมดและต้องมีสิทธิ์อยู่แล้ว
+  // จึงให้ /api/admin กับหน้ารูปห้องใช้เพดานเดิม ที่เหลือใช้เพดานเล็ก
+  const largeJson = express.json({ limit: "25mb" });
+  const smallJson = express.json({ limit: "256kb" });
+  app.use((req, res, next) => (isLargeBodyPath(req.path) ? largeJson : smallJson)(req, res, next));
+
   app.use(requestLogger); // log 4xx/5xx และ request ช้า เป็น JSON ให้ Cloud Logging
 
   app.get("/api/health", async (_req, res) => {
@@ -36,8 +46,23 @@ async function startServer() {
       await prisma.$queryRaw`SELECT 1`;
       res.json({ status: "ok", db: "ok" });
     } catch (e) {
-      res.status(500).json({ status: "error", db: "unreachable", message: (e as Error).message });
+      // ข้อความ error ของ Prisma มีชื่อ host / user / ฐานข้อมูล จึงเก็บไว้ใน log ไม่ส่งออกไป
+      console.error("[health] database unreachable:", (e as Error).message);
+      res.status(500).json({ status: "error", db: "unreachable" });
     }
+  });
+
+  // จำกัดอัตราการเรียก API ที่เปิดให้คนนอก (/api/rooms ดึงทั้งตารางและคืนสถานะห้องค้างทุกครั้ง)
+  app.use("/api", (req, res, next) => {
+    if (req.method !== "GET" || getBearer(req)) return next();
+    const key = clientIp(req);
+    const r = publicApiLimiter.check(key);
+    if (r.limited) {
+      res.setHeader("Retry-After", String(r.retryAfterSec));
+      return res.status(429).json({ error: "Too many requests", retryAfterSec: r.retryAfterSec });
+    }
+    publicApiLimiter.hit(key);
+    next();
   });
 
   app.use(blockReadOnlyWrites);   // โหมดตรวจสอบ (Audit): ปฏิเสธทุกคำขอที่เขียนข้อมูล ต้องอยู่ก่อน router ทุกตัว

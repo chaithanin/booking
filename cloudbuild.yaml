@@ -66,7 +66,9 @@ steps:
       # ส่วนค่าที่อยู่ซ้ายกว่านั้นผู้เรียกใส่มาเองได้ ถ้าไม่ตั้ง Express จะหยิบตัวซ้ายสุดมาเป็น req.ip
       # ทำให้ปลอม IP เพื่อรีเซ็ตโควตา rate limit ล็อกอิน และปลอม IP ใน audit log ได้
       # ใช้ --update-env-vars (ไม่ใช่ --set-env-vars) เพื่อไม่ให้ลบ env ตัวอื่นที่ตั้งไว้ด้วยมือ
-      - --update-env-vars=TRUST_PROXY_HOPS=1
+      # GCS_BUCKET ให้รูปรายละเอียดห้องขึ้น Cloud Storage แทนการเก็บ base64 ในฐานข้อมูล
+      # ไม่ตั้ง = เก็บลงฐานข้อมูลเหมือนเดิม (ทำงานได้ แต่ DB บวมและหน้าเว็บโหลดช้ากว่าที่ควร)
+      - --update-env-vars=TRUST_PROXY_HOPS=1,GCS_BUCKET=ctn-booking-unit-images
       - --service-account=${_SERVICE_ACCOUNT}@${PROJECT_ID}.iam.gserviceaccount.com
       - --min-instances=0
       - --max-instances=3

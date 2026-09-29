@@ -250,6 +250,30 @@ describe("จับคู่ชื่ออาคารที่สะกดต�
     expect(buildingMatches("", "APOLLO")).toBe(false);
   });
 
+  it("ชื่อตึกสั้นอย่าง A / B เทียบกับชื่อเต็มได้ — เคสจริง LOVEIT", () => {
+    expect(buildingMatches("A", "BUILDING A")).toBe(true);
+    expect(buildingMatches("BUILDING B", "B")).toBe(true);
+    expect(buildingMatches("A", "LOVEIT A")).toBe(true);
+    expect(buildingMatches("A", "TOWER A")).toBe(true);
+  });
+
+  it("ชื่อตึกสั้นต้องเป็นคำสุดท้ายเต็มคำ ไม่ใช่แค่ตัวอักษรท้าย", () => {
+    expect(buildingMatches("A", "DELTA")).toBe(false);      // ลงท้ายด้วย A แต่ไม่ใช่คนละคำ
+    expect(buildingMatches("B", "BUILDING A")).toBe(false);
+    expect(buildingMatches("A", "BUILDING A2")).toBe(false);
+  });
+
+  it("ชื่อตึก A กับ B ต้องแยกกันได้เมื่อ mapdata มีทั้งคู่", () => {
+    const known = ["BUILDING A", "BUILDING B"];
+    expect(resolveBuildingName("A", known)).toBe("BUILDING A");
+    expect(resolveBuildingName("B", known)).toBe("BUILDING B");
+  });
+
+  it("ถ้ามีชื่อที่ตรงเป๊ะให้ใช้ชื่อนั้น ไม่ถือว่ากำกวมกับชื่อที่ตรงหลวม ๆ", () => {
+    expect(resolveBuildingName("A", ["A", "BUILDING A"])).toBe("A");
+    expect(resolveBuildingName("BARCELONA", ["BARCELONA", "BARCELON"])).toBe("BARCELONA");
+  });
+
   it("ถ้าตรงกับหลายตึกถือว่ากำกวม ไม่เดา", () => {
     expect(resolveBuildingName("BARCELON", ["BARCELONA", "APOLLO"])).toBe("BARCELONA");
     expect(resolveBuildingName("BARCELON", ["BARCELONA", "BARCELON 2"])).toBeNull();
@@ -275,6 +299,25 @@ describe("จับคู่ชื่ออาคารที่สะกดต�
     expect(r.rows[0].Status).toBe("Reserved");   // H → Reserved ไม่ใช่ Available อีกต่อไป
     expect(r.rows[0].Size).toBe(35);             // ได้พื้นที่จาก mapdata ด้วย
     expect(r.rows[1].Status).toBe("Available");  // ตึกอื่นไม่ถูกกระทบ
+  });
+
+  it("applyMapStatuses จับคู่ตึกชื่อสั้น A/B กับชื่อเต็มใน mapdata ได้", () => {
+    const mangoRows = [
+      { Project: "LOVEIT", Building: "A", Room: "201", Status: "Available" },
+      { Project: "LOVEIT", Building: "B", Room: "301", Status: "Available" },
+    ];
+    const index = {
+      byBuildingCode: new Map([["BUILDING A::201", "H"], ["BUILDING B::301", "0"]]),
+      byCode: new Map(),
+      sizeByBuildingCode: new Map(),
+      sizeByCode: new Map(),
+      buildings: ["BUILDING A", "BUILDING B"],
+    };
+    const r = applyMapStatuses(mangoRows, index);
+    expect(r.matched).toBe(2);
+    expect(r.unmatched).toBe(0);
+    expect(r.rows[0].Status).toBe("Reserved");
+    expect(r.rows[1].Status).toBe("Available");
   });
 
   it("ไม่มีชื่ออาคารที่เทียบได้ก็ยังนับเป็น unmatched ตามเดิม", () => {

@@ -72,24 +72,47 @@ export function mapMangoStatus(value) {
 /**
  * ชื่ออาคารเทียบกันได้ไหม — mapdata กับชุดธุรกรรมของ Mango สะกดไม่ตรงกันในบางตึก
  * เคสจริง: ชุดธุรกรรมใช้ "BARCELON" ส่วน mapdata ใช้ "BARCELONA" ทำให้ทั้งตึก 130 ห้องจับคู่ไม่ได้
- * (หน้าเว็บมีการรับมือเรื่องนี้อยู่แล้วที่ App.tsx — ที่นี่ใช้กติกาเดียวกัน)
+ * ส่วน LOVEIT ใช้ชื่อตึกสั้น ๆ ว่า "A" กับ "B" ซึ่งอีกฝั่งอาจเขียนเต็มว่า "BUILDING A"
+ * (หน้าเว็บรับมือทั้งสองแบบอยู่แล้วที่ App.tsx — ที่นี่ใช้กติกาเดียวกัน)
  *
- * ยอมให้ตรงกันเมื่อชื่อเหมือนกันหลังตัดอักขระพิเศษ หรือชื่อหนึ่งเป็นคำขึ้นต้นของอีกชื่อ
- * โดยทั้งคู่ยาวอย่างน้อย 4 ตัวอักษร (สั้นกว่านั้นเสี่ยงจับผิดตึก)
+ * ยอมให้ตรงกันสามกรณี
+ *   1. ชื่อเหมือนกันหลังตัดอักขระที่ไม่ใช่ A-Z0-9
+ *   2. ชื่อหนึ่งเป็นคำขึ้นต้นของอีกชื่อ โดยทั้งคู่ยาวอย่างน้อย 4 ตัวอักษร
+ *      (สั้นกว่านั้นเสี่ยงจับผิดตึก เช่น "A" ไม่ควรไปตรงกับ "APOLLO")
+ *   3. ชื่อยาวลงท้ายด้วยชื่อสั้นแบบเต็มคำ เช่น "BUILDING A" หรือ "LOVEIT A" คู่กับ "A"
  */
 export const squashBuilding = (s) => String(s ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+
+/** รวมช่องว่างซ้ำและตัดหัวท้าย เพื่อเทียบแบบเต็มคำ */
+const normSpaces = (s) => String(s ?? "").toUpperCase().trim().replace(/\s+/g, " ");
+
+/** ชื่อยาวลงท้ายด้วยชื่อสั้นแบบเต็มคำไหม — "BUILDING A" / "LOVEIT A" ถือว่าเป็นตึก "A" */
+function tailWordMatches(longName, shortName) {
+  const L = normSpaces(longName);
+  const T = normSpaces(shortName);
+  if (!L || !T || L === T) return false;
+  return L === `BUILDING ${T}` || L.endsWith(` ${T}`);
+}
 
 export function buildingMatches(a, b) {
   const x = squashBuilding(a);
   const y = squashBuilding(b);
   if (!x || !y) return false;
   if (x === y) return true;
-  return Math.min(x.length, y.length) >= 4 && (x.startsWith(y) || y.startsWith(x));
+  if (Math.min(x.length, y.length) >= 4 && (x.startsWith(y) || y.startsWith(x))) return true;
+  return tailWordMatches(a, b) || tailWordMatches(b, a);
 }
 
-/** หาชื่ออาคารใน mapdata ที่ตรงกับชื่อนี้ — คืน null ถ้าไม่เจอ หรือเจอมากกว่าหนึ่ง (กำกวม ไม่เดา) */
+/**
+ * หาชื่ออาคารใน mapdata ที่ตรงกับชื่อนี้ — คืน null ถ้าไม่เจอ หรือเจอมากกว่าหนึ่ง (กำกวม ไม่เดา)
+ * ถ้ามีชื่อที่ตรงเป๊ะอยู่ด้วยให้ใช้ชื่อนั้น ไม่ต้องไปนับว่ากำกวมกับชื่อที่ตรงแบบหลวม ๆ
+ */
 export function resolveBuildingName(name, knownBuildings) {
-  const hits = (knownBuildings ?? []).filter((k) => buildingMatches(name, k));
+  const list = knownBuildings ?? [];
+  const exact = list.filter((k) => squashBuilding(k) === squashBuilding(name) && squashBuilding(k));
+  if (exact.length === 1) return exact[0];
+  if (exact.length > 1) return null;
+  const hits = list.filter((k) => buildingMatches(name, k));
   return hits.length === 1 ? hits[0] : null;
 }
 

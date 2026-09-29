@@ -139,7 +139,12 @@ try {
   const s = summarizePlan(plan);
   log(`Plan (fields: ${FIELDS.join(", ")}, price mode: ${PRICE_MODE}): update ${s.update}, unchanged ${s.unchanged}, overwrite active bookings ${s.conflicts}, stale customer data ${s.staleCustomer}, only in Mango ${s.missingInBooking}, only in Booking ${s.missingInMango}`);
   for (const [project, b] of Object.entries(plan.byProject)) log(`  ${project}: ${b.updates} rooms (price ${b.price}, status ${b.status}, size ${b.size}, layout ${b.layout})`);
-  for (const c of plan.conflicts.slice(0, 20)) log(`  ⚠ overwrite ${c.project}/${c.building}/${c.room}: ${c.bookingStatus} → ${c.mangoStatus}${c.customer ? ` (customer ${c.customer})` : ""}${c.bookingId ? ` [${c.bookingId}]` : ""}`);
+  // ไม่เขียนชื่อลูกค้าลง log — Cloud Logging เก็บไว้ยาวและใครมีสิทธิ์ดู log ก็เห็นหมด
+  // บอกแค่เลขที่จองก็พอให้ตามเรื่องต่อได้ ถ้าไม่มีเลขที่จองบอกแค่ว่ามีข้อมูลลูกค้าอยู่
+  for (const c of plan.conflicts.slice(0, 20)) {
+    const ref = c.bookingId ? ` [${c.bookingId}]` : c.customer ? " [มีข้อมูลลูกค้า ไม่มีเลขที่จอง]" : "";
+    log(`  ⚠ overwrite ${c.project}/${c.building}/${c.room}: ${c.bookingStatus} → ${c.mangoStatus}${ref}`);
+  }
   if (plan.conflicts.length > 20) log(`  … and ${plan.conflicts.length - 20} more (see the report file)`);
   if (plan.quotaPriceDrift.length) log(`  ℹ ${plan.quotaPriceDrift.length} rooms have quota prices (FQ/TQ) different from TC; PRICE_MODE=${PRICE_MODE} leaves them as they are — use PRICE_MODE=ratio to keep the quota premium`);
   if (plan.staleCustomer.length) log(`  ℹ ${plan.staleCustomer.length} rooms become Available but still hold customer data in Booking (this sync never touches customer fields — clear them in Room Management if needed)`);

@@ -18,7 +18,7 @@ import { STATUS_FUNCTION } from "./rooms";
 
 const ROUTES_DIR = path.join(__dirname);
 const WRITE_METHODS = new Set(["post", "put", "patch", "delete"]);
-const GUARDS = ["requireFunction(", "requireAdmin", "requireApiKey("];
+const GUARDS = ["requireFunction(", "requireFunctionWhenLoggedIn(", "requireAdmin", "requireApiKey("];
 
 /** route ที่ตรวจสิทธิ์เองข้างใน handler (ตรวจด้วยตาแล้วว่าตรวจจริง) */
 const INNER_CHECK: Record<string, string> = {
@@ -28,6 +28,7 @@ const INNER_CHECK: Record<string, string> = {
   "POST /api/queue/auth": "endpoint ตรวจรหัสคิวเอง",
   "POST /api/auth/login": "endpoint ล็อกอิน",
   "POST /api/auth/change-password": "ยืนยันรหัสผ่านเดิมของตัวเองข้างใน",
+  "POST /api/project/select": "ตรวจว่า agency_id เป็นของผู้เรียกเองด้วย mayReadAgency",
 };
 
 /**
@@ -37,8 +38,6 @@ const INNER_CHECK: Record<string, string> = {
 const KNOWN_GAPS: Record<string, string> = {
   "POST /api/quotations": "M1 — ยังไม่ตรวจ quotation.create",
   "POST /api/quotation-requests": "M1 — ยังไม่ตรวจ quotation.create",
-  "POST /api/line-notify": "M9 — ทุกคนส่งข้อความ LINE ด้วย token ของบริษัทได้",
-  "POST /api/project/select": "ตรวจเฉพาะบัญชีเอเจนซี่ ไม่ได้ตรวจสิทธิ์ผู้ใช้ทั่วไป",
 };
 
 interface RouteDef { method: string; routePath: string; middleware: string; file: string; line: number; guarded: boolean }
@@ -46,7 +45,7 @@ interface RouteDef { method: string; routePath: string; middleware: string; file
 /** ชื่อย่อของ middleware ในไฟล์ เช่น `const manage = requireFunction("project.manage")` */
 function guardAliases(source: string): string[] {
   const out: string[] = [];
-  const re = /^\s*const\s+(\w+)\s*=\s*(requireFunction\(|requireAdmin|requireApiKey\()/gm;
+  const re = /^\s*const\s+(\w+)\s*=\s*(requireFunction\(|requireFunctionWhenLoggedIn\(|requireAdmin|requireApiKey\()/gm;
   for (let m = re.exec(source); m; m = re.exec(source)) out.push(m[1]);
   return out;
 }
@@ -85,7 +84,7 @@ describe("authorization guards on write endpoints", () => {
   });
 
   it("รายการที่ยังไม่ได้แก้ต้องไม่เพิ่มขึ้น", () => {
-    expect(Object.keys(KNOWN_GAPS).length).toBeLessThanOrEqual(4);
+    expect(Object.keys(KNOWN_GAPS).length).toBeLessThanOrEqual(2);
   });
 
   it("ทุกรายการที่ขึ้นทะเบียนไว้ยังมีอยู่จริง (ลบ route แล้วต้องลบออกจากทะเบียนด้วย)", () => {

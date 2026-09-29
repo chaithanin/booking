@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db";
-import { optionalAuth, requireAuth, requireFunction, type AuthedRequest } from "../auth";
+import { requireAuth, requireFunction, userHasFunction, type AuthUser, type AuthedRequest } from "../auth";
 import { agencyCareEnabled, getAgencyDirectory, invalidateAgencyCache, searchAgencies, type AgencyDirectoryEntry } from "../lib/agencyCare";
 
 export const agencyRouter = Router();
@@ -35,7 +35,13 @@ async function activePermission(agencyId: string, projectId: string) {
   return prisma.agencyPermission.findFirst({ where: { agencyId, projectId, status: "active" } });
 }
 
-agencyRouter.get("/api/admin/agency-permissions", requireAuth, async (_req, res) => {
+/** อ่านสิทธิ์ของเอเจนซี่รายนี้ได้ไหม — ของตัวเอง หรือเป็นผู้ดูแลสิทธิ์เอเจนซี่ */
+async function mayReadAgency(user: AuthUser, agencyId: string): Promise<boolean> {
+  if (user.uid.toLowerCase() === agencyId) return true;
+  return userHasFunction(user, "admin.agency_permissions");
+}
+
+agencyRouter.get("/api/admin/agency-permissions", requireFunction("admin.agency_permissions"), async (_req, res) => {
   const rows = await prisma.agencyPermission.findMany({ orderBy: [{ agencyId: "asc" }, { projectId: "asc" }] });
   res.json({ status: "success", data: rows.map(toClient) });
 });
@@ -73,9 +79,15 @@ agencyRouter.get("/api/agency/my-permissions", requireAuth, async (req: AuthedRe
   res.json({ status: "success", data: rows.map(toClient) });
 });
 
-agencyRouter.get("/api/agency/projects", optionalAuth, async (req: AuthedRequest, res) => {
+/**
+ * โครงการที่เอเจนซี่รายหนึ่งได้รับมอบหมาย
+ * ต้องล็อกอิน และถามได้เฉพาะของตัวเอง เว้นแต่เป็นผู้ดูแลสิทธิ์เอเจนซี่
+ * (เดิมเป็น optionalAuth + รับ agency_id จาก query ใครก็อ่านสิทธิ์ของเอเจนซี่รายใดก็ได้)
+ */
+agencyRouter.get("/api/agency/projects", requireAuth, async (req: AuthedRequest, res) => {
   const agencyId = String(req.query.agency_id ?? req.user?.uid ?? "").toLowerCase();
   if (!agencyId) return res.status(400).json({ status: "error", message: "agency_id query parameter is required" });
+  if (!(await mayReadAgency(req.user!, agencyId))) return res.status(403).json({ status: "forbidden", error: "Forbidden" });
   const assigned = await prisma.agencyPermission.findMany({ where: { agencyId, status: "active" } });
   const data = assigned.map((p) => ({
     ...(PROJECTS_LIST.find((x) => x.id === p.projectId) ?? { id: p.projectId, name: p.projectId, type: "condo" }),
@@ -84,9 +96,10 @@ agencyRouter.get("/api/agency/projects", optionalAuth, async (req: AuthedRequest
   res.json({ status: "success", agency_id: agencyId, total_assigned: data.length, data });
 });
 
-agencyRouter.get("/api/projects/:id", optionalAuth, async (req: AuthedRequest, res) => {
+agencyRouter.get("/api/projects/:id", requireAuth, async (req: AuthedRequest, res) => {
   const projectId = String(req.params.id);
   const agencyId = String(req.query.agency_id ?? req.headers["x-agency-id"] ?? "").toLowerCase();
+  if (agencyId && !(await mayReadAgency(req.user!, agencyId))) return res.status(403).json({ status: "forbidden", error: "Forbidden" });
   if (agencyId && !(await activePermission(agencyId, projectId))) {
     return res.status(403).json({ status: "forbidden", code: 403, error: `403 Forbidden: Agency does not have permission to access project '${projectId}'` });
   }
@@ -98,6 +111,7 @@ agencyRouter.get("/api/projects/:id", optionalAuth, async (req: AuthedRequest, r
 
 agencyRouter.post("/api/project/select", requireAuth, async (req: AuthedRequest, res) => {
   const agencyId = String(req.body?.agency_id ?? "").toLowerCase();
+  if (agencyId && !(await mayReadAgency(req.user!, agencyId))) return res.status(403).json({ status: "forbidden", error: "Forbidden" });
   const projectId = String(req.body?.project_id ?? "loveit");
   const perm = agencyId ? await prisma.agencyPermission.findFirst({ where: { agencyId, projectId } }) : null;
   if (agencyId && req.user!.isAgency && (!perm || perm.status !== "active")) {

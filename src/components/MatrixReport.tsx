@@ -10,9 +10,13 @@ interface MatrixReportProps {
   onRoomSelect?: (room: Room) => void;
   isAdmin?: boolean;
   isLoveitProject?: boolean;
+  /** สิทธิ์ inventory.print — ไม่มี = ไม่แสดงปุ่มพิมพ์ */
+  canPrint?: boolean;
+  /** สิทธิ์ inventory.download — ไม่มี = ไม่แสดงปุ่มดาวน์โหลด PDF */
+  canDownload?: boolean;
 }
 
-export const MatrixReport: React.FC<MatrixReportProps> = ({ rooms, onRoomSelect, isAdmin, isLoveitProject }) => {
+export const MatrixReport: React.FC<MatrixReportProps> = ({ rooms, onRoomSelect, isAdmin, isLoveitProject, canPrint = true, canDownload = true }) => {
   const [selectedBuilding, setSelectedBuilding] = React.useState<string>('ALL');
   const reportRef = useRef<HTMLDivElement>(null);
 
@@ -150,20 +154,24 @@ export const MatrixReport: React.FC<MatrixReportProps> = ({ rooms, onRoomSelect,
             ))}
           </div>
 
-          <button
-            onClick={() => window.print()}
-            className="flex items-center gap-2 bg-slate-800 text-white px-4 py-2 rounded-lg font-bold text-sm hover:bg-slate-700 transition-colors shadow-sm whitespace-nowrap"
-          >
-            <Printer size={16} />
-            Print
-          </button>
-          <button
-            onClick={handleDownloadPDF}
-            className="flex items-center gap-2 bg-[#c9a84c] text-white px-4 py-2 rounded-lg font-bold text-sm hover:bg-[#b0923e] transition-colors shadow-sm whitespace-nowrap"
-          >
-            <Download size={16} />
-            Download PDF
-          </button>
+          {canPrint && (
+            <button
+              onClick={() => window.print()}
+              className="flex items-center gap-2 bg-slate-800 text-white px-4 py-2 rounded-lg font-bold text-sm hover:bg-slate-700 transition-colors shadow-sm whitespace-nowrap"
+            >
+              <Printer size={16} />
+              Print
+            </button>
+          )}
+          {canDownload && (
+            <button
+              onClick={handleDownloadPDF}
+              className="flex items-center gap-2 bg-[#c9a84c] text-white px-4 py-2 rounded-lg font-bold text-sm hover:bg-[#b0923e] transition-colors shadow-sm whitespace-nowrap"
+            >
+              <Download size={16} />
+              Download PDF
+            </button>
+          )}
         </div>
       </div>
 

@@ -1328,6 +1328,7 @@ export default function App() {
   const toggleRoomSelection = (room: Room) => {
     // All booking functions are closed.
     // Instead of selecting the room for booking, simply open its details.
+    if (saleUser && !hasPermission("inventory.unit_detail")) return; // ผู้เยี่ยมชมที่ยังไม่ล็อกอินยังเปิดดูได้เหมือนเดิม
     setSelectedRoom(room);
   };
 
@@ -2183,6 +2184,7 @@ export default function App() {
                               </button>
                               )}
 
+                              {hasPermission("report.view") && (
                               <button
                                 onClick={() => { setViewMode("mango-data"); setIsHeaderMenuOpen(false); }}
                                 className={cn(
@@ -2192,6 +2194,7 @@ export default function App() {
                               >
                                 🥭 Mango Data
                               </button>
+                              )}
 
                               <button
                                 onClick={() => { setViewMode("map-editor"); setIsHeaderMenuOpen(false); }}
@@ -2615,7 +2618,7 @@ export default function App() {
                 transition={{ duration: 0.3, ease: "easeInOut" }}
                 className="h-full overflow-y-auto w-full p-0"
               >
-                <ManagerView rooms={visibleRooms} onBack={() => setViewMode("seller")} onRoomClick={setSelectedRoom} />
+                <ManagerView rooms={visibleRooms} onBack={() => setViewMode("seller")} onRoomClick={setSelectedRoom} canExport={hasPermission("report.export")} />
               </motion.div>
             ) : viewMode === "room-manager" ? (
               <motion.div
@@ -2740,6 +2743,8 @@ export default function App() {
                 <MatrixReport 
                   rooms={visibleRooms}
                   isAdmin={!!saleUser?.isAdmin}
+                  canPrint={hasPermission("inventory.print")}
+                  canDownload={hasPermission("inventory.download")}
                   onRoomSelect={setSelectedRoom}
                 />
               </motion.div>

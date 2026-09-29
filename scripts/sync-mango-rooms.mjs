@@ -111,13 +111,18 @@ try {
       log(`  สถานะที่ Mango ส่งมา: ${Object.entries(merged.tally).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k}=${v}`).join(", ") || "(ไม่มี)"}`);
       if (mapInfo.unmatchedRows.length) {
         // ห้องกลุ่มนี้ใช้สถานะจากชุดธุรกรรม ซึ่งไม่มี Holding — ถ้า Mango ตั้ง Holding ไว้ Booking จะเห็นเป็นว่าง
-        const byBuilding = {};
+        // พิมพ์ครบทุกห้อง (ไม่ใช่แค่ตัวอย่าง) เพราะต้องเอาไปไล่เทียบกับฝั่ง Mango ทีละห้อง
+        const byBuilding = new Map();
         for (const u of mapInfo.unmatchedRows) {
           const k = `${u.project}/${u.building || "?"}`;
-          byBuilding[k] = (byBuilding[k] || 0) + 1;
+          if (!byBuilding.has(k)) byBuilding.set(k, []);
+          byBuilding.get(k).push(u.room);
         }
-        log(`  ไม่พบใน mapdata ${mapInfo.unmatchedRows.length} ห้อง (ใช้สถานะจากชุดธุรกรรมแทน ซึ่งไม่มี Holding): ${Object.entries(byBuilding).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k}=${v}`).join(", ")}`);
-        log(`    ตัวอย่าง: ${mapInfo.unmatchedRows.slice(0, 15).map((u) => `${u.building || "?"}/${u.room}`).join(", ")}`);
+        const groups = [...byBuilding.entries()].sort((a, b) => b[1].length - a[1].length);
+        log(`  ไม่พบใน mapdata ${mapInfo.unmatchedRows.length} ห้อง (ใช้สถานะจากชุดธุรกรรมแทน ซึ่งไม่มี Holding): ${groups.map(([k, v]) => `${k}=${v.length}`).join(", ")}`);
+        for (const [k, rooms] of groups) {
+          log(`    ${k} (${rooms.length}): ${rooms.sort((a, b) => String(a).localeCompare(String(b), undefined, { numeric: true })).join(", ")}`);
+        }
       }
       if (Object.keys(mapInfo.unknownStatuses).length) {
         log(`  ⚠ สถานะที่ยังไม่รู้จัก ${Object.entries(mapInfo.unknownStatuses).map(([k, v]) => `"${k}"=${v}`).join(", ")} — ${mapInfo.skipped.length} ห้องจะไม่ถูกซิงก์สถานะ (ไม่เดา) เพิ่มค่าเหล่านี้ลง MANGO_MAP_STATUS เมื่อยืนยันความหมายแล้ว`);

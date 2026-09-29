@@ -2,6 +2,8 @@ import { Router } from "express";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db";
 import { hashPassword, requireAdmin, requireAuth, requireFunction, userHasFunction, type AuthedRequest } from "../auth";
+import { READ_ONLY_FUNCTION } from "../lib/readOnly";
+import { FUNCTION_IDS } from "../../src/services/userPermission";
 
 export const usersRouter = Router();
 
@@ -13,6 +15,32 @@ export const usersRouter = Router();
  */
 const ADMIN_FLAG_DENIED = "Forbidden - only an admin can grant or revoke admin rights";
 
+/** รับเฉพาะคีย์ที่เป็น function id ที่ระบบรู้จัก (รวมธงโหมดตรวจสอบ) และค่าที่เป็น boolean */
+function sanitizeFunctions(raw: unknown): Prisma.InputJsonValue {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const out: Record<string, boolean> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (FUNCTION_IDS.has(k) || k === READ_ONLY_FUNCTION) out[k] = v === true;
+  }
+  return out;
+}
+
+/** ขอบเขตโครงการ: { [projectId]: { enabled?: boolean, buildings?: { [name]: boolean } } } */
+function sanitizeProjects(raw: unknown): Prisma.InputJsonValue {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const out: Record<string, { enabled: boolean; buildings: Record<string, boolean> }> = {};
+  for (const [id, cfg] of Object.entries(raw as Record<string, unknown>).slice(0, 200)) {
+    if (!cfg || typeof cfg !== "object") continue;
+    const c = cfg as { enabled?: unknown; buildings?: unknown };
+    const buildings: Record<string, boolean> = {};
+    if (c.buildings && typeof c.buildings === "object" && !Array.isArray(c.buildings)) {
+      for (const [b, on] of Object.entries(c.buildings as Record<string, unknown>).slice(0, 200)) buildings[String(b).slice(0, 100)] = on !== false;
+    }
+    out[String(id).slice(0, 200)] = { enabled: c.enabled !== false, buildings };
+  }
+  return out;
+}
+
 const publicUser = (u: { id: string; name: string; isAdmin: boolean; isAgency: boolean }) => ({
   id: u.id,
   name: u.name,
@@ -20,9 +48,14 @@ const publicUser = (u: { id: string; name: string; isAdmin: boolean; isAgency: b
   isAgency: u.isAgency,
 });
 
-usersRouter.get("/api/users", requireAuth, async (_req, res) => {
+/**
+ * รายชื่อผู้ใช้ — ชื่อเซลส์ใช้ในช่อง "ผู้ขาย" ตอนทำรายการ จึงยังเปิดให้ผู้ใช้ทั่วไปอ่านได้
+ * แต่ไม่บอกว่าใครเป็น Admin (ช่วยเล็งเป้าเดารหัสผ่าน) เว้นแต่ผู้เรียกจัดการผู้ใช้ได้เอง
+ */
+usersRouter.get("/api/users", requireAuth, async (req: AuthedRequest, res) => {
   const users = await prisma.user.findMany({ orderBy: { createdAt: "asc" } });
-  res.json({ status: "success", data: users.map(publicUser) });
+  const full = (await userHasFunction(req.user!, "admin.users")) || (await userHasFunction(req.user!, "admin.permissions"));
+  res.json({ status: "success", data: users.map((u) => (full ? publicUser(u) : { ...publicUser(u), isAdmin: false })) });
 });
 
 /**
@@ -121,8 +154,8 @@ usersRouter.get("/api/users/:id/permissions", requireAuth, async (req: AuthedReq
 usersRouter.put("/api/users/:id/permissions", requireFunction("admin.permissions"), async (req, res) => {
   const id = String(req.params.id);
   if (!(await prisma.user.findUnique({ where: { id } }))) return res.status(404).json({ error: "User not found" });
-  const projects = (req.body?.projects ?? {}) as Prisma.InputJsonValue;
-  const functions = (req.body?.functions ?? {}) as Prisma.InputJsonValue;
+  const projects = sanitizeProjects(req.body?.projects);
+  const functions = sanitizeFunctions(req.body?.functions);
   const perm = await prisma.userPermission.upsert({
     where: { userId: id },
     update: { projects, functions },
@@ -134,8 +167,8 @@ usersRouter.put("/api/users/:id/permissions", requireFunction("admin.permissions
 usersRouter.put("/api/users/permissions/bulk", requireFunction("admin.permissions"), async (req, res) => {
   const userIds = Array.isArray(req.body?.userIds) ? (req.body.userIds as string[]) : null;
   if (!userIds) return res.status(400).json({ error: "userIds must be an array" });
-  const projects = (req.body?.permissions?.projects ?? {}) as Prisma.InputJsonValue;
-  const functions = (req.body?.permissions?.functions ?? {}) as Prisma.InputJsonValue;
+  const projects = sanitizeProjects(req.body?.permissions?.projects);
+  const functions = sanitizeFunctions(req.body?.permissions?.functions);
   const updated = [];
   for (const id of userIds) {
     if (!(await prisma.user.findUnique({ where: { id } }))) continue;
@@ -164,8 +197,8 @@ usersRouter.post("/api/admin/permission-templates", canManagePermissions, async 
   const name = String(req.body?.name ?? "").trim().slice(0, 60);
   if (!name) return res.status(400).json({ error: "name required" });
   const description = String(req.body?.description ?? "").trim().slice(0, 300);
-  const functions = req.body?.functions && typeof req.body.functions === "object" ? (req.body.functions as Prisma.InputJsonValue) : {};
-  const projects = req.body?.projects && typeof req.body.projects === "object" ? (req.body.projects as Prisma.InputJsonValue) : {};
+  const functions = sanitizeFunctions(req.body?.functions);
+  const projects = sanitizeProjects(req.body?.projects);
   const row = await prisma.permissionTemplate.upsert({
     where: { name },
     update: { description, functions, projects },

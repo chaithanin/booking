@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { prisma } from "../db";
-import { hashPassword, requireAuth, signToken, verifyPassword, type AuthedRequest } from "../auth";
+import { hashPassword, needsRehash, requireAuth, signToken, verifyPassword, type AuthedRequest } from "../auth";
 import { clientIp, loginIpLimiter, loginUserLimiter, secretIpLimiter } from "../lib/rateLimit";
 
 export const authRouter = Router();
@@ -31,6 +31,14 @@ authRouter.post("/api/auth/login", loginIpLimiter.guard(clientIp), async (req, r
     return res.status(401).json({ error: "Invalid username or password" });
   }
   loginUserLimiter.reset(userKey);
+
+  // อัปเกรดรหัสผ่านที่ยังเก็บด้วยต้นทุนแบบเก่า ทำตอนล็อกอินสำเร็จเพราะเป็นจังหวะเดียวที่มีรหัสจริงอยู่ในมือ
+  if (needsRehash(user.passwordHash)) {
+    prisma.user
+      .update({ where: { id: user.id }, data: { passwordHash: hashPassword(password) } })
+      .then(() => console.log(`[auth] password hash upgraded for ${user.id}`))
+      .catch((e) => console.warn(`[auth] password rehash failed for ${user.id}:`, (e as Error).message));
+  }
 
   const payload = { uid: user.id, name: user.name, isAdmin: user.isAdmin, isAgency: user.isAgency };
   res.json({

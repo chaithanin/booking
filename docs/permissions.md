@@ -153,3 +153,21 @@ API: `GET/POST /api/admin/permission-templates`, `DELETE /api/admin/permission-t
 * **ให้ทีมใหม่ทั้งทีมมีสิทธิ์เหมือนกัน** — ตั้งค่าคนแรกให้เสร็จ → แท็บ Advanced → เลือกผู้ใช้ในกล่อง Assign to multiple users → Apply
 * **ก๊อปสิทธิ์จากคนที่ตั้งไว้แล้ว** — Advanced → Copy from another user → เลือกคน → Copy → Save
 * **สำรองก่อนแก้** — Advanced → Export JSON (กู้คืนด้วย Import JSON)
+
+## 6. การป้องกันระดับระบบ
+
+ไม่ใช่เรื่องสิทธิ์ผู้ใช้โดยตรง แต่เกี่ยวกับความปลอดภัยของระบบเดียวกัน
+
+* **Security headers** (`server/lib/securityHeaders.ts`) — CSP, HSTS, `X-Frame-Options: DENY`,
+  `nosniff`, `Referrer-Policy`, `Permissions-Policy` ตั้ง `CSP=report-only` เพื่อตรวจว่ามีอะไรพัง
+  ก่อนบังคับจริง หรือ `CSP=off` เพื่อปิด (CSP ใส่เฉพาะ production เพราะ Vite HMR ใช้ eval)
+* **ขนาด body** — `/api/admin/*` และ `/api/room-details/*` รับได้ 25 MB (อัปโหลดรูป/แปลน/นำเข้าห้อง)
+  เส้นทางอื่นจำกัด 256 KB
+* **Rate limit** — ล็อกอินผิดนับต่อ IP และต่อชื่อผู้ใช้, คำขอแบบอ่านจากผู้ที่ยังไม่ล็อกอินจำกัด
+  `PUBLIC_RATE_LIMIT` ครั้ง/นาที/IP, Integration API 600 ครั้ง/นาที/คีย์
+* **รหัสผ่าน** — scrypt ต้นทุน `SCRYPT_COST` (ค่าเริ่มต้น 32768) รหัสผ่านเดิมยังใช้ได้และจะถูก
+  อัปเกรดให้เองตอนล็อกอินสำเร็จครั้งถัดไป
+* **ธง isAdmin อ่านจากฐานข้อมูลเสมอ** ไม่ใช่จาก token ถอดสิทธิ์หรือลบบัญชีแล้วมีผลทันที
+  ไม่ต้องรอ token หมดอายุ
+* **`TRUST_PROXY_HOPS`** — ยังไม่ได้ตั้ง IP ที่ใช้ทำ rate limit และบันทึกใน audit log
+  จึงยังปลอมได้ ดูค่าที่ถูกต้องได้จาก `GET /api/admin/diagnostics/client-ip` บนระบบจริง

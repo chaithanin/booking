@@ -40,7 +40,8 @@ quotationsRouter.get("/api/quotations", requireAuth, async (req: AuthedRequest, 
   res.json({ status: "success", data: rows.map(toClient) });
 });
 
-quotationsRouter.get("/api/quotations/exists", requireAuth, async (req, res) => {
+/** ตรวจเลขซ้ำก่อนบันทึก — ต้องมีสิทธิ์ออกใบเสนอราคา ไม่งั้นใช้ไล่เดาเลขที่ออกไปแล้วได้ */
+quotationsRouter.get("/api/quotations/exists", requireFunction("quotation.create"), async (req, res) => {
   const no = String(req.query.no ?? "").trim();
   if (!no) return res.json({ exists: false });
   const found = await prisma.quotation.findUnique({ where: { quotationNo: no } });

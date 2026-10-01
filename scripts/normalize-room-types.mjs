@@ -20,11 +20,12 @@
  *   APPLY=1                   เขียนจริง (ไม่ใส่ = ดูแผนเท่านั้น)
  *   PROJECTS="Project LOVEIT" จำกัดโครงการ (คั่นด้วย comma)
  *   OVERRIDES="STUDIO=Studio" กำหนดค่ามาตรฐานเองสำหรับกลุ่มที่กำกวม (คั่นด้วย comma)
+ *   ALIASES=none              ปิดการแปลงชื่อคนละภาษา (ค่าเริ่มต้นใช้ตารางที่ผู้ดูแลยืนยันไว้)
  *   MAX_CHANGES=100           ถ้าแผนจะแก้มากกว่านี้ให้หยุดไว้ก่อน (0 = ไม่จำกัด)
  *   REPORT=path.json          เขียนแผนเป็นไฟล์
  */
 import { writeFileSync } from "node:fs";
-import { planTypeNormalization, squashType } from "./lib/roomTypes.mjs";
+import { TYPE_ALIASES, planTypeNormalization, squashType } from "./lib/roomTypes.mjs";
 
 const env = (k, d = "") => (process.env[k] ?? d).trim();
 const BOOKING = env("BOOKING_API_URL", "https://booking.chaithanin.com").replace(/\/$/, "");
@@ -34,6 +35,18 @@ const APPLY = ["1", "true", "yes"].includes(env("APPLY").toLowerCase());
 const PROJECTS = env("PROJECTS") ? env("PROJECTS").split(",").map((s) => s.trim()).filter(Boolean) : null;
 const MAX_CHANGES = Number(env("MAX_CHANGES", "100"));
 const REPORT = env("REPORT");
+/**
+ * ALIASES=none ปิดการแปลงชื่อคนละภาษา · ไม่ใส่ = ใช้ตารางที่ผู้ดูแลระบบยืนยันไว้
+ * เพิ่มรายการเองได้ด้วย ALIASES="สตูดิโอพลัส=Studio Plus" (ทับตารางเดิมทั้งชุด)
+ */
+const ALIASES = env("ALIASES").toLowerCase() === "none" ? {}
+  : env("ALIASES") ? Object.fromEntries(env("ALIASES").split(",").map((s) => s.trim()).filter(Boolean).map((pair) => {
+      const i = pair.indexOf("=");
+      if (i < 1) throw new Error(`ALIASES ต้องเป็นรูปแบบ "<ชื่อเดิม>=<ชื่อปลายทาง>" — ได้ "${pair}"`);
+      return [squashType(pair.slice(0, i)), pair.slice(i + 1).trim()];
+    }))
+  : TYPE_ALIASES;
+
 const OVERRIDES = Object.fromEntries(
   env("OVERRIDES").split(",").map((s) => s.trim()).filter(Boolean).map((pair) => {
     const i = pair.indexOf("=");
@@ -86,7 +99,7 @@ try {
   const rooms = [...byId.values()];
   log(`โหลดห้องมา ${rooms.length} ห้อง${PROJECTS ? ` (เฉพาะ ${PROJECTS.join(", ")})` : ""}`);
 
-  const plan = planTypeNormalization(rooms, { overrides: OVERRIDES });
+  const plan = planTypeNormalization(rooms, { overrides: OVERRIDES, aliases: ALIASES });
 
   log(`ประเภทห้องที่ใช้อยู่ ${plan.allTypes.length} แบบ:`);
   for (const [t, n] of plan.allTypes) log(`    "${t}" = ${n}`);
@@ -107,11 +120,35 @@ try {
     }
   }
 
-  log(`สรุป: จะแก้ ${plan.changes.length} ห้อง, ไม่เปลี่ยน ${plan.unchanged} ห้อง`);
-  for (const c of plan.changes) log(`    ${c.project} / ${c.building} / ${c.room}: "${c.from}" → "${c.to}"`);
+  // โชว์ตารางแมปที่ใช้อยู่ทุกครั้ง ให้เห็นว่าการเปลี่ยนภาษามาจากคำสั่งอะไร ไม่ใช่สคริปต์เดา
+  const aliasPairs = Object.entries(ALIASES);
+  if (aliasPairs.length) {
+    log(`ตารางแมปชื่อคนละภาษาที่ใช้ (ผู้ดูแลระบบกำหนด) ${aliasPairs.length} รายการ:`);
+    for (const [from, to] of aliasPairs) log(`    "${from}" → "${to}"`);
+  } else {
+    log("ไม่ใช้ตารางแมปชื่อคนละภาษา (ALIASES=none)");
+  }
+
+  const byReason = { alias: plan.changes.filter((c) => c.reason === "alias"), spelling: plan.changes.filter((c) => c.reason === "spelling") };
+  log(`สรุป: จะแก้ ${plan.changes.length} ห้อง (เปลี่ยนภาษา ${byReason.alias.length}, สะกดต่างกัน ${byReason.spelling.length}), ไม่เปลี่ยน ${plan.unchanged} ห้อง`);
+
+  // การเปลี่ยนภาษามีจำนวนมากและเหมือนกันทุกห้อง สรุปเป็นกลุ่มพอ ส่วนสะกดต่างกันพิมพ์ครบทุกห้อง
+  if (byReason.alias.length) {
+    const grouped = new Map();
+    for (const c of byReason.alias) {
+      const k = `"${c.from}" → "${c.to}"`;
+      grouped.set(k, (grouped.get(k) ?? 0) + 1);
+    }
+    log("  เปลี่ยนภาษา:");
+    for (const [k, n] of [...grouped.entries()].sort((a, b) => b[1] - a[1])) log(`    ${k} = ${n} ห้อง`);
+  }
+  if (byReason.spelling.length) {
+    log("  สะกดต่างกัน:");
+    for (const c of byReason.spelling) log(`    ${c.project} / ${c.building} / ${c.room}: "${c.from}" → "${c.to}"`);
+  }
 
   if (REPORT) {
-    writeFileSync(REPORT, JSON.stringify({ generatedAt: new Date().toISOString(), apply: APPLY, projects: PROJECTS, overrides: OVERRIDES, ...plan }, null, 2));
+    writeFileSync(REPORT, JSON.stringify({ generatedAt: new Date().toISOString(), apply: APPLY, projects: PROJECTS, overrides: OVERRIDES, aliases: ALIASES, ...plan }, null, 2));
     log(`report: ${REPORT}`);
   }
 

@@ -64,3 +64,28 @@ describe('summarizeRoomImages', () => {
     expect(s.plans).toEqual(['/HARMONIA/OneBedroom.jpg']);
   });
 });
+
+describe('รูปที่ผู้ดูแลเลือกเองใน Edit Room', () => {
+  const loveitA = { Project: 'LOVEIT', Building: 'A', Room: '1202', Type: '1 Bedroom', Status: 'Available' } as any;
+
+  it('ชนะกติกาอัตโนมัติ — เลือกแล้วหน้าจอเปลี่ยนจริง', () => {
+    expect(getRoomPreview(loveitA)).toBe('/T/TA001.jpg');                       // ค่าอัตโนมัติเดิม
+    expect(getRoomPreview({ ...loveitA, ImageUrl: '/T/TA008.jpg' })).toBe('/T/TA008.jpg');
+  });
+
+  it('ค่าว่าง / ช่องว่างล้วน ถือว่าไม่ได้เลือก กลับไปใช้อัตโนมัติ', () => {
+    expect(getRoomPreview({ ...loveitA, ImageUrl: '' })).toBe('/T/TA001.jpg');
+    expect(getRoomPreview({ ...loveitA, ImageUrl: '   ' })).toBe('/T/TA001.jpg');
+    expect(getRoomPreview({ ...loveitA, ImageUrl: undefined })).toBe('/T/TA001.jpg');
+  });
+
+  it('รูปที่ส่งเข้ามาตรง ๆ (รูปห้องจริงที่อัปโหลด) ยังมาก่อนรูปที่เลือก', () => {
+    expect(getRoomPreview({ ...loveitA, ImageUrl: '/T/TA008.jpg' }, ['/uploaded/photo.jpg'])).toBe('/uploaded/photo.jpg');
+  });
+
+  it('ห้องที่ไม่มีกติกาอัตโนมัติก็เลือกรูปได้', () => {
+    const unknown = { Project: 'ไม่มีในกติกา', Building: 'Z', Room: '9999', Type: 'Penthouse', Status: 'Available' } as any;
+    expect(getRoomPreview(unknown)).toBe('/soon.jpg');
+    expect(getRoomPreview({ ...unknown, ImageUrl: '/OLYMPUS/APOLLO.jpg' })).toBe('/OLYMPUS/APOLLO.jpg');
+  });
+});

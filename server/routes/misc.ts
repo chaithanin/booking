@@ -2,9 +2,10 @@ import { Router, type Request } from "express";
 import { timingSafeEqual } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db";
-import { readToken, getBearer, optionalAuth, requireAdmin, requireFunction, requireFunctionWhenLoggedIn, type AuthedRequest } from "../auth";
+import { readToken, getBearer, optionalAuth, requireAdmin, requireAuth, requireFunction, requireFunctionWhenLoggedIn, type AuthedRequest } from "../auth";
 import { clientIp, forwardedChain, secretIpLimiter } from "../lib/rateLimit";
 import { isDataUri, persistImages, storageBucketName, storageEnabled } from "../lib/storage";
+import { planImages } from "../lib/planImages";
 
 export const miscRouter = Router();
 
@@ -70,6 +71,29 @@ miscRouter.delete("/api/queue", async (req, res) => {
  * แต่ผู้ใช้ที่ล็อกอินและถูกจำกัดสิทธิ์ต้องมี inventory.unit_detail
  * หมายเหตุ: key เดาได้ (โครงการ_ตึก_ห้อง) ถ้าต้องการปิดจากคนนอกด้วยต้องเปลี่ยนเป็น requireFunction
  */
+/**
+ * GET /api/room-type-images
+ * รูปแปลน/แบบห้องที่เลือกได้ในหน้า Edit Room — รวมสองแหล่ง
+ *   plans:     ไฟล์ที่ติดมากับเว็บ (public/T, /OLYMPUS, /MARINA, …) อ่านจากดิสก์ ไม่ต้องแก้โค้ดเวลาเพิ่มรูป
+ *   roomTypes: รูปของแบบห้องที่ตั้งไว้ใน Project Management (RoomType.imageUrl)
+ * อ่านอย่างเดียว ต้องล็อกอิน — เป็นรายชื่อไฟล์ static ที่โหลดตรงได้อยู่แล้ว จึงไม่ต้องมีสิทธิ์พิเศษ
+ */
+miscRouter.get("/api/room-type-images", requireAuth, async (req: AuthedRequest, res) => {
+  const project = String(req.query.project ?? "").trim();
+  const types = await prisma.roomType.findMany({
+    where: { imageUrl: { not: "" }, ...(project ? { project: { name: { equals: project, mode: "insensitive" } } } : {}) },
+    select: { name: true, imageUrl: true, sqm: true, project: { select: { name: true } } },
+    orderBy: [{ project: { name: "asc" } }, { sortOrder: "asc" }, { name: "asc" }],
+  });
+  res.json({
+    status: "success",
+    data: {
+      plans: planImages(),
+      roomTypes: types.map((t) => ({ project: t.project.name, name: t.name, sqm: t.sqm, imageUrl: t.imageUrl })),
+    },
+  });
+});
+
 miscRouter.get("/api/room-details/:key", requireFunctionWhenLoggedIn("inventory.unit_detail"), async (req, res) => {
   const row = await prisma.roomDetail.findUnique({ where: { key: String(req.params.key) } });
   res.json({ status: "success", data: row ? { description: row.description, images: row.images, updatedAt: row.updatedAt.toISOString() } : null });

@@ -8,7 +8,7 @@ import room2Files from '../constants/room2_files.json';
 /**
  * ตรรกะหารูปห้อง (แยกออกจาก RoomDetailsModal เพื่อให้ server ใช้ทำรายงาน "ห้องที่ยังไม่มีรูป" ได้)
  * - getHardcodedImages: รูปจริงของห้องที่ฝังไว้ในโค้ด (/ROOM2, NAS map)
- * - getRoomPreview:     รูปแรกที่ใช้แสดง (รูปจริง → แปลนตามประเภท → /soon.jpg)
+ * - getRoomPreview:     รูปแรกที่ใช้แสดง (รูปที่เลือกเอง → รูปจริง → แปลนตามประเภท → /soon.jpg)
  */
 export const getHardcodedImages = (room: Room): string[] => {
   const projName = String((room as any).Project || '').toUpperCase().trim();
@@ -87,7 +87,11 @@ export const getHardcodedImages = (room: Room): string[] => {
 
 export const getRoomPreview = (room: Room, extraImages: string[] = []) => {
     if (extraImages.length > 0) return extraImages[0];
-    
+
+    // รูปที่ผู้ดูแลเลือกไว้เองต้องชนะกติกาอัตโนมัติด้านล่าง ไม่งั้นเลือกแล้วหน้าจอไม่เปลี่ยน
+    const chosen = String(room.ImageUrl ?? '').trim();
+    if (chosen) return chosen;
+
     const hardcoded = getHardcodedImages(room);
     if (hardcoded.length > 0) {
       return hardcoded[0];
@@ -367,9 +371,14 @@ export const summarizeRoomImages = (room: Room, detailImages: string[] = []): Ro
   const photos = new Set<string>();
   const plans = new Set<string>();
   const sources = new Set<string>();
+  const counted = new Set<string>();
   const add = (url: string, source: string) => {
     const kind = classifyImage(url);
     if (kind === 'none') return;
+    // รูปเดียวกันอาจมาจากหลายแหล่ง (เช่น รูปที่เลือกเองก็เป็นค่าที่ getRoomPreview คืนมาด้วย)
+    // นับแหล่งแรกที่เจอซึ่งเจาะจงกว่า ไม่ให้รายงานว่ามาจาก "preview" ซ้ำอีกแหล่ง
+    if (counted.has(url)) return;
+    counted.add(url);
     (kind === 'photo' ? photos : plans).add(url);
     if (kind === 'photo') sources.add(source);
   };

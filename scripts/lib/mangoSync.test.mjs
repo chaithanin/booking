@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyMapStatuses, buildingMatches, comparableCode, mapMangoStatus, planRoomSync, resolveBuildingName, roomKey, summarizePlan } from "./mangoSync.mjs";
+import { applyMapStatuses, buildingMatches, comparableCode, isNonSellableType, mapMangoStatus, planRoomSync, resolveBuildingName, roomKey, splitUnmatched, summarizePlan } from "./mangoSync.mjs";
 
 const bookingRoom = (o) => ({ Project: "OLYMPUS", Building: "APOLLO", Floor: "1", Room: "A101", Type: "1 Bedroom", Price: 2000000, PriceTC: 2000000, Status: "Available", Customer: "", BookingID: "", ...o });
 const mangoRow = (o) => ({ Project: "OLYMPUS", Building: "APOLLO", Floor: "1", Room: "101", Type: "1 Bedroom", Price: "2000000", Status: "Available", ...o });
@@ -327,5 +327,62 @@ describe("จับคู่ชื่ออาคารที่สะกดต�
     );
     expect(r.unmatched).toBe(1);
     expect(r.rows[0].Status).toBe("Available");
+  });
+});
+
+describe("แยกล็อบบี้ออกจากรายงานช่องว่างข้อมูล", () => {
+  it("รู้จักประเภทที่ไม่ใช่ยูนิตขาย โดยไม่สนตัวพิมพ์และช่องว่าง", () => {
+    expect(isNonSellableType("Lobby")).toBe(true);
+    expect(isNonSellableType("lobby")).toBe(true);
+    expect(isNonSellableType(" LOBBY ")).toBe(true);
+    expect(isNonSellableType("Robby")).toBe(true);   // สะกดผิดที่ใช้กันอยู่ในระบบ
+    expect(isNonSellableType("Studio")).toBe(false);
+    expect(isNonSellableType("")).toBe(false);
+    expect(isNonSellableType(undefined)).toBe(false);
+  });
+
+  it("ประเภทที่มีคำว่า lobby ปนอยู่ ยังเป็นยูนิตขาย — เทียบเต็มคำเท่านั้น", () => {
+    expect(isNonSellableType("Studio Lobby View")).toBe(false);
+    expect(isNonSellableType("Lobby Suite")).toBe(false);
+  });
+
+  it("เคสจริง LOVEIT — 21 ห้องที่ mapdata ไม่มี เป็นล็อบบี้ทั้งหมด ไม่ใช่ช่องว่างข้อมูล", () => {
+    const codes = ["104", "105", "106", "107", "108", "109", "207", "208", "209"];
+    // ฝั่ง Booking เก็บเลขห้องมี prefix ตึก (A104) ส่วนฝั่ง Mango ไม่มี (104) — roomKey ตัด prefix ให้ตรงกัน
+    const bookingRooms = codes.map((c) => ({ Project: "Project LOVEIT", Building: "A", Room: `A${c}`, Type: "Lobby" }));
+    bookingRooms.push({ Project: "Project LOVEIT", Building: "A", Room: "A301", Type: "Studio" });
+    const unmatched = codes.map((c) => ({ project: "Project LOVEIT", building: "A", room: c, statusFromTransactions: "Available" }));
+
+    const { sellable, lobby } = splitUnmatched(unmatched, bookingRooms);
+    expect(lobby).toHaveLength(9);
+    expect(sellable).toHaveLength(0);
+  });
+
+  it("ยูนิตขายได้ที่หายจากแปลนยังถูกรายงาน ไม่ถูกกลบไปกับล็อบบี้", () => {
+    const bookingRooms = [
+      { Project: "Project LOVEIT", Building: "B", Room: "B116", Type: "Lobby" },
+      { Project: "Project LOVEIT", Building: "B", Room: "B1203", Type: "Studio" },
+    ];
+    const unmatched = [
+      { project: "Project LOVEIT", building: "B", room: "116", statusFromTransactions: "Available" },
+      { project: "Project LOVEIT", building: "B", room: "1203", statusFromTransactions: "Available" },
+    ];
+    const { sellable, lobby } = splitUnmatched(unmatched, bookingRooms);
+    expect(lobby.map((u) => u.room)).toEqual(["116"]);
+    expect(sellable.map((u) => u.room)).toEqual(["1203"]);
+  });
+
+  it("ห้องที่ไม่รู้จักฝั่ง Booking ถือเป็นยูนิตขาย — ไม่เงียบเพราะหา Type ไม่เจอ", () => {
+    const { sellable, lobby } = splitUnmatched(
+      [{ project: "X", building: "Z", room: "999", statusFromTransactions: "Available" }],
+      [],
+    );
+    expect(sellable).toHaveLength(1);
+    expect(lobby).toHaveLength(0);
+  });
+
+  it("ไม่มีห้องค้างก็คืนรายการว่าง ไม่ throw", () => {
+    expect(splitUnmatched([], [])).toEqual({ sellable: [], lobby: [] });
+    expect(splitUnmatched(undefined, undefined)).toEqual({ sellable: [], lobby: [] });
   });
 });

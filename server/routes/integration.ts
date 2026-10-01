@@ -43,7 +43,7 @@ integrationRouter.get("/api/integration/v1/me", requireApiKey("read:projects"), 
 integrationRouter.get("/api/integration/v1/projects", requireApiKey("read:projects"), async (_req, res) => {
   const [projects, rooms] = await Promise.all([
     prisma.project.findMany({ orderBy: [{ sortOrder: "asc" }, { name: "asc" }], include: { buildings: { select: { name: true, code: true, floorsCount: true }, orderBy: { sortOrder: "asc" } } } }),
-    prisma.room.findMany({ select: { project: true, status: true, note: true } }),
+    prisma.room.findMany({ select: { project: true, status: true, note: true, type: true } }),
   ]);
   const byName = new Map<string, typeof rooms>();
   for (const r of rooms) { const k = r.project.trim().toLowerCase(); if (!byName.has(k)) byName.set(k, []); byName.get(k)!.push(r); }

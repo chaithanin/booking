@@ -11,6 +11,20 @@ describe("เทียบว่าเป็นประเภทห้องเ�
     expect(squashType(" studio ")).toBe(squashType("Studio"));
   });
 
+  it("ชื่อภาษาไทยที่ต่างกันต้องไม่ยุบมาเหมือนกัน — เก็บตัวอักษรทุกภาษา ไม่ใช่แค่ A-Z", () => {
+    expect(squashType("1 ห้องนอน")).not.toBe(squashType("1 ห้องนอนมุม"));
+    expect(squashType("1 ห้องนอน")).not.toBe(squashType("2 ห้องนอน"));
+    expect(squashType("สตูดิโอ")).not.toBe("");            // ไม่ถูกตัดทิ้งทั้งคำ
+    expect(squashType("สตูดิโอ")).not.toBe(squashType("1 ห้องนอน"));
+    // ชื่อไทยที่ต่างกันแค่ช่องว่าง ยังถือว่าเหมือนกัน
+    expect(squashType(" 1 ห้องนอน ")).toBe(squashType("1ห้องนอน"));
+  });
+
+  it("ชื่อไทยกับอังกฤษความหมายเดียวกันไม่ถูกรวมอัตโนมัติ — เป็นการตัดสินใจของคน", () => {
+    expect(squashType("1 ห้องนอน")).not.toBe(squashType("1 Bedroom"));
+    expect(squashType("สตูดิโอ")).not.toBe(squashType("Studio"));
+  });
+
   it("ประเภทที่สะกดต่างกันจริงต้องไม่ถูกมองว่าเหมือนกัน", () => {
     expect(squashType("1 Bed")).not.toBe(squashType("1 Bedroom"));
     expect(squashType("Lobby")).not.toBe(squashType("Robby"));
@@ -84,5 +98,33 @@ describe("วางแผนรวมประเภทห้อง", () => {
   it("ไม่มีห้องก็ไม่ throw", () => {
     expect(planTypeNormalization([])).toMatchObject({ changes: [], groups: [], ambiguous: [], unchanged: 0 });
     expect(planTypeNormalization(undefined).changes).toEqual([]);
+  });
+});
+
+describe("ข้อมูลจริงที่มีชื่อประเภทภาษาไทยปนอยู่", () => {
+  const r = (id, Type, Project = "P") => ({ id, version: 1, Project, Building: "A", Room: id, Type });
+
+  it("รวมแค่คู่อังกฤษที่สะกดต่างกัน ไม่แตะชื่อไทย", () => {
+    const rooms = [
+      ...Array.from({ length: 1705 }, (_, i) => r(`en${i}`, "1 Bedroom")),
+      ...Array.from({ length: 19 }, (_, i) => r(`en2${i}`, "1Bedroom")),
+      ...Array.from({ length: 571 }, (_, i) => r(`th${i}`, "1 ห้องนอน")),
+      ...Array.from({ length: 64 }, (_, i) => r(`th2${i}`, "สตูดิโอ")),
+      ...Array.from({ length: 15 }, (_, i) => r(`th3${i}`, "2 ห้องนอน")),
+      ...Array.from({ length: 10 }, (_, i) => r(`th4${i}`, "2 ห้องนอน combine")),
+    ];
+    const p = planTypeNormalization(rooms);
+    expect(p.changes).toHaveLength(19);
+    expect(p.changes.every((c) => c.from === "1Bedroom" && c.to === "1 Bedroom")).toBe(true);
+  });
+
+  it("ชื่อไทยสองแบบที่ขึ้นต้นด้วยเลขเดียวกันต้องไม่ถูกรวม (เคสที่กติกาเดิมพลาด)", () => {
+    const rooms = [
+      ...Array.from({ length: 50 }, (_, i) => r(`a${i}`, "1 ห้องนอน")),
+      ...Array.from({ length: 5 }, (_, i) => r(`b${i}`, "1 ห้องนอนมุม")),
+    ];
+    const p = planTypeNormalization(rooms);
+    expect(p.changes).toHaveLength(0);
+    expect(p.ambiguous).toHaveLength(0);
   });
 });

@@ -422,7 +422,8 @@ roomsRouter.post("/api/admin/rooms/import", requireFunction("room.import_export"
         const n = normalizeImportRow(row);
         const spelled = projectSpelling.get(n.project.trim().toLowerCase());
         const project = spelled ?? n.project;
-        return { ...n, project, building: resolveBuilding(project, n.building), provided: providedFields(row) };
+        // ไฟล์นำเข้า: ช่องตัวเลขที่ว่างแปลว่าไม่มีข้อมูล ไม่ใช่สั่งให้เป็น 0
+        return { ...n, project, building: resolveBuilding(project, n.building), provided: providedFields(row, { blankNumberMeansMissing: true }) };
       })
       .filter((r) => r.room),
     buildingRows,

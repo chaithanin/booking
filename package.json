@@ -20,7 +20,8 @@
     "mango:to-booking": "node scripts/mango-to-booking.mjs",
     "mango:sync": "node scripts/sync-mango-rooms.mjs",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "rooms:normalize-types": "node scripts/normalize-room-types.mjs"
   },
   "prisma": {
     "seed": "node prisma/seed.mjs"

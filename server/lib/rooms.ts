@@ -307,12 +307,32 @@ const FIELD_ALIASES: Record<string, string[]> = {
   imageUrl: ["imageurl", "image", "room image", "room_image", "image url"],
 };
 
-/** ฟิลด์ที่แถวดิบระบุมา (มีคอลัมน์นั้นอยู่ แม้ค่าจะว่าง) — ใช้ทำ partial update ตอน import/แก้ไข */
-export function providedFields(item: Record<string, unknown>): Set<string> {
-  const keys = new Set(Object.keys(item).map((k) => k.trim().toLowerCase()));
+/** ฟิลด์ตัวเลข — ช่องว่างในไฟล์นำเข้าแปลว่า "ไม่มีข้อมูล" ไม่ใช่ "ตั้งเป็น 0" */
+const NUMERIC_FIELDS = new Set(["size", "price", "priceTC", "priceFQ", "priceTQ"]);
+
+/**
+ * ฟิลด์ที่แถวดิบระบุมา (มีคอลัมน์นั้นอยู่) — ใช้ทำ partial update ตอน import/แก้ไข
+ *
+ * @param opts.blankNumberMeansMissing
+ *   ไฟล์นำเข้าที่มีหลายโครงการ/หลายห้องมักมีคอลัมน์เดียวกันทุกแถว แต่บางห้องไม่มีข้อมูล
+ *   ถ้าถือว่าช่องว่างคือค่าที่ระบุมา parseNum("") จะได้ 0 แล้วเขียนทับราคาเดิมเป็นศูนย์
+ *   โหมดนี้จึงข้ามฟิลด์ตัวเลขที่ทุกคอลัมน์ของมันว่างในแถวนั้น — ใช้กับการนำเข้าไฟล์เท่านั้น
+ *   ส่วนการแก้ทีละห้องผ่าน PATCH ไม่เปิดโหมดนี้ เพราะช่องว่างที่นั่นอาจแปลว่าตั้งใจล้างค่า
+ */
+export function providedFields(
+  item: Record<string, unknown>,
+  opts: { blankNumberMeansMissing?: boolean } = {},
+): Set<string> {
+  const byKey = new Map<string, unknown>();
+  for (const [k, v] of Object.entries(item)) byKey.set(k.trim().toLowerCase(), v);
+  const blank = (v: unknown) => v === undefined || v === null || String(v).trim() === "";
+
   const out = new Set<string>();
   for (const [field, aliases] of Object.entries(FIELD_ALIASES)) {
-    if (aliases.some((a) => keys.has(a))) out.add(field);
+    const present = aliases.filter((a) => byKey.has(a));
+    if (!present.length) continue;
+    if (opts.blankNumberMeansMissing && NUMERIC_FIELDS.has(field) && present.every((a) => blank(byKey.get(a)))) continue;
+    out.add(field);
   }
   if (out.has("size")) out.add("sizeValue");
   // ราคาหลักคำนวณจากราคาโควตา ถ้ามีราคาโควตาให้ปรับ price ด้วย

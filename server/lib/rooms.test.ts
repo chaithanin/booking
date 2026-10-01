@@ -67,6 +67,38 @@ describe("providedFields / pickProvided", () => {
     const picked = pickProvided({ status: "Booked", priceTC: 1, customer: "x", room: "927" }, provided, ["room"]);
     expect(picked).toEqual({ status: "Booked", priceTC: 1, room: "927" });
   });
+
+  it("นำเข้าไฟล์: ช่องตัวเลขที่ว่างแปลว่าไม่มีข้อมูล ไม่เขียนทับราคาเดิมเป็นศูนย์", () => {
+    const row = { Project: "Project LOVEIT", Room: "A101", Size: "26", "Price TC": "", "Price TQ": "", "Price FQ": "2886000" };
+    const provided = providedFields(row, { blankNumberMeansMissing: true });
+    expect(provided.has("priceFQ")).toBe(true);
+    expect(provided.has("size")).toBe(true);
+    expect(provided.has("priceTC")).toBe(false);
+    expect(provided.has("priceTQ")).toBe(false);
+    expect(provided.has("price")).toBe(true); // ราคาหลักตามราคาโควตาที่มี
+  });
+
+  it("นำเข้าไฟล์: แถวที่มีราคาครบยังเขียนครบเหมือนเดิม", () => {
+    const row = { Room: "A102", Size: "26", "Price TC": "2651220", "Price TQ": "2651220", "Price FQ": "2972580" };
+    const provided = providedFields(row, { blankNumberMeansMissing: true });
+    for (const f of ["size", "sizeValue", "price", "priceTC", "priceTQ", "priceFQ"]) expect(provided.has(f), f).toBe(true);
+  });
+
+  it("นำเข้าไฟล์: เลข 0 ที่พิมพ์มาจริงยังถือว่าระบุมา — ตั้งราคาเป็นศูนย์ได้ถ้าตั้งใจ", () => {
+    const provided = providedFields({ Room: "A103", "Price TC": "0" }, { blankNumberMeansMissing: true });
+    expect(provided.has("priceTC")).toBe(true);
+  });
+
+  it("นำเข้าไฟล์: ช่องข้อความที่ว่างยังถือว่าระบุมา — ล้างหมายเหตุ/ชื่อลูกค้าได้เหมือนเดิม", () => {
+    const provided = providedFields({ Room: "A104", Note: "", Customer: "" }, { blankNumberMeansMissing: true });
+    expect(provided.has("note")).toBe(true);
+    expect(provided.has("customer")).toBe(true);
+  });
+
+  it("แก้ทีละห้อง (ไม่เปิดโหมด) พฤติกรรมเดิมไม่เปลี่ยน — ช่องว่างยังถือว่าระบุมา", () => {
+    const provided = providedFields({ Room: "A105", "Price TC": "" });
+    expect(provided.has("priceTC")).toBe(true);
+  });
 });
 
 describe("toClientRoom / maskClientRoom (SEC-01)", () => {

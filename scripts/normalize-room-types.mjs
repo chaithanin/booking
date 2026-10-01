@@ -20,7 +20,7 @@
  *   APPLY=1                   เขียนจริง (ไม่ใส่ = ดูแผนเท่านั้น)
  *   PROJECTS="Project LOVEIT" จำกัดโครงการ (คั่นด้วย comma)
  *   OVERRIDES="STUDIO=Studio" กำหนดค่ามาตรฐานเองสำหรับกลุ่มที่กำกวม (คั่นด้วย comma)
- *   ALIASES=none              ปิดการแปลงชื่อคนละภาษา (ค่าเริ่มต้นใช้ตารางที่ผู้ดูแลยืนยันไว้)
+ *   ALIASES=none              ปิดตารางแมป (ค่าเริ่มต้นใช้ตารางที่ผู้ดูแลยืนยันไว้)
  *   MAX_CHANGES=100           ถ้าแผนจะแก้มากกว่านี้ให้หยุดไว้ก่อน (0 = ไม่จำกัด)
  *   REPORT=path.json          เขียนแผนเป็นไฟล์
  */
@@ -123,23 +123,23 @@ try {
   // โชว์ตารางแมปที่ใช้อยู่ทุกครั้ง ให้เห็นว่าการเปลี่ยนภาษามาจากคำสั่งอะไร ไม่ใช่สคริปต์เดา
   const aliasPairs = Object.entries(ALIASES);
   if (aliasPairs.length) {
-    log(`ตารางแมปชื่อคนละภาษาที่ใช้ (ผู้ดูแลระบบกำหนด) ${aliasPairs.length} รายการ:`);
+    log(`ตารางแมปชื่อที่ผู้ดูแลระบบกำหนดให้รวม ${aliasPairs.length} รายการ:`);
     for (const [from, to] of aliasPairs) log(`    "${from}" → "${to}"`);
   } else {
-    log("ไม่ใช้ตารางแมปชื่อคนละภาษา (ALIASES=none)");
+    log("ไม่ใช้ตารางแมป (ALIASES=none)");
   }
 
   const byReason = { alias: plan.changes.filter((c) => c.reason === "alias"), spelling: plan.changes.filter((c) => c.reason === "spelling") };
-  log(`สรุป: จะแก้ ${plan.changes.length} ห้อง (เปลี่ยนภาษา ${byReason.alias.length}, สะกดต่างกัน ${byReason.spelling.length}), ไม่เปลี่ยน ${plan.unchanged} ห้อง`);
+  log(`สรุป: จะแก้ ${plan.changes.length} ห้อง (รวมตามตารางแมป ${byReason.alias.length}, สะกดต่างกัน ${byReason.spelling.length}), ไม่เปลี่ยน ${plan.unchanged} ห้อง`);
 
-  // การเปลี่ยนภาษามีจำนวนมากและเหมือนกันทุกห้อง สรุปเป็นกลุ่มพอ ส่วนสะกดต่างกันพิมพ์ครบทุกห้อง
+  // การรวมตามตารางแมปมีจำนวนมากและเหมือนกันทุกห้อง สรุปเป็นกลุ่มพอ ส่วนสะกดต่างกันพิมพ์ครบทุกห้อง
   if (byReason.alias.length) {
     const grouped = new Map();
     for (const c of byReason.alias) {
       const k = `"${c.from}" → "${c.to}"`;
       grouped.set(k, (grouped.get(k) ?? 0) + 1);
     }
-    log("  เปลี่ยนภาษา:");
+    log("  รวมตามตารางแมป:");
     for (const [k, n] of [...grouped.entries()].sort((a, b) => b[1] - a[1])) log(`    ${k} = ${n} ห้อง`);
   }
   if (byReason.spelling.length) {

@@ -332,7 +332,7 @@ export const ManagerView: React.FC<ManagerViewProps> = ({ rooms, onBack, onRoomC
                     </td>
                     <td className="px-8 py-4">
                       <div className="flex flex-col">
-                        <span className="text-xs font-bold text-slate-900">{room.Customer || 'Unassigned'}</span>
+                        {/* ไม่แสดงชื่อลูกค้าตามที่ผู้ดูแลระบบสั่ง — เหลือเฉพาะผู้ขายซึ่งเป็นข้อมูลภายใน */}
                         <span className="text-[9px] text-[#c9a84c] font-black uppercase tracking-widest">{room.Sale || 'Direct'}</span>
                       </div>
                     </td>

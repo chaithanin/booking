@@ -76,7 +76,11 @@ describe("วางแผนรวมประเภทห้อง", () => {
   });
 
   it("ประเภทที่สะกดต่างกันจริงไม่ถูกรวม — Lobby กับ Robby อยู่คนละกลุ่ม", () => {
-    const p = planTypeNormalization([...many(10, "Lobby"), ...many(1, "Robby", 100), ...many(4, "1 Bed", 200), ...many(9, "1 Bedroom", 300)]);
+    // ปิดตารางแมปเพื่อทดสอบกติกาสะกดอัตโนมัติล้วน ๆ (ตารางแมปมีเทสของตัวเองด้านล่าง)
+    const p = planTypeNormalization(
+      [...many(10, "Lobby"), ...many(1, "Robby", 100), ...many(4, "1 Bed", 200), ...many(9, "1 Bedroom", 300)],
+      { aliases: {} },
+    );
     expect(p.changes).toHaveLength(0);
     expect(p.ambiguous).toHaveLength(0);
   });
@@ -162,9 +166,15 @@ describe("ตารางแมปชื่อคนละภาษาที่�
     expect(p.changes).toHaveLength(0);
   });
 
-  it('ประเภทที่ยังไม่ได้ยืนยันต้องไม่ถูกแตะ — "1 Bed" และ "1 ห้องนอนมุม"', () => {
+  it('"1 Bed" ถูกรวมเข้า "1 Bedroom" ตามที่ผู้ดูแลยืนยัน', () => {
+    const p = planTypeNormalization([...bulk("a", "1 Bed", 15), ...bulk("c", "1 Bedroom", 100)]);
+    expect(p.changes).toHaveLength(15);
+    expect(p.changes.every((c) => c.from === "1 Bed" && c.to === "1 Bedroom" && c.reason === "alias")).toBe(true);
+  });
+
+  it('ประเภทที่ยังไม่ได้ยืนยันต้องไม่ถูกแตะ — "1 ห้องนอนมุม" และ "1 Bedroom Corner"', () => {
     const p = planTypeNormalization([
-      ...bulk("a", "1 Bed", 15), ...bulk("b", "1 ห้องนอนมุม", 4), ...bulk("c", "1 Bedroom", 100),
+      ...bulk("a", "1 ห้องนอนมุม", 4), ...bulk("b", "1 Bedroom Corner", 75), ...bulk("c", "1 Bedroom", 100),
     ]);
     expect(p.changes).toHaveLength(0);
   });
@@ -188,10 +198,12 @@ describe("ตารางแมปชื่อคนละภาษาที่�
     expect(planTypeNormalization(rooms).changes).toHaveLength(5);
   });
 
-  it("ตารางแมปมีเฉพาะสามรายการที่ยืนยัน ไม่มีอย่างอื่นแอบอยู่", () => {
-    expect(Object.values(TYPE_ALIASES).sort()).toEqual(["1 Bedroom", "2 Bedroom", "Studio"]);
+  it("ตารางแมปมีเฉพาะสี่รายการที่ยืนยัน ไม่มีอย่างอื่นแอบอยู่", () => {
+    expect(Object.keys(TYPE_ALIASES)).toHaveLength(4);
+    expect(Object.values(TYPE_ALIASES).sort()).toEqual(["1 Bedroom", "1 Bedroom", "2 Bedroom", "Studio"]);
+    // ผู้ดูแลระบบยืนยันว่าสองตัวนี้ไม่ต้องรวม
     expect(TYPE_ALIASES[squashType("2 ห้องนอน combine")]).toBeUndefined();
-    expect(TYPE_ALIASES[squashType("1 Bed")]).toBeUndefined();
+    expect(TYPE_ALIASES[squashType("1 Bedroom Corner")]).toBeUndefined();
   });
 
   it("เคสข้อมูลจริงทั้งชุด — ต้องแก้ 686 ห้อง", () => {
@@ -204,12 +216,12 @@ describe("ตารางแมปชื่อคนละภาษาที่�
     for (const [t, c] of dist) for (let i = 0; i < c; i++) rooms.push(r(`c${++n}`, t));
     const p = planTypeNormalization(rooms);
     expect(rooms).toHaveLength(3256);
-    expect(p.changes).toHaveLength(686);          // 19 + 571 + 64 + 17 + 15
-    expect(p.changes.filter((c) => c.reason === "alias")).toHaveLength(650);
+    expect(p.changes).toHaveLength(701);          // 19 + 571 + 64 + 17 + 15 + 15(1 Bed)
+    expect(p.changes.filter((c) => c.reason === "alias")).toHaveLength(665);
     expect(p.changes.filter((c) => c.reason === "spelling")).toHaveLength(36);
     expect(p.ambiguous).toHaveLength(0);
-    // ประเภทที่ยังไม่ยืนยัน และประเภทที่เป็นชื่อเฉพาะ ต้องไม่ถูกแตะเลย
-    for (const t of ["2 ห้องนอน combine", "1 Bed", "1 Bedroom Corner", "Lobby", "Auphoria Villa", "Main Project"]) {
+    // ประเภทที่ผู้ดูแลยืนยันว่าไม่ต้องรวม และประเภทที่เป็นชื่อเฉพาะ ต้องไม่ถูกแตะเลย
+    for (const t of ["2 ห้องนอน combine", "1 Bedroom Corner", "Lobby", "Auphoria Villa", "Main Project"]) {
       expect(p.changes.filter((c) => c.from === t)).toHaveLength(0);
     }
   });

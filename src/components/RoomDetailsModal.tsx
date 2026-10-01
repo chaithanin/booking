@@ -500,28 +500,8 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
                       )}
                     </div>
 
-                    {!isLobby && (
-                      <div className="grid grid-cols-2 gap-4 pt-2 border-t border-slate-200">
-                        <div>
-                          <p className="text-[10px] text-slate-400 font-black uppercase tracking-widest mb-1.5">{t('Customer Name')}</p>
-                          <p className="text-sm font-bold text-slate-900">{room.Customer || 'System Reserved'}</p>
-                        </div>
-                        <div>
-                          <p className="text-[10px] text-slate-400 font-black uppercase tracking-widest mb-1.5">{t('Mobile Number')}</p>
-                          <p className="text-sm font-bold text-slate-900">{room.Mobile || 'Contact Unavailable'}</p>
-                        </div>
-                      </div>
-                    )}
-
-                    {!isLobby && (room.Sale || room.Agency) && (
-                      <div className="pt-2 border-t border-slate-200">
-                        <p className="text-[10px] text-slate-400 font-black uppercase tracking-widest mb-1.5">Sale / Agency Information</p>
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs text-slate-900 font-medium">{room.Sale || '-'}</span>
-                          {room.Agency && <span className="text-[10px] text-slate-400 bg-slate-100 px-2 py-0.5 rounded uppercase font-bold tracking-tighter">{room.Agency}</span>}
-                        </div>
-                      </div>
-                    )}
+                    {/* เอาบล็อกชื่อลูกค้า เบอร์โทร และผู้ขาย/เอเจนซี่ ออกจากหน้ารายละเอียดห้องตามที่ผู้ดูแลระบบสั่ง
+                        ข้อมูลเหล่านี้ยังดูและแก้ได้ที่ Room Management → Edit Room ตามสิทธิ์เดิม */}
                   </div>
                   <div className="flex flex-col gap-2">
                     {room.BookingID && !isLobby && (

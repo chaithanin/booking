@@ -15,25 +15,59 @@
 /**
  * ตัดช่องว่างและเครื่องหมายวรรคตอนออก เพื่อเทียบว่าเป็นประเภทเดียวกันไหม
  *
- * เก็บตัวอักษรทุกภาษาไว้ (\p{L}) ไม่ใช่แค่ A-Z — ถ้าตัดเฉพาะ A-Z0-9 ชื่อภาษาไทย
- * จะเหลือแค่ตัวเลข ทำให้ "1 ห้องนอน" กับ "1 ห้องนอนมุม" ยุบเป็น "1" เหมือนกัน
- * แล้วถูกรวมเป็นประเภทเดียวโดยที่เป็นคนละประเภทจริง
+ * เก็บตัวอักษรทุกภาษา (\p{L}) ตัวเลข (\p{N}) และเครื่องหมายประกอบ (\p{M}) ไว้
+ *   - ถ้าตัดเฉพาะ A-Z0-9 ชื่อภาษาไทยจะเหลือแค่ตัวเลข "1 ห้องนอน" กับ "1 ห้องนอนมุม"
+ *     ยุบเป็น "1" เหมือนกัน แล้วถูกรวมเป็นประเภทเดียวโดยที่เป็นคนละประเภทจริง
+ *   - ต้องเก็บ \p{M} ด้วย เพราะวรรณยุกต์และสระไทยอยู่ใน category Mark ไม่ใช่ Letter
+ *     ถ้าตัดทิ้ง "ห้อง" กับ "หอง" จะกลายเป็นคำเดียวกัน ซึ่งเป็นการเดาว่าคนพิมพ์ผิด
  */
-export const squashType = (s) => String(s ?? "").toUpperCase().replace(/[^\p{L}\p{N}]/gu, "");
+export const squashType = (s) => String(s ?? "").toUpperCase().replace(/[^\p{L}\p{N}\p{M}]/gu, "");
 
 /** จัดรูปให้เรียบร้อย: ตัดช่องว่างหัวท้าย และรวมช่องว่างซ้ำให้เหลือหนึ่ง — ไม่เปลี่ยนความหมาย */
 export const tidyType = (s) => String(s ?? "").trim().replace(/\s+/g, " ");
 
 /**
+ * ชื่อประเภทห้องที่ความหมายเดียวกันแต่คนละภาษา — **ผู้ดูแลระบบกำหนดเอง ไม่ใช่สคริปต์เดา**
+ *
+ * การเลือกว่าจะใช้ภาษาไหนเป็นมาตรฐานกระทบสิ่งที่ลูกค้าเห็น สคริปต์ไม่มีทางรู้ได้เอง
+ * จึงต้องมาจากคำสั่งของคน และบันทึกไว้ที่นี่ให้ตรวจย้อนได้ว่าใครสั่งอะไร
+ *
+ * ยืนยันโดยผู้ดูแลระบบ 2026-10-01
+ *   "1 ห้องนอน" → "1 Bedroom"   (571 ห้อง)
+ *   "สตูดิโอ"    → "Studio"      (64 ห้อง)
+ *   "2 ห้องนอน"  → "2 Bedroom"   (15 ห้อง)
+ *
+ * **ไม่รวมประเภทที่ยังไม่ได้ยืนยัน** — "2 ห้องนอน combine" (10 ห้อง) และ "1 Bed" (15 ห้อง)
+ * ไม่อยู่ในตารางนี้โดยเจตนา เพราะยังไม่ยืนยันว่าเป็นแบบเดียวกับอะไร
+ *
+ * คีย์เป็นค่าที่ผ่าน squashType() แล้ว จึงครอบชื่อไทยที่ต่างกันแค่ช่องว่างด้วย
+ */
+export const TYPE_ALIASES = {
+  [squashType("1 ห้องนอน")]: "1 Bedroom",
+  [squashType("สตูดิโอ")]: "Studio",
+  [squashType("2 ห้องนอน")]: "2 Bedroom",
+};
+
+/**
  * วางแผนการรวมประเภทห้อง — ไม่เขียนอะไร คืนแผนให้ตรวจก่อน
  * @param rooms ห้องจาก /api/admin/rooms/list ต้องมี id, version, Project, Building, Room, Type
  * @param opts.overrides แผนที่กำหนดเอง { "<squash>": "ค่ามาตรฐานที่ต้องการ" } ใช้ตัดสินกรณีกำกวม
+ * @param opts.aliases ชื่อคนละภาษาที่ความหมายเดียวกัน { "<squash>": "ชื่อปลายทาง" } ส่ง {} เพื่อปิด
+ *                     ค่าเริ่มต้นคือ TYPE_ALIASES ที่ผู้ดูแลระบบยืนยันไว้
  * @returns changes ห้องที่ต้องแก้ · groups ทุกกลุ่มที่มีหลายสะกด · ambiguous กลุ่มที่ใช้เท่ากัน
  *          allTypes ประเภททั้งหมดพร้อมจำนวน (ไว้ให้คนไล่ดูด้วยตาว่ามีอะไรที่กติกานี้ไม่ครอบ)
  */
 export function planTypeNormalization(rooms, opts = {}) {
   const overrides = opts.overrides ?? {};
+  const aliases = opts.aliases ?? TYPE_ALIASES;
   const list = Array.isArray(rooms) ? rooms : [];
+
+  /** แปลงชื่อคนละภาษาเป็นชื่อปลายทางก่อนจัดกลุ่ม — เทียบแบบตรงทั้งคำ ไม่ใช่คำขึ้นต้น
+   *  "2 ห้องนอน combine" จึงไม่ถูกจับไปรวมกับ "2 ห้องนอน" */
+  const aliased = (raw) => {
+    const hit = aliases[squashType(raw)];
+    return hit === undefined ? raw : hit;
+  };
 
   /** squash → Map<สะกดที่จัดรูปแล้ว, จำนวน> */
   const bySquash = new Map();
@@ -42,9 +76,10 @@ export function planTypeNormalization(rooms, opts = {}) {
     const raw = String(r?.Type ?? "");
     if (!raw.trim()) continue; // ไม่แตะห้องที่ยังไม่ได้ตั้งประเภท
     allTypes.set(raw, (allTypes.get(raw) ?? 0) + 1);
-    const k = squashType(raw);
+    const target = aliased(raw);
+    const k = squashType(target);
     if (!k) continue;
-    const tidy = tidyType(raw);
+    const tidy = tidyType(target);
     if (!bySquash.has(k)) bySquash.set(k, new Map());
     const m = bySquash.get(k);
     m.set(tidy, (m.get(tidy) ?? 0) + 1);
@@ -78,13 +113,15 @@ export function planTypeNormalization(rooms, opts = {}) {
   for (const r of list) {
     const raw = String(r?.Type ?? "");
     if (!raw.trim()) continue;
-    const k = squashType(raw);
-    const canonical = canonicalOf.get(k);
+    const target = aliased(raw);
+    const canonical = canonicalOf.get(squashType(target));
     if (canonical === undefined || raw === canonical) continue;
     changes.push({
       id: r.id, version: r.version,
       project: r.Project, building: r.Building, room: r.Room,
       from: raw, to: canonical,
+      // alias = คนละภาษาตามที่ผู้ดูแลสั่ง · spelling = สะกดต่างกันในภาษาเดียวกัน
+      reason: target === raw ? "spelling" : "alias",
     });
   }
 

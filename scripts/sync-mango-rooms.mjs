@@ -28,7 +28,7 @@
 import { writeFileSync } from "node:fs";
 import { createMangoClient } from "./lib/mangoClient.mjs";
 import { analyzeUnits, indexMapStatuses, mangoRowsToBooking, mapDataRows } from "./lib/mangoProbe.mjs";
-import { PRICE_MODES, SYNCABLE_FIELDS, applyMapStatuses, planRoomSync, summarizePlan } from "./lib/mangoSync.mjs";
+import { PRICE_MODES, SYNCABLE_FIELDS, applyMapStatuses, planRoomSync, splitUnmatched, summarizePlan } from "./lib/mangoSync.mjs";
 
 const env = (k, d = "") => (process.env[k] ?? d).trim();
 const MANGO_USER = env("MANGO_USER");
@@ -86,6 +86,8 @@ try {
   // 1b. สถานะจากหน้าผังโครงการ — แหล่งเดียวที่มี Holding (All_Transaction_Data ไม่มี)
   let mangoRows = mangoRowsRaw;
   let mapInfo = null;
+  /** ชื่ออาคารที่ mapdata ใช้จริง — เก็บออกมานอกบล็อกเพื่อใช้ในรายงานหลังโหลดห้องจาก Booking */
+  let mapBuildings = [];
   if (USE_MAP_STATUS) {
     const codes = [...new Set(study.rooms.map((r) => String(r.projectCode ?? "").trim()).filter(Boolean))];
     const merged = { byBuildingCode: new Map(), byCode: new Map(), sizeByBuildingCode: new Map(), sizeByCode: new Map(), buildings: [], tally: {}, rows: 0 };
@@ -107,26 +109,10 @@ try {
     }
     if (merged.rows) {
       mapInfo = applyMapStatuses(mangoRowsRaw, merged);
+      mapBuildings = merged.buildings;
       mangoRows = mapInfo.rows;
       log(`Mango map: ${merged.rows} units, matched ${mapInfo.matched}, unmatched ${mapInfo.unmatched}, status corrected ${mapInfo.changedStatus.length}, size available ${mapInfo.sizeFilled}`);
       log(`  สถานะที่ Mango ส่งมา: ${Object.entries(merged.tally).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k}=${v}`).join(", ") || "(ไม่มี)"}`);
-      if (mapInfo.unmatchedRows.length) {
-        // ห้องกลุ่มนี้ใช้สถานะจากชุดธุรกรรม ซึ่งไม่มี Holding — ถ้า Mango ตั้ง Holding ไว้ Booking จะเห็นเป็นว่าง
-        // พิมพ์ครบทุกห้อง (ไม่ใช่แค่ตัวอย่าง) เพราะต้องเอาไปไล่เทียบกับฝั่ง Mango ทีละห้อง
-        const byBuilding = new Map();
-        for (const u of mapInfo.unmatchedRows) {
-          const k = `${u.project}/${u.building || "?"}`;
-          if (!byBuilding.has(k)) byBuilding.set(k, []);
-          byBuilding.get(k).push(u.room);
-        }
-        const groups = [...byBuilding.entries()].sort((a, b) => b[1].length - a[1].length);
-        log(`  ไม่พบใน mapdata ${mapInfo.unmatchedRows.length} ห้อง (ใช้สถานะจากชุดธุรกรรมแทน ซึ่งไม่มี Holding): ${groups.map(([k, v]) => `${k}=${v.length}`).join(", ")}`);
-        for (const [k, rooms] of groups) {
-          log(`    ${k} (${rooms.length}): ${rooms.sort((a, b) => String(a).localeCompare(String(b), undefined, { numeric: true })).join(", ")}`);
-        }
-        // ชื่ออาคารที่ mapdata ใช้จริง — ไว้เทียบด้วยตาว่าสะกดต่างจากฝั่งชุดธุรกรรมตรงไหน
-        log(`    ชื่ออาคารใน mapdata: ${merged.buildings.sort().join(", ") || "(ไม่มี)"}`);
-      }
       if (Object.keys(mapInfo.unknownStatuses).length) {
         log(`  ⚠ สถานะที่ยังไม่รู้จัก ${Object.entries(mapInfo.unknownStatuses).map(([k, v]) => `"${k}"=${v}`).join(", ")} — ${mapInfo.skipped.length} ห้องจะไม่ถูกซิงก์สถานะ (ไม่เดา) เพิ่มค่าเหล่านี้ลง MANGO_MAP_STATUS เมื่อยืนยันความหมายแล้ว`);
       }
@@ -141,6 +127,29 @@ try {
   if (!token) throw new Error("Booking login returned no token");
   const rooms = (await bookingCall("/api/rooms", {}, token))?.data ?? [];
   log(`Booking: ${rooms.length} rooms loaded`);
+
+  // รายงานห้องที่ mapdata ไม่มี — ต้องทำหลังโหลดห้องจาก Booking เพราะ Type (ล็อบบี้/ห้องขาย) อยู่ฝั่งนั้น
+  if (mapInfo?.unmatchedRows?.length) {
+    const { sellable, lobby } = splitUnmatched(mapInfo.unmatchedRows, rooms);
+    // ล็อบบี้ไม่เปิดขาย Mango ไม่วางบนแปลนเป็นเรื่องปกติ — นับรวมบรรทัดเดียว ไม่ไล่เลขห้องทุกรอบ
+    if (lobby.length) log(`  ล็อบบี้/ไม่เปิดขาย ${lobby.length} ห้องไม่มีใน mapdata — ปกติ ไม่ต้องแก้`);
+    if (sellable.length) {
+      // ยูนิตขายได้ที่หายจากแปลน = ช่องว่างข้อมูลจริง พิมพ์ครบทุกห้องเพื่อเอาไปไล่เทียบฝั่ง Mango
+      const byBuilding = new Map();
+      for (const u of sellable) {
+        const k = `${u.project}/${u.building || "?"}`;
+        if (!byBuilding.has(k)) byBuilding.set(k, []);
+        byBuilding.get(k).push(u.room);
+      }
+      const groups = [...byBuilding.entries()].sort((a, b) => b[1].length - a[1].length);
+      log(`  ⚠ ยูนิตขายได้ที่ไม่พบใน mapdata ${sellable.length} ห้อง (ใช้สถานะจากชุดธุรกรรมแทน ซึ่งไม่มี Holding): ${groups.map(([k, v]) => `${k}=${v.length}`).join(", ")}`);
+      for (const [k, list] of groups) {
+        log(`    ${k} (${list.length}): ${list.sort((a, b) => String(a).localeCompare(String(b), undefined, { numeric: true })).join(", ")}`);
+      }
+      // ชื่ออาคารที่ mapdata ใช้จริง — ไว้เทียบด้วยตาว่าสะกดต่างจากฝั่งชุดธุรกรรมตรงไหน
+      log(`    ชื่ออาคารใน mapdata: ${mapBuildings.sort().join(", ") || "(ไม่มี)"}`);
+    }
+  }
 
   // 3. แผนการอัปเดต
   const plan = planRoomSync(mangoRows, rooms, { fields: FIELDS, priceMode: PRICE_MODE });

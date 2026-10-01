@@ -112,8 +112,8 @@ const roomsOf = (name: string) => ({ project: { equals: name, mode: "insensitive
 
 /** สรุปจำนวนห้องของทุกโครงการจากตาราง Room (ครั้งเดียว ไม่ query ต่อโครงการ) */
 async function unitCountsByProject(): Promise<Map<string, ReturnType<typeof countUnits>>> {
-  const rows = await prisma.room.findMany({ select: { project: true, status: true, note: true } });
-  const grouped = new Map<string, { status: string; note: string }[]>();
+  const rows = await prisma.room.findMany({ select: { project: true, status: true, note: true, type: true } });
+  const grouped = new Map<string, { status: string; note: string; type: string }[]>();
   for (const r of rows) {
     const k = r.project.trim().toLowerCase();
     if (!grouped.has(k)) grouped.set(k, []);
@@ -289,7 +289,7 @@ projectsRouter.get("/api/admin/projects/:id", view, async (req, res) => {
   });
   if (!p) return res.status(404).json({ error: "Project not found" });
   const [rooms, plans] = await Promise.all([
-    prisma.room.findMany({ where: roomsOf(p.name), select: { building: true, floor: true, status: true, note: true } }),
+    prisma.room.findMany({ where: roomsOf(p.name), select: { building: true, floor: true, status: true, note: true, type: true } }),
     prisma.floorPlan.findMany({ where: { projectId: p.id }, orderBy: { version: "desc" }, select: { id: true, buildingId: true, floorId: true, version: true, fileUrl: true, mime: true, width: true, height: true, shapes: true, updatedAt: true } }),
   ]);
   const latestByFloor = new Map<string, (typeof plans)[number]>();

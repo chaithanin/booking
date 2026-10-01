@@ -205,6 +205,34 @@ export const comparableCode = (room) =>
 export const roomKey = (project, building, room) =>
   `${String(project ?? "").trim().toLowerCase()}::${String(building ?? "").trim().toUpperCase()}::${comparableCode(room)}`;
 
+/**
+ * ล็อบบี้/พื้นที่ส่วนกลาง ไม่ใช่ยูนิตขาย — Mango ไม่วางไว้บนแปลน mapdata โดยเจตนา
+ * กติกาเดียวกับที่ระบบใช้อยู่แล้ว (server/routes/roomAdmin.ts, RoomDetailsModal, MatrixReport)
+ */
+export const isNonSellableType = (t) => {
+  const s = String(t ?? "").trim().toLowerCase();
+  return s === "lobby" || s === "robby";
+};
+
+/**
+ * แยกห้องที่ mapdata ไม่มี ออกเป็นสองกลุ่ม
+ *   sellable: ยูนิตขายได้ที่หายไปจากแปลน — ช่องว่างข้อมูลจริง ต้องตามแก้ฝั่ง Mango
+ *   lobby:    ล็อบบี้ที่ไม่เปิดขาย — ไม่มีบนแปลนเป็นเรื่องปกติ ไม่ต้องรายงานเป็นรายห้อง
+ * ดูประเภทจากฝั่ง Booking เพราะเป็นที่ที่ตั้ง Type ไว้ ไม่ใช่เดาจากชุดข้อมูล Mango
+ */
+export function splitUnmatched(unmatchedRows, bookingRooms) {
+  const lobbyKeys = new Set();
+  for (const r of bookingRooms ?? []) {
+    if (isNonSellableType(r.Type)) lobbyKeys.add(roomKey(r.Project, r.Building, r.Room));
+  }
+  const sellable = [];
+  const lobby = [];
+  for (const u of unmatchedRows ?? []) {
+    (lobbyKeys.has(roomKey(u.project, u.building, u.room)) ? lobby : sellable).push(u);
+  }
+  return { sellable, lobby };
+}
+
 const numOf = (v) => {
   const n = parseFloat(String(v ?? "").replace(/[^0-9.\-]/g, ""));
   return isNaN(n) ? null : n;

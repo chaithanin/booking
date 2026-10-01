@@ -18,11 +18,31 @@ describe("unified status", () => {
     expect(bookingStatusFromUnified("BLOCKED")).toBeNull();
   });
   it("counts units per bucket", () => {
+    const u = (status: string, note = "", type = "Studio") => ({ status, note, type });
     const c = countUnits([
-      { status: "Available", note: "" }, { status: "Available", note: "" }, { status: "Pending", note: "" },
-      { status: "Reserved", note: "" }, { status: "Waiting Payment", note: "" }, { status: "Booked", note: "" }, { status: "Available", note: "NO ACTIVE" },
+      u("Available"), u("Available"), u("Pending"),
+      u("Reserved"), u("Waiting Payment"), u("Booked"), u("Available", "NO ACTIVE"),
     ]);
-    expect(c).toEqual({ total: 7, available: 2, holding: 1, reserved: 1, booked: 1, sold: 1, blocked: 0, inactive: 1, maintenance: 0 });
+    expect(c).toEqual({ total: 7, available: 2, holding: 1, reserved: 1, booked: 1, sold: 1, blocked: 0, inactive: 1, maintenance: 0, lobby: 0 });
+  });
+
+  it("ไม่นับล็อบบี้เป็นยูนิตขาย — ฐานข้อมูลเก็บเป็น Available จะทำให้ห้องว่างเกินจริง", () => {
+    const u = (status: string, type: string) => ({ status, note: "", type });
+    const c = countUnits([
+      u("Available", "Studio"), u("Available", "Lobby"), u("Available", "lobby"),
+      u("Available", " LOBBY "), u("Available", "Robby"), u("Booked", "2 Bedroom"),
+    ]);
+    expect(c.total).toBe(2);       // Studio + 2 Bedroom
+    expect(c.available).toBe(1);   // นับแค่ Studio ไม่ใช่ 4
+    expect(c.sold).toBe(1);
+    expect(c.lobby).toBe(4);       // แยกไว้ ไม่ได้ซ่อน
+  });
+
+  it("ประเภทห้องที่มีคำว่า lobby ปนอยู่ ยังเป็นยูนิตขาย — เทียบเต็มคำเท่านั้น", () => {
+    const c = countUnits([{ status: "Available", note: "", type: "Studio Lobby View" }]);
+    expect(c.total).toBe(1);
+    expect(c.available).toBe(1);
+    expect(c.lobby).toBe(0);
   });
 });
 

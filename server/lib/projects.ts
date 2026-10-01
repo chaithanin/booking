@@ -46,7 +46,18 @@ export function bookingStatusFromUnified(code: string): DbRoom["status"] | null 
   }
 }
 
+/**
+ * ล็อบบี้/พื้นที่ส่วนกลาง ไม่ใช่ยูนิตขาย — ในฐานข้อมูลเก็บ status เป็น "Available" เหมือนห้องว่าง
+ * ถ้านับรวมจะทำให้ "ห้องว่าง" เกินจริง (LOVEIT มีล็อบบี้ 22 ห้อง)
+ * หน้าเว็บกันการจองไว้แล้วด้วยกติกานี้ (RoomDetailsModal, MatrixReport, FloorPlan) จึงใช้กติกาเดียวกัน
+ */
+export const isNonSellableUnit = (room: { type?: string | null }): boolean => {
+  const t = String(room.type ?? "").trim().toLowerCase();
+  return t === "lobby" || t === "robby";
+};
+
 export interface UnitCounts {
+  /** ยูนิตขายได้ทั้งหมด — ไม่รวมล็อบบี้ */
   total: number;
   available: number;
   holding: number;
@@ -56,11 +67,15 @@ export interface UnitCounts {
   blocked: number;
   inactive: number;
   maintenance: number;
+  /** ล็อบบี้/พื้นที่ส่วนกลาง แยกไว้ ไม่รวมใน total — ไม่ได้ซ่อน แค่ไม่นับเป็นยูนิตขาย */
+  lobby: number;
 }
 
-export function countUnits(rooms: Pick<DbRoom, "status" | "note">[]): UnitCounts {
-  const c: UnitCounts = { total: rooms.length, available: 0, holding: 0, reserved: 0, booked: 0, sold: 0, blocked: 0, inactive: 0, maintenance: 0 };
+export function countUnits(rooms: Pick<DbRoom, "status" | "note" | "type">[]): UnitCounts {
+  const c: UnitCounts = { total: 0, available: 0, holding: 0, reserved: 0, booked: 0, sold: 0, blocked: 0, inactive: 0, maintenance: 0, lobby: 0 };
   for (const r of rooms) {
+    if (isNonSellableUnit(r)) { c.lobby++; continue; }
+    c.total++;
     switch (unifiedStatus(r)) {
       case "AVAILABLE": c.available++; break;
       case "HOLDING": c.holding++; break;

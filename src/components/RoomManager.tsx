@@ -7,6 +7,8 @@ import {
 } from 'lucide-react';
 import { Room } from '../types';
 import { apiFetch, ApiError, SESSION_EXPIRED_MESSAGE } from '../lib/apiClient';
+import { RoomTypeImagePicker } from './RoomTypeImagePicker';
+import { getRoomPreview } from '../lib/roomImages';
 import { cn, formatDisplayPrice } from '../lib/utils';
 
 /* ------------------------------------------------------------------ */
@@ -284,6 +286,8 @@ export const RoomManager: React.FC<RoomManagerProps> = ({ currentUser, can, onRo
       if (f[k].trim() !== '' && !/^\d+(\.\d+)?$/.test(f[k].trim().replace(/,/g, ''))) errs[k] = 'Price must be numeric';
     }
     if (f.Size.trim() !== '' && !/^\d+(\.\d+)?$/.test(f.Size.trim())) errs.Size = 'Size must be numeric';
+    // เซิร์ฟเวอร์จำกัด ImageUrl ที่ 2000 ตัวอักษร — เตือนที่นี่ ไม่ให้กดบันทึกแล้วเจอ error กว้าง ๆ
+    if ((f.ImageUrl ?? '').length > 2000) errs.ImageUrl = 'URL ยาวเกิน 2000 ตัวอักษร';
     if (!(STATUSES as readonly string[]).includes(f.Status)) errs.Status = 'Invalid status';
     if (!(QUOTAS as readonly string[]).includes(f.Quota)) errs.Quota = 'Invalid quota';
     return errs;
@@ -528,6 +532,15 @@ export const RoomManager: React.FC<RoomManagerProps> = ({ currentUser, can, onRo
   const activeFilters = [project, building, floor, type, quota, status, debouncedSearch].filter(Boolean).length;
   const inputCls = INPUT_CLS;
   const setField = useCallback((name: string, value: string) => setForm((f) => ({ ...f, [name]: value })), []);
+  /**
+   * รูปที่ระบบจะเลือกให้ถ้าไม่ได้เลือกเอง — คิดจากค่าในฟอร์ม "โดยตัด ImageUrl ออก"
+   * เพราะ getRoomPreview จะคืนรูปที่เลือกไว้ก่อนเสมอ ถ้าไม่ตัดออกจะได้รูปเดิมกลับมา ไม่ใช่ค่าอัตโนมัติ
+   */
+  const autoRoomImage = useMemo(() => {
+    if (!drawer) return undefined;
+    const base = { ...drawer, ...form, ImageUrl: '' } as unknown as Room;
+    return getRoomPreview(base) || undefined;
+  }, [drawer, form]);
   const btnCls = 'h-9 px-3 rounded-lg border text-[11px] font-black uppercase tracking-wide inline-flex items-center gap-1.5 transition-all disabled:opacity-50';
 
   /* ------------------------------------------------------------------ */
@@ -787,7 +800,14 @@ export const RoomManager: React.FC<RoomManagerProps> = ({ currentUser, can, onRo
                   <FieldInput name="Size" label="Size (sqm)" type="number" disabled={!can.edit} value={form.Size ?? ''} error={formErrors.Size} onChange={setField} />
                   <FieldInput name="View" label="View" disabled={!can.edit} span={2} value={form.View ?? ''} error={formErrors.View} onChange={setField} />
                   <FieldInput name="Direction" label="Direction" disabled={!can.edit} value={form.Direction ?? ''} error={formErrors.Direction} onChange={setField} />
-                  <FieldInput name="ImageUrl" label="Room Image URL" disabled={!can.edit} span={3} value={form.ImageUrl ?? ''} error={formErrors.ImageUrl} onChange={setField} />
+                  <RoomTypeImagePicker
+                    value={form.ImageUrl ?? ''}
+                    autoImage={autoRoomImage}
+                    project={form.Project ?? drawer.Project}
+                    disabled={!can.edit}
+                    error={formErrors.ImageUrl}
+                    onChange={(v) => setField('ImageUrl', v)}
+                  />
                 </div>
               </section>
 

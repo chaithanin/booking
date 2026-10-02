@@ -1,21 +1,24 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ShieldAlert, X, Save, Copy, Users, Check, Search, User as UserIcon, Download, Upload, Trash2, Info, RotateCcw, Building2, LayoutGrid, Sparkles, ChevronDown, Eye } from 'lucide-react';
+import { ShieldAlert, X, Save, Copy, Users, Check, Search, User as UserIcon, Download, Upload, Trash2, Info, RotateCcw, Building2, LayoutGrid, Sparkles, ChevronDown, Eye, EyeOff, Plus, UserCog } from 'lucide-react';
 import {
   ALL_FUNCTIONS, FUNCTION_GROUPS, PERMISSION_TEMPLATES, UserPermissionConfig, PermissionTemplate, ProjectCatalogEntry,
   buildProjectCatalog, getUserPermissionsFromFirebase, saveUserPermissionsToFirebase, bulkSaveUserPermissions,
   listCustomTemplates, saveCustomTemplate, deleteCustomTemplate, summarizePermissions, READ_ONLY_FUNCTION, isReadOnlyConfig,
 } from '../services/userPermission';
-import { getSalesUsers } from '../constants/sales';
+import { getSalesUsers, saveSalesUsers } from '../constants/sales';
 import { fetchRooms } from '../services/api';
 import { SaleUser } from '../types';
 
 interface UserPermissionManagerProps {
   onClose?: () => void;
   userId?: string;
+  /** ผู้ใช้ปัจจุบันมีสิทธิ์ admin.users หรือไม่ — คุมแท็บ Account และปุ่มเพิ่ม/ลบผู้ใช้ */
+  canManageUsers?: boolean;
 }
 
-type Tab = 'Projects' | 'Functions' | 'Buildings' | 'Advanced';
-const TABS: { id: Tab; label: string; hint: string }[] = [
+type Tab = 'Account' | 'Projects' | 'Functions' | 'Buildings' | 'Advanced';
+const ALL_TABS: { id: Tab; label: string; hint: string; needsUserAdmin?: boolean }[] = [
+  { id: 'Account', label: 'Account', hint: 'ชื่อ รหัสผ่าน บทบาท', needsUserAdmin: true },
   { id: 'Projects', label: 'Projects', hint: 'โครงการที่เห็นได้' },
   { id: 'Functions', label: 'Functions', hint: 'สิ่งที่ทำได้' },
   { id: 'Buildings', label: 'Buildings', hint: 'ตึกรายโครงการ' },
@@ -31,8 +34,9 @@ const Toggle: React.FC<{ checked: boolean; onChange: () => void; label?: string 
   </label>
 );
 
-export const UserPermissionManager: React.FC<UserPermissionManagerProps> = ({ onClose, userId }) => {
-  const [activeTab, setActiveTab] = useState<Tab>('Projects');
+export const UserPermissionManager: React.FC<UserPermissionManagerProps> = ({ onClose, userId, canManageUsers = false }) => {
+  const TABS = useMemo(() => ALL_TABS.filter((t) => !t.needsUserAdmin || canManageUsers), [canManageUsers]);
+  const [activeTab, setActiveTab] = useState<Tab>(canManageUsers ? 'Account' : 'Projects');
   const [users, setUsers] = useState<SaleUser[]>([]);
   const [selectedUserId, setSelectedUserId] = useState<string>(userId || '');
   const [searchQuery, setSearchQuery] = useState('');
@@ -50,6 +54,12 @@ export const UserPermissionManager: React.FC<UserPermissionManagerProps> = ({ on
   const [tplDesc, setTplDesc] = useState('');
   const [tplWithProjects, setTplWithProjects] = useState(false);
 
+  // --- จัดการบัญชีผู้ใช้ (รวมมาจากหน้า User Management เดิม) ---
+  const [acct, setAcct] = useState<Partial<SaleUser>>({});
+  const [acctSaving, setAcctSaving] = useState(false);
+  const [showPw, setShowPw] = useState(false);
+  const [creating, setCreating] = useState(false);
+
   const showToast = (kind: 'ok' | 'error', text: string) => { setToast({ kind, text }); setTimeout(() => setToast(null), 2600); };
 
   useEffect(() => {
@@ -57,6 +67,14 @@ export const UserPermissionManager: React.FC<UserPermissionManagerProps> = ({ on
     fetchRooms().then((rooms) => setCatalog(buildProjectCatalog(rooms))).catch(() => setCatalog([]));
     listCustomTemplates().then(setCustomTemplates).catch(() => setCustomTemplates([]));
   }, []);
+
+  // ฟอร์มบัญชีตามผู้ใช้ที่เลือก — ไม่ดึงรหัสผ่านมาแสดง (เซิร์ฟเวอร์ไม่ส่งมา) เว้นว่าง = ไม่เปลี่ยนรหัส
+  useEffect(() => {
+    if (creating) return;
+    const u = users.find((x) => x.id === selectedUserId);
+    setAcct(u ? { id: u.id, name: u.name, isAdmin: u.isAdmin, isAgency: u.isAgency, password: '' } : {});
+    setShowPw(false);
+  }, [selectedUserId, users, creating]);
 
   useEffect(() => {
     if (!selectedUserId) return;
@@ -168,6 +186,66 @@ export const UserPermissionManager: React.FC<UserPermissionManagerProps> = ({ on
   const groupedFunctions = FUNCTION_GROUPS.map((g) => ({ group: g, fns: ALL_FUNCTIONS.filter((f) => f.group === g && (!fnFilter || f.label.toLowerCase().includes(fnFilter) || f.id.includes(fnFilter) || f.desc.toLowerCase().includes(fnFilter))) })).filter((g) => g.fns.length);
   const roleBadge = (u: SaleUser) => u.isAdmin ? 'bg-purple-100 text-purple-700' : u.isAgency ? 'bg-amber-100 text-amber-700' : 'bg-slate-200 text-slate-600';
 
+  /**
+   * บันทึกบัญชี — API /api/users เป็นการแทนที่รายชื่อทั้งชุด ผู้ใช้ที่ไม่ได้ส่งไปจะถูกลบ
+   * จึงต้องส่ง users ทั้งหมดเสมอ แล้วแทนที่เฉพาะคนที่แก้
+   */
+  const saveAccount = async () => {
+    const id = String(acct.id ?? '').trim().toLowerCase();
+    const name = String(acct.name ?? '').trim();
+    if (!id || !name) { showToast('error', 'ต้องมีทั้ง ID และชื่อที่แสดง'); return; }
+    const pw = String(acct.password ?? '');
+    if (pw && pw.length < 8) { showToast('error', 'รหัสผ่านต้องยาวอย่างน้อย 8 ตัวอักษร'); return; }
+    if (creating && users.some((u) => u.id.toLowerCase() === id)) { showToast('error', `มีผู้ใช้ "${id}" อยู่แล้ว`); return; }
+
+    setAcctSaving(true);
+    try {
+      const row = { id, name, isAdmin: !!acct.isAdmin, isAgency: !!acct.isAgency, ...(pw ? { password: pw } : {}) } as SaleUser;
+      const next = creating ? [...users, row] : users.map((u) => (u.id === acct.id ? { ...u, ...row } : u));
+      await saveSalesUsers(next);
+      const fresh = await getSalesUsers();
+      setUsers(fresh);
+      setCreating(false);
+      setSelectedUserId(id);
+      showToast('ok', creating ? `เพิ่มผู้ใช้ "${name}" แล้ว` : `บันทึกบัญชี "${name}" แล้ว`);
+    } catch (e) {
+      showToast('error', e instanceof Error ? e.message : 'บันทึกบัญชีไม่สำเร็จ');
+    } finally {
+      setAcctSaving(false);
+    }
+  };
+
+  const deleteAccount = async () => {
+    const u = users.find((x) => x.id === selectedUserId);
+    if (!u) return;
+    if (!confirm(`ลบผู้ใช้ "${u.name}" (${u.id}) ออกจากระบบ?\n\nสิทธิ์ของผู้ใช้นี้จะถูกลบไปด้วย และกู้คืนไม่ได้`)) return;
+    setAcctSaving(true);
+    try {
+      await saveSalesUsers(users.filter((x) => x.id !== u.id));
+      const fresh = await getSalesUsers();
+      setUsers(fresh);
+      setSelectedUserId(fresh[0]?.id ?? '');
+      showToast('ok', `ลบผู้ใช้ "${u.name}" แล้ว`);
+    } catch (e) {
+      showToast('error', e instanceof Error ? e.message : 'ลบผู้ใช้ไม่สำเร็จ');
+    } finally {
+      setAcctSaving(false);
+    }
+  };
+
+  const startCreate = () => {
+    setCreating(true);
+    setActiveTab('Account');
+    setAcct({ id: '', name: '', password: '', isAdmin: false, isAgency: false });
+    setShowPw(true);
+  };
+
+  const cancelCreate = () => {
+    setCreating(false);
+    const u = users.find((x) => x.id === selectedUserId);
+    setAcct(u ? { id: u.id, name: u.name, isAdmin: u.isAdmin, isAgency: u.isAgency, password: '' } : {});
+  };
+
   return (
     <div className={`flex flex-col h-full bg-slate-50 ${onClose ? 'fixed inset-0 z-[1000] p-4 lg:p-8 bg-slate-900/60 backdrop-blur-sm' : ''}`}>
       <div className={`flex flex-col flex-1 overflow-hidden bg-white ${onClose ? 'rounded-[2rem] shadow-2xl mx-auto w-full max-w-7xl' : ''}`}>
@@ -176,7 +254,7 @@ export const UserPermissionManager: React.FC<UserPermissionManagerProps> = ({ on
           <div className="flex items-center gap-4 min-w-0">
             <div className="w-12 h-12 bg-amber-400 rounded-2xl flex items-center justify-center shadow-lg shrink-0"><ShieldAlert className="text-slate-950" size={24} /></div>
             <div className="min-w-0">
-              <h2 className="text-xl sm:text-2xl font-black text-white uppercase tracking-wider">Permission Management</h2>
+              <h2 className="text-xl sm:text-2xl font-black text-white uppercase tracking-wider">Users &amp; Permissions</h2>
               <p className="text-amber-400 font-bold text-[11px] uppercase tracking-widest mt-1 truncate">
                 {selectedUser ? <>Editing <span className="text-white">{selectedUser.name}</span> · {summary.functions}/{summary.totalFunctions} functions · {summary.projects.filter((p) => p.access).length}/{summary.projects.length || '–'} projects{selectedUser.isAdmin && <span className="ml-2 text-purple-300">(Admin: all functions always allowed)</span>}{summary.readOnly && <span className="ml-2 text-amber-300">(Audit: ดูอย่างเดียว แก้ไขไม่ได้)</span>}</> : 'Manage user access and rights'}
               </p>
@@ -196,7 +274,12 @@ export const UserPermissionManager: React.FC<UserPermissionManagerProps> = ({ on
         <div className="flex flex-1 overflow-hidden">
           {/* USERS */}
           <div className="w-64 bg-slate-50 border-r border-slate-200 flex-col hidden md:flex">
-            <div className="p-3 border-b border-slate-200">
+            <div className="p-3 border-b border-slate-200 space-y-2">
+              {canManageUsers && (
+                <button onClick={startCreate} className="w-full flex items-center justify-center gap-2 bg-slate-900 text-white px-3 py-2 rounded-lg font-bold text-xs hover:bg-slate-800 transition-colors">
+                  <Plus size={14} /> Add User
+                </button>
+              )}
               <div className="relative">
                 <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                 <input type="text" placeholder="Search users..." className="w-full pl-9 pr-3 py-2 bg-white border border-slate-200 rounded-lg text-sm outline-none focus:border-amber-400" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} />
@@ -204,7 +287,7 @@ export const UserPermissionManager: React.FC<UserPermissionManagerProps> = ({ on
             </div>
             <div className="flex-1 overflow-y-auto p-2 space-y-1">
               {filteredUsers.map((user) => (
-                <button key={user.id} onClick={() => setSelectedUserId(user.id)} className={`w-full flex items-center gap-3 p-2.5 rounded-xl transition-all text-left ${selectedUserId === user.id ? 'bg-amber-100/60 border border-amber-200 shadow-sm' : 'hover:bg-slate-100 border border-transparent'}`}>
+                <button key={user.id} onClick={() => { setCreating(false); setSelectedUserId(user.id); }} className={`w-full flex items-center gap-3 p-2.5 rounded-xl transition-all text-left ${selectedUserId === user.id ? 'bg-amber-100/60 border border-amber-200 shadow-sm' : 'hover:bg-slate-100 border border-transparent'}`}>
                   <div className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${selectedUserId === user.id ? 'bg-amber-400 text-amber-950' : 'bg-slate-200 text-slate-500'}`}><UserIcon size={16} /></div>
                   <div className="flex-1 min-w-0">
                     <div className="font-bold text-sm text-slate-900 truncate">{user.name}</div>
@@ -251,10 +334,89 @@ export const UserPermissionManager: React.FC<UserPermissionManagerProps> = ({ on
             <div className="flex lg:hidden gap-2 mb-4 overflow-x-auto">
               {TABS.map((tab) => <button key={tab.id} onClick={() => setActiveTab(tab.id)} className={`px-3 py-1.5 rounded-lg text-xs font-bold ${activeTab === tab.id ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600'}`}>{tab.label}</button>)}
             </div>
-            {!selectedUserId ? (
-              <div className="flex flex-col items-center justify-center h-full text-slate-400"><Users size={48} className="mb-4 opacity-20" /><p className="font-bold">Select a user to manage permissions.</p></div>
+            {!selectedUserId && !creating ? (
+              <div className="flex flex-col items-center justify-center h-full text-slate-400"><Users size={48} className="mb-4 opacity-20" /><p className="font-bold">เลือกผู้ใช้จากรายการเพื่อแก้ไขบัญชีและสิทธิ์</p></div>
             ) : (
               <>
+                {activeTab === 'Account' && canManageUsers && (
+                  <div className="max-w-2xl space-y-5">
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-xl bg-slate-900 text-white flex items-center justify-center"><UserCog size={18} /></div>
+                      <div>
+                        <h3 className="font-black text-slate-900 text-lg">{creating ? 'เพิ่มผู้ใช้ใหม่' : 'ข้อมูลบัญชี'}</h3>
+                        <p className="text-xs text-slate-500">{creating ? 'ตั้ง ID ชื่อ และรหัสผ่านเริ่มต้น' : 'แก้ชื่อ รหัสผ่าน และบทบาทของผู้ใช้นี้'}</p>
+                      </div>
+                    </div>
+
+                    <div className="grid sm:grid-cols-2 gap-4">
+                      <label className="flex flex-col gap-1.5">
+                        <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">ID / Username</span>
+                        <input type="text" value={acct.id ?? ''} disabled={!creating}
+                          onChange={(e) => setAcct({ ...acct, id: e.target.value })}
+                          placeholder="เช่น somchai"
+                          className="h-10 px-3 rounded-lg border border-slate-200 text-sm font-bold outline-none focus:border-amber-400 disabled:bg-slate-50 disabled:text-slate-400" />
+                        {!creating && <span className="text-[10px] text-slate-400">เปลี่ยน ID ไม่ได้หลังสร้างแล้ว</span>}
+                      </label>
+
+                      <label className="flex flex-col gap-1.5">
+                        <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">ชื่อที่แสดง</span>
+                        <input type="text" value={acct.name ?? ''}
+                          onChange={(e) => setAcct({ ...acct, name: e.target.value })}
+                          placeholder="ชื่อ-นามสกุล"
+                          className="h-10 px-3 rounded-lg border border-slate-200 text-sm font-bold outline-none focus:border-amber-400" />
+                      </label>
+
+                      <label className="flex flex-col gap-1.5 sm:col-span-2">
+                        <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">รหัสผ่าน</span>
+                        <div className="relative">
+                          <input type={showPw ? 'text' : 'password'} value={acct.password ?? ''}
+                            onChange={(e) => setAcct({ ...acct, password: e.target.value })}
+                            placeholder={creating ? 'อย่างน้อย 8 ตัวอักษร' : 'เว้นว่าง = ไม่เปลี่ยนรหัสผ่านเดิม'}
+                            className="w-full h-10 px-3 pr-10 rounded-lg border border-slate-200 text-sm font-bold outline-none focus:border-amber-400" />
+                          <button type="button" onClick={() => setShowPw((v) => !v)} className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-700" aria-label={showPw ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน'}>
+                            {showPw ? <EyeOff size={15} /> : <Eye size={15} />}
+                          </button>
+                        </div>
+                        <span className="text-[10px] text-slate-400">ระบบไม่ส่งรหัสผ่านเดิมกลับมาแสดง — กรอกเฉพาะตอนต้องการตั้งใหม่</span>
+                      </label>
+                    </div>
+
+                    <div className="rounded-xl border border-slate-200 p-4 space-y-3">
+                      <div className="text-[10px] font-black uppercase tracking-wider text-slate-400">บทบาท</div>
+                      <label className="flex items-center justify-between gap-3">
+                        <div>
+                          <div className="font-bold text-sm text-slate-900">Admin</div>
+                          <div className="text-[11px] text-slate-500">ผ่านทุกฟังก์ชันเสมอ ไม่ต้องตั้งสิทธิ์รายข้อ</div>
+                        </div>
+                        <Toggle checked={!!acct.isAdmin} onChange={() => setAcct({ ...acct, isAdmin: !acct.isAdmin })} label="Admin" />
+                      </label>
+                      <label className="flex items-center justify-between gap-3 pt-3 border-t border-slate-100">
+                        <div>
+                          <div className="font-bold text-sm text-slate-900">Agency</div>
+                          <div className="text-[11px] text-slate-500">เห็นเฉพาะโครงการที่ได้รับมอบหมาย</div>
+                        </div>
+                        <Toggle checked={!!acct.isAgency} onChange={() => setAcct({ ...acct, isAgency: !acct.isAgency })} label="Agency" />
+                      </label>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-3 pt-1">
+                      <button onClick={saveAccount} disabled={acctSaving}
+                        className="px-5 py-2.5 rounded-xl font-black text-sm bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-50 flex items-center gap-2">
+                        <Save size={16} /> {acctSaving ? 'กำลังบันทึก…' : creating ? 'สร้างผู้ใช้' : 'บันทึกบัญชี'}
+                      </button>
+                      {creating ? (
+                        <button onClick={cancelCreate} disabled={acctSaving} className="px-4 py-2.5 rounded-xl font-bold text-sm text-slate-600 hover:bg-slate-100 disabled:opacity-50">ยกเลิก</button>
+                      ) : (
+                        <button onClick={deleteAccount} disabled={acctSaving}
+                          className="px-4 py-2.5 rounded-xl font-bold text-sm text-rose-600 hover:bg-rose-50 disabled:opacity-50 flex items-center gap-2">
+                          <Trash2 size={15} /> ลบผู้ใช้
+                        </button>
+                      )}
+                      <span className="text-[11px] text-slate-400">ปุ่ม Save ด้านบนใช้บันทึก<strong>สิทธิ์</strong> ส่วนปุ่มนี้บันทึก<strong>บัญชี</strong> แยกกัน</span>
+                    </div>
+                  </div>
+                )}
+
                 {activeTab === 'Projects' && (
                   <div className="space-y-6">
                     <div className="flex flex-wrap items-end justify-between gap-3">

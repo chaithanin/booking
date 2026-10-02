@@ -11,7 +11,6 @@ import { ManagerView } from "./components/ManagerView";
 import { MatrixView } from "./components/MatrixView";
 import { MarinaBuildingMatrix } from "./components/MarinaBuildingMatrix";
 import { MapEditor } from "./components/MapEditor";
-import { UserManager } from "./components/UserManager";
 import { RoomManager } from "./components/RoomManager";
 import { MatrixReport } from "./components/MatrixReport";
 import { QuotationModal } from "./components/QuotationModal";
@@ -72,7 +71,7 @@ import {
   filterUnitsByAgencyPermission,
   AgencyProjectPermission
 } from "./services/agencyPermission";
-import { Compass, ShieldCheck, FolderKanban, Eye } from "lucide-react";
+import { Compass, FolderKanban, Eye } from "lucide-react";
 import { ProjectManagement } from "./components/projects/ProjectManagement";
 import { ProjectPlanView } from "./components/projects/ProjectPlanView";
 import { IntegrationKeys } from "./components/IntegrationKeys";
@@ -2107,7 +2106,7 @@ export default function App() {
                                 </button>
                               )}
 
-                              {saleUser && hasPermission("admin.users") && (
+                              {saleUser && (hasPermission("admin.users") || hasPermission("admin.agency_permissions")) && (
                                 <button
                                   onClick={() => { setViewMode("user-manager"); setIsHeaderMenuOpen(false); }}
                                   className={cn(
@@ -2116,7 +2115,7 @@ export default function App() {
                                   )}
                                 >
                                   <Users size={14} className={viewMode === "user-manager" ? "text-emerald-500" : "text-slate-400"} />
-                                  {t("Users")}
+                                  {t("Users & Permissions")}
                                 </button>
                               )}
 
@@ -2156,19 +2155,6 @@ export default function App() {
                                 >
                                   <KeyRound size={14} className={viewMode === "integrations" ? "text-[#c9a84c]" : "text-slate-400"} />
                                   {t("Integrations")}
-                                </button>
-                              )}
-
-                              {saleUser && hasPermission("admin.agency_permissions") && (
-                                <button
-                                  onClick={() => { setViewMode("agency-permissions"); setIsHeaderMenuOpen(false); }}
-                                  className={cn(
-                                    "px-4 py-2 text-left text-xs font-bold font-display hover:bg-slate-50 flex items-center gap-2 w-full",
-                                    viewMode === "agency-permissions" ? "bg-slate-50 text-slate-900" : "text-slate-700"
-                                  )}
-                                >
-                                  <ShieldCheck size={14} className={viewMode === "agency-permissions" ? "text-[#c9a84c]" : "text-slate-400"} />
-                                  {t("Permission Settings")}
                                 </button>
                               )}
 
@@ -2696,18 +2682,8 @@ export default function App() {
                 transition={{ duration: 0.3, ease: "easeInOut" }}
                 className="h-full w-full bg-slate-50 overflow-hidden"
               >
-                <UserManager />
-              </motion.div>
-            ) : viewMode === "agency-permissions" ? (
-              <motion.div
-                key="user-permissions"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.3, ease: "easeInOut" }}
-                className="h-full w-full bg-slate-50 overflow-hidden"
-              >
-                <UserPermissionManager />
+                {/* หน้าเดียวรวมบัญชีผู้ใช้กับสิทธิ์ — แท็บ Account โผล่เฉพาะคนที่มีสิทธิ์ admin.users */}
+                <UserPermissionManager canManageUsers={hasPermission("admin.users")} />
               </motion.div>
             ) : viewMode === "quotation-approvals" ? (
               <motion.div

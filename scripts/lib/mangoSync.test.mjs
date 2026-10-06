@@ -112,27 +112,30 @@ describe("planRoomSync — quota prices (Mango has one price, Booking has TC/FQ/
 });
 
 describe("mapMangoStatus", () => {
-  it("แปลงรหัส unitstatus ของ mapdata ที่ยืนยันกับ LOVEIT แล้ว", () => {
+  it("ว่างเท่านั้นคือว่าง — ที่เหลือขึ้นขายแล้วทั้งหมด ตามที่ผู้ดูแลระบบกำหนด", () => {
     expect(mapMangoStatus("0")).toBe("Available");
-    expect(mapMangoStatus("H")).toBe("Reserved");
-    expect(mapMangoStatus("B")).toBe("Reserved");
-    expect(mapMangoStatus("C")).toBe("Waiting Payment");
-    expect(mapMangoStatus("D")).toBe("Booked");
+    for (const code of ["H", "B", "C", "D", "T", "P"]) expect(mapMangoStatus(code)).toBe("Booked");
   });
-  it("T (โอน) และ P (จองล่วงหน้า) ถือเป็นขายแล้ว ตามที่ผู้ดูแลระบบยืนยัน", () => {
-    expect(mapMangoStatus("T")).toBe("Booked");
-    expect(mapMangoStatus("P")).toBe("Booked");
+  it("Holding (ที่ผู้ดูแลระบบเรียกว่าฟรีโฮล) ก็ขึ้นขายแล้ว ไม่ใช่จองแล้ว", () => {
+    for (const word of ["H", "Holding", "HOLD", "โฮลด์", "ฟรีโฮล", "ฟรีโฮลด์", "FREEHOLD"]) {
+      expect(mapMangoStatus(word)).toBe("Booked");
+    }
   });
   it("แปลงสถานะที่เป็นข้อความได้ด้วย", () => {
     expect(mapMangoStatus("ว่าง")).toBe("Available");
-    expect(mapMangoStatus("Holding")).toBe("Reserved");
-    expect(mapMangoStatus("ใบจอง")).toBe("Reserved");
-    expect(mapMangoStatus("สัญญา")).toBe("Waiting Payment");
+    expect(mapMangoStatus("ใบจอง")).toBe("Booked");
+    expect(mapMangoStatus("สัญญา")).toBe("Booked");
     expect(mapMangoStatus("ดาวน์")).toBe("Booked");
     expect(mapMangoStatus("โอน")).toBe("Booked");
+    expect(mapMangoStatus("จองล่วงหน้า")).toBe("Booked");
+  });
+  it("ยกเลิกยังคืนห้องเป็นว่าง เพราะห้องกลับมาขายได้จริง", () => {
+    expect(mapMangoStatus("ยกเลิก")).toBe("Available");
+    expect(mapMangoStatus("CANCEL")).toBe("Available");
   });
   it("คืน null เมื่อไม่รู้จัก แทนที่จะเดา", () => {
-    expect(mapMangoStatus("จองล่วงหน้า")).toBeNull();
+    // คำที่ยังไม่ยืนยันความหมายต้องไม่ถูกเดา — ห้องนั้นคงสถานะเดิมไว้ แล้วสคริปต์รายงานให้ไปตรวจ
+    expect(mapMangoStatus("รอตรวจรับ")).toBeNull();
     expect(mapMangoStatus("Z")).toBeNull();
     expect(mapMangoStatus("A")).toBeNull();   // status=A ใน URL เป็นค่ากรอง ไม่ใช่รหัสสถานะ
     expect(mapMangoStatus("")).toBeNull();
@@ -141,7 +144,7 @@ describe("mapMangoStatus", () => {
 
 describe("applyMapStatuses", () => {
   const index = {
-    byBuildingCode: new Map([["APOLLO::101", "Holding"], ["APOLLO::102", "ดาวน์"], ["APOLLO::103", "จองล่วงหน้า"]]),
+    byBuildingCode: new Map([["APOLLO::101", "Holding"], ["APOLLO::102", "ดาวน์"], ["APOLLO::103", "รอตรวจรับ"]]),
     byCode: new Map([["777", "ว่าง"]]),
   };
   const rows = [
@@ -153,13 +156,13 @@ describe("applyMapStatuses", () => {
   ];
   it("ทับสถานะที่ชุดธุรกรรมให้ผิด — Holding ไม่กลายเป็นว่าง", () => {
     const out = applyMapStatuses(rows, index);
-    expect(out.rows[0].Status).toBe("Reserved");
+    expect(out.rows[0].Status).toBe("Booked");
     expect(out.rows[1].Status).toBe("Booked");
   });
   it("สถานะที่ไม่รู้จักถูกล้างทิ้งเพื่อไม่ให้ซิงก์ และถูกรายงาน", () => {
     const out = applyMapStatuses(rows, index);
     expect(out.rows[2].Status).toBe("");
-    expect(out.unknownStatuses).toEqual({ "จองล่วงหน้า": 1 });
+    expect(out.unknownStatuses).toEqual({ "รอตรวจรับ": 1 });
     expect(out.skipped).toHaveLength(1);
   });
   it("จับคู่ด้วยรหัสห้องที่ไม่ซ้ำได้เมื่อชื่ออาคารไม่ตรง", () => {
@@ -296,7 +299,7 @@ describe("จับคู่ชื่ออาคารที่สะกดต�
     const r = applyMapStatuses(mangoRows, index);
     expect(r.matched).toBe(2);
     expect(r.unmatched).toBe(0);
-    expect(r.rows[0].Status).toBe("Reserved");   // H → Reserved ไม่ใช่ Available อีกต่อไป
+    expect(r.rows[0].Status).toBe("Booked");     // H → ขายแล้ว ไม่ใช่ว่าง
     expect(r.rows[0].Size).toBe(35);             // ได้พื้นที่จาก mapdata ด้วย
     expect(r.rows[1].Status).toBe("Available");  // ตึกอื่นไม่ถูกกระทบ
   });
@@ -316,7 +319,7 @@ describe("จับคู่ชื่ออาคารที่สะกดต�
     const r = applyMapStatuses(mangoRows, index);
     expect(r.matched).toBe(2);
     expect(r.unmatched).toBe(0);
-    expect(r.rows[0].Status).toBe("Reserved");
+    expect(r.rows[0].Status).toBe("Booked");
     expect(r.rows[1].Status).toBe("Available");
   });
 

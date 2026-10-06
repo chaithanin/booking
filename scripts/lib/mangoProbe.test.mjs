@@ -99,8 +99,8 @@ describe("proposeBookingStatus", () => {
     expect(proposeBookingStatus({ book_status: "Y", contract_status: "Y", transfer_status: "Y", cancel_status: "Y" })).toBe("Available");
     expect(proposeBookingStatus({ book_status: "Y", contract_status: "Y", transfer_status: true })).toBe("Booked");
     expect(proposeBookingStatus({ book_status: "Y", contract_status: "Y", down_status: "Y" })).toBe("Booked"); // ดาวน์แล้ว = ขายแล้ว
-    expect(proposeBookingStatus({ book_status: "Y", contract_status: 1 })).toBe("Waiting Payment");
-    expect(proposeBookingStatus({ book_status: "Y" })).toBe("Reserved");
+    expect(proposeBookingStatus({ book_status: "Y", contract_status: 1 })).toBe("Booked"); // สัญญา = ขายแล้ว
+    expect(proposeBookingStatus({ book_status: "Y" })).toBe("Booked");                      // ใบจอง = ขายแล้ว
     expect(proposeBookingStatus({})).toBe("Available");
   });
 });
@@ -223,11 +223,17 @@ describe("indexLastTransaction", () => {
 });
 
 describe("proposeBookingStatus: Holding", () => {
-  it("hold_status = Y → Reserved", () => {
-    expect(proposeBookingStatus({ hold_status: "Y" })).toBe("Reserved");
+  // ว่างเท่านั้นคือว่าง ที่เหลือขึ้นขายแล้ว — ใช้กติกาเดียวกับ MANGO_MAP_STATUS ของ mapdata
+  it("hold_status = Y → Booked", () => {
+    expect(proposeBookingStatus({ hold_status: "Y" })).toBe("Booked");
+    expect(proposeBookingStatus({ holding_status: "Y" })).toBe("Booked");
+    expect(proposeBookingStatus({ hold_flag: "Y" })).toBe("Booked");
   });
-  it("ใบจองและ Holding ให้ผลเดียวกันคือ Reserved", () => {
-    expect(proposeBookingStatus({ hold_status: "Y", book_status: "Y" })).toBe("Reserved");
+  it("ใบจองและ Holding ให้ผลเดียวกันคือ Booked", () => {
+    expect(proposeBookingStatus({ hold_status: "Y", book_status: "Y" })).toBe("Booked");
+  });
+  it("ยกเลิกชนะทุกอย่าง — ห้องกลับมาว่าง", () => {
+    expect(proposeBookingStatus({ hold_status: "Y", book_status: "Y", cancel_status: "Y" })).toBe("Available");
   });
 });
 

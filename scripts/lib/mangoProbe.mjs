@@ -164,22 +164,23 @@ export function maskRow(row) {
 /**
  * แปลงสถานะธุรกรรมของ Mango เป็นสถานะห้องของ Booking
  * ลำดับขั้นใน Mango: ว่าง → Holding → จองล่วงหน้า → ใบจอง → สัญญา → ดาวน์ → โอน
- *   ยกเลิก        → Available
- *   โอนแล้ว       → Booked        (สถานะกลาง SOLD — ขายแล้ว)
- *   ดาวน์แล้ว     → Booked        (สถานะกลาง SOLD — ถือว่าขายแล้ว)
- *   ทำสัญญาแล้ว   → Waiting Payment (สถานะกลาง BOOKED — รอชำระ)
- *   ใบจอง         → Reserved
- *   อื่นๆ          → Available
- *   Holding       → Reserved       (ตามที่ผู้ดูแลระบบกำหนด — All_Transaction_Data ไม่มีข้อมูลนี้ ต้องอ่านจาก mapeditor/mapdata)
+ *
+ * **กติกาที่ผู้ดูแลระบบกำหนด (6 ต.ค. 2026): ว่างเท่านั้นคือว่าง ที่เหลือขึ้น "ขายแล้ว" ทั้งหมด**
+ *   ยกเลิก                              → Available (ห้องกลับมาว่างจริง)
+ *   โอน / ดาวน์ / สัญญา / ใบจอง / Holding → Booked (สถานะกลาง SOLD — ขายแล้ว)
+ *   อื่นๆ                                → Available
+ *
+ * ใช้กติกาเดียวกับ MANGO_MAP_STATUS ของ mapeditor/mapdata — ไม่งั้นห้องที่ mapdata ไม่มี
+ * (เช่น LOVEIT ตึก D ห้อง xx16) จะขึ้น "จองแล้ว" ขณะที่ห้องอื่นขึ้น "ขายแล้ว" ทั้งที่สถานะเดียวกัน
  */
 export function proposeBookingStatus(tx) {
   const yes = (v) => v === true || v === 1 || /^(y|yes|true|1|t)$/i.test(String(v ?? "").trim());
   if (yes(tx?.cancel_status)) return "Available";
   if (yes(tx?.transfer_status)) return "Booked";
   if (yes(tx?.down_status)) return "Booked";
-  if (yes(tx?.contract_status)) return "Waiting Payment";
-  if (yes(tx?.book_status)) return "Reserved";
-  if (yes(tx?.hold_status) || yes(tx?.holding_status) || yes(tx?.hold_flag)) return "Reserved";
+  if (yes(tx?.contract_status)) return "Booked";
+  if (yes(tx?.book_status)) return "Booked";
+  if (yes(tx?.hold_status) || yes(tx?.holding_status) || yes(tx?.hold_flag)) return "Booked";
   return "Available";
 }
 

@@ -176,17 +176,22 @@ GET Api/Public/LastTransaction?maincode=MG1&pre_event2=<รหัสโครง
 
 ลำดับขั้นใน Mango: ว่าง → Holding → จองล่วงหน้า → ใบจอง → สัญญา → ดาวน์ → โอน
 
-| Mango | Booking |
-| --- | --- |
-| ยกเลิก (`cancel_status`) | Available |
-| โอน (`transfer_status`) | Booked |
-| ดาวน์ (`down_status`) | Booked |
-| สัญญา (`contract_status`) | Waiting Payment |
-| ใบจอง (`book_status`) | Reserved |
-| Holding (`hold_status`) | Pending |
-| ว่าง | Available |
+**ว่างเท่านั้นคือว่าง ที่เหลือขึ้น "ขายแล้ว" ทั้งหมด** (ผู้ดูแลระบบกำหนด 6 ต.ค. 2026)
 
-ตรวจตามลำดับนี้จากบนลงล่าง ขั้นที่สูงกว่าชนะเสมอ
+| Mango | Booking | หน้าเว็บแสดง |
+| --- | --- | --- |
+| ยกเลิก (`cancel_status`) | Available | ว่าง |
+| โอน (`transfer_status`) | Booked | ขายแล้ว |
+| ดาวน์ (`down_status`) | Booked | ขายแล้ว |
+| สัญญา (`contract_status`) | Booked | ขายแล้ว |
+| ใบจอง (`book_status`) | Booked | ขายแล้ว |
+| Holding (`hold_status`) | Booked | ขายแล้ว |
+| ว่าง | Available | ว่าง |
+
+ตรวจตามลำดับนี้จากบนลงล่าง ขั้นที่สูงกว่าชนะเสมอ — "ยกเลิก" จึงชนะทุกอย่างและคืนห้องเป็นว่าง
+
+ห้องที่มีคนถืออยู่แล้วต้องไม่ดูเหมือนยังขายได้ จึงไม่แยก "จองแล้ว" / "รอชำระเงิน" อีก
+รายละเอียดและผลข้างเคียงอยู่ใน `docs/mango-re.md` หัวข้อ 12
 
 ---
 
@@ -246,7 +251,7 @@ export MANGO_USER MANGO_PASS
 * **cookie ของ session คือกุญแจเต็มใบ** ถ้าคัดลอกคำสั่ง curl จาก DevTools มาแชร์ ให้ถือว่า session นั้น
   รั่วแล้ว ต้อง logout เพื่อฆ่ามันทิ้ง
 * **ยังไม่ควรเปิดซิงก์จริงกับ LOVEIT** จนกว่าจะยืนยันคอลัมน์ของ LastTransaction เสร็จ
-  ไม่อย่างนั้นห้อง Holding 47 ห้องจะถูกเปลี่ยนเป็น Available
+  ไม่อย่างนั้นห้อง Holding 47 ห้องจะถูกเปลี่ยนเป็น Available (คลี่คลายแล้ว — อ่านสถานะจาก mapdata)
 * **รัน dry run ก่อนเสมอ** แล้วดูจำนวนห้องที่จะเปลี่ยนราคา ถ้าราคาใน Booking เป็นราคาโปรโมชัน
   ให้ใช้ `FIELDS=status` (ค่าเริ่มต้น) เพื่อไม่ให้ราคาถูกทับ
 * ถ้าได้ HTML แทน JSON แปลว่า session หลุดหรือบัญชีไม่มีสิทธิ์ ไม่ใช่ข้อมูลว่าง

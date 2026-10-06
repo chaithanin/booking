@@ -31,36 +31,49 @@ export const PRICE_MODES = ["ratio", "tc", "all"];
  *
  * รหัสในคอลัมน์ unitstatus ยืนยันกับ LOVEIT (โครงการ 2026001) แล้ว จำนวนตรงกับหน้าจอ Mango ทุกช่อง
  *   0 ว่าง · H Holding · B ใบจอง · C สัญญา · D ดาวน์ (ยืนยันครั้งแรก 530/47/29/17/100 รวม 723)
- * Holding ลงเป็น Reserved ตามที่ผู้ดูแลระบบกำหนด (ไม่ใช่ Pending ซึ่งใน Booking หมดอายุเองใน 10 นาที)
- * รหัส T (776 ห้อง ส่วนใหญ่ที่ Olympus) และ P (15 ห้อง) ผู้ดูแลระบบยืนยันให้ถือเป็นขายแล้ว
+ *   เพิ่มจากโครงการอื่น: T โอน (776 ห้อง ส่วนใหญ่ที่ Olympus) · P จองล่วงหน้า (15 ห้อง)
+ *
+ * **กติกาที่ผู้ดูแลระบบกำหนด (6 ต.ค. 2026): ว่างเท่านั้นคือว่าง ที่เหลือขึ้น "ขายแล้ว" ทั้งหมด**
+ *   ไม่ว่าจะเป็น Holding (ที่ผู้ดูแลระบบเรียกว่า "ฟรีโฮล") ใบจอง สัญญา ดาวน์ หรือโอน
+ *   เดิม H/B ลงเป็น Reserved และ C ลงเป็น Waiting Payment ซึ่งหน้าเว็บขึ้นว่า "จองแล้ว" / "รอชำระเงิน"
+ *   ตอนนี้รวมเป็น Booked ("ขายแล้ว") เพื่อไม่ให้ห้องที่มีคนถืออยู่แล้วดูเหมือนยังขายได้
+ *   ยกเลิกยังคืนเป็น Available เพราะห้องกลับมาว่างจริง
+ *
+ * สถานะ Reserved / Waiting Payment ยังใช้ได้อยู่ — แต่มาจากการตั้งเองในหน้า Room Manager
+ * ไม่ได้มาจากการซิงก์ Mango อีก
+ *
  * หมายเหตุ: `status=A` ที่เห็นใน URL ของหน้าเว็บเป็นค่ากรอง ไม่ใช่รหัสสถานะ จึงไม่ได้ใส่ไว้
  */
 export const MANGO_MAP_STATUS = {
   // รหัสใน unitstatus ของ mapeditor/mapdata — ยืนยันกับ LOVEIT แล้วตรงทุกจำนวน
-  0: "Available",        // ว่าง 530
-  H: "Reserved",         // Holding — ผู้ดูแลระบบกำหนดให้ลงเป็น Reserved (พบเฉพาะ LOVEIT)
-  B: "Reserved",         // ใบจอง 29
-  C: "Waiting Payment",  // สัญญา 17
-  D: "Booked",           // ดาวน์ 100
-  T: "Booked",           // โอน — ยืนยันโดยผู้ดูแลระบบ ให้ถือเป็นขายแล้ว
-  P: "Booked",           // จองล่วงหน้า — ยืนยันโดยผู้ดูแลระบบ ให้ถือเป็นขายแล้ว
+  0: "Available",  // ว่าง 530 — มีแค่ค่านี้ที่ถือว่ายังขายได้
+  H: "Booked",     // Holding ("ฟรีโฮล") — มีคนถือห้องอยู่ ให้ขึ้นว่าขายแล้ว
+  B: "Booked",     // ใบจอง 29
+  C: "Booked",     // สัญญา 17
+  D: "Booked",     // ดาวน์ 100
+  T: "Booked",     // โอน
+  P: "Booked",     // จองล่วงหน้า
   // ข้อความภาษาไทย/อังกฤษ เผื่อ endpoint อื่นส่งเป็นคำ
   "ว่าง": "Available",
   AVAILABLE: "Available",
   "ยกเลิก": "Available",
   CANCEL: "Available",
-  HOLDING: "Reserved",
-  HOLD: "Reserved",
-  "โฮลด์": "Reserved",
-  "โฮลด": "Reserved",
-  "ใบจอง": "Reserved",
-  RESERVED: "Reserved",
-  "สัญญา": "Waiting Payment",
-  CONTRACT: "Waiting Payment",
+  HOLDING: "Booked",
+  HOLD: "Booked",
+  "โฮลด์": "Booked",
+  "โฮลด": "Booked",
+  "ฟรีโฮล": "Booked",
+  "ฟรีโฮลด์": "Booked",
+  FREEHOLD: "Booked",
+  "ใบจอง": "Booked",
+  RESERVED: "Booked",
+  "สัญญา": "Booked",
+  CONTRACT: "Booked",
   "ดาวน์": "Booked",
   DOWN: "Booked",
   "โอน": "Booked",
   TRANSFER: "Booked",
+  "จองล่วงหน้า": "Booked",
 };
 
 /** แปลงสถานะดิบของ Mango เป็นสถานะ Booking — คืน null เมื่อไม่รู้จัก (จะไม่ถูกซิงก์) */

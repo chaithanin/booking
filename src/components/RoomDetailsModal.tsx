@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Room, RoomStatus } from '../types';
-import { formatCurrency, formatDisplayPrice, getStatusColor, cn, getBookingFee, getRoomPrice, formatRoomType } from '../lib/utils';
+import { BOOKING_FEE_LARGE, BOOKING_FEE_STANDARD, formatCurrency, formatDisplayPrice, getStatusColor, cn, getBookingFee, getRoomPrice, formatRoomType, isTwoBedroom } from '../lib/utils';
 import { X, MapPin, Ruler, Eye, Tag, Calendar, User, Phone, CheckCircle2, Clock, Edit2, ChevronLeft, ChevronRight, FileText } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { OtherProjectEditModal } from './OtherProjectEditModal';
@@ -438,7 +438,8 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
                   <div className="text-right">
                     <span className="block text-[8px] font-black uppercase text-slate-400 tracking-widest leading-none mb-1">{t('Quota Fee Info')}</span>
                     <span className="text-[10px] font-bold text-slate-600">
-                      100,000
+                      {/* ค่าจองตามโควตาเดิมฝังเลข 100,000 ไว้ตายตัว — ห้องสองห้องนอนต้องเป็น 200,000 ตามประเภทห้อง */}
+                      {formatCurrency(isTwoBedroom(room?.Type) ? BOOKING_FEE_LARGE : BOOKING_FEE_STANDARD)}
                     </span>
                   </div>
                </div>

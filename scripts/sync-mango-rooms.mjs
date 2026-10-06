@@ -4,9 +4,9 @@
  *
  *   MANGO_USER=… MANGO_PASS=… BOOKING_USER=… BOOKING_PASSWORD=… node scripts/sync-mango-rooms.mjs
  *
- * อัปเดตเฉพาะ **ราคา / สถานะ / ประเภท-ชั้น** ของห้องที่มีอยู่แล้วใน Booking
+ * ค่าเริ่มต้นอัปเดต **เฉพาะสถานะ** ของห้องที่มีอยู่แล้วใน Booking (เปิดราคา/พื้นที่/layout เพิ่มได้ด้วย FIELDS)
  *   - ไม่สร้างห้องใหม่ (โหมด import "update") ห้องที่ Mango มีแต่ Booking ไม่มี → รายงานอย่างเดียว
- *   - ไม่แตะข้อมูลลูกค้า เบอร์โทร เซลส์ เอเจนซี่ โควตา ขนาด วิว ทิศ รูป
+ *   - ไม่แตะข้อมูลลูกค้า เบอร์โทร เซลส์ เอเจนซี่ โควตา ขนาด ราคา วิว ทิศ รูป
  *   - ห้องที่ Booking กำลังจองอยู่ (Pending / Waiting Payment / Reserved / Booked) แล้ว Mango บอกต่าง
  *     จะถูกอัปเดตตาม Mango ตามกติกาที่ตกลงไว้ และถูกบันทึกไว้ในส่วน "ทับการจอง" ของรายงานทุกครั้ง
  *
@@ -17,7 +17,7 @@
  *   BOOKING_USER, BOOKING_PASSWORD         บัญชี Booking ที่มีสิทธิ์ room.import_export
  *   DRY_RUN=1                              ดูผลอย่างเดียว ไม่เขียน (แนะนำสำหรับรอบแรก)
  *   PROJECTS="OLYMPUS,Project LOVEIT"      จำกัดโครงการ (ชื่อฝั่ง Booking)
- *   FIELDS="price,status,layout"           เลือกสิ่งที่ซิงก์ (ค่าเริ่มต้น: ทั้งสาม)
+ *   FIELDS="price,status,layout,size"      เลือกสิ่งที่ซิงก์ (ค่าเริ่มต้น: status เท่านั้น)
  *   PRICE_MODE=ratio|tc|all                Mango มีราคาเดียว แต่ Booking แยก TC/FQ/TQ:
  *                                            ratio (ค่าเริ่มต้น) คงสัดส่วนโควตาเดิม (FQ ใหม่ = ราคาใหม่ × FQ เดิม ÷ TC เดิม)
  *                                            tc เขียนเฉพาะราคาหลัก+TC ไม่แตะ FQ/TQ
@@ -39,15 +39,18 @@ const BOOKING_PASSWORD = env("BOOKING_PASSWORD");
 const DRY = ["1", "true", "yes"].includes(env("DRY_RUN").toLowerCase());
 const PROJECTS = env("PROJECTS") ? env("PROJECTS").split(",").map((s) => s.trim()).filter(Boolean) : null;
 /**
- * ค่าเริ่มต้นซิงก์สถานะและพื้นที่ ตามที่ผู้ดูแลระบบกำหนด
+ * ค่าเริ่มต้น **ซิงก์สถานะเท่านั้น** ตามที่ผู้ดูแลระบบกำหนด (5 ต.ค. 2026)
+ *   - ไม่แตะพื้นที่ เพราะพื้นที่ของ Mango มีสองค่าที่ไม่ตรงกันเอง
+ *     `land_space_final` ของ mapeditor/mapdata (ที่ซิงก์นี้อ่าน) กับ `land_space` ของชุดธุรกรรม (ที่ไฟล์ราคาใช้)
+ *     เช่น LOVEIT A115 mapdata บอก 52 ชุดธุรกรรมบอก 50 — ซิงก์จึงเขียนทับพื้นที่ที่นำเข้ามาทุกรอบ
+ *     พื้นที่ยังใช้คำนวณสัดส่วนโควตาต่างชาติ 49% ด้วย การเขียนทับไปมาจึงกระทบตัวเลขนั้น
+ *     ตอนนี้พื้นที่เป็นของฝั่ง Booking (นำเข้าเอง) จนกว่าข้อมูล Mango สองชุดจะตรงกัน
+ *   - ไม่แตะราคา จึงไม่กระทบราคาแยกตามโควตา (TC/FQ/TQ) ที่ตั้งไว้ในแต่ละโครงการ
  *   - ไม่แตะ layout (ประเภท/ชั้น/อาคาร) เพราะ dry run พบว่าจะเปลี่ยน LOVEIT ยกโครงการ 722 ห้อง
  *     ซึ่งเป็นเรื่องรูปแบบข้อมูลไม่ตรงกัน ไม่ใช่ข้อมูลผิด
- *   - ไม่แตะราคา จึงไม่กระทบราคาแยกตามโควตา (TC/FQ/TQ) ที่ตั้งไว้ในแต่ละโครงการ
- * พื้นที่มาจาก mapeditor/mapdata (คอลัมน์ land_space_final) ซึ่ง unit master ไม่ส่งมา
- *   ถ้าปิด MAP_STATUS ก็จะไม่มีข้อมูลพื้นที่ให้ซิงก์ด้วย
- * เปิดเพิ่มได้ด้วย FIELDS=status,size,price หรือ FIELDS=status,size,price,layout
+ * เปิดเพิ่มเป็นรายรอบได้ด้วย FIELDS=status,size หรือ FIELDS=status,size,price,layout
  */
-const DEFAULT_FIELDS = ["status", "size"];
+const DEFAULT_FIELDS = ["status"];
 const FIELDS = env("FIELDS") ? env("FIELDS").split(",").map((s) => s.trim().toLowerCase()).filter((f) => SYNCABLE_FIELDS.includes(f)) : DEFAULT_FIELDS;
 const PRICE_MODE = PRICE_MODES.includes(env("PRICE_MODE").toLowerCase()) ? env("PRICE_MODE").toLowerCase() : "ratio";
 const REPORT = env("REPORT");

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Room, SaleUser } from '../types';
 import { X, Printer, Save, Send, Share2, Copy, Check, Download, Mail, MessageCircle, FileText, Globe } from 'lucide-react';
-import { formatCurrency, formatDisplayPrice, getRoomPrice } from '../lib/utils';
+import { BOOKING_FEE_STANDARD, formatCurrency, formatDisplayPrice, getBookingFee, getRoomPrice } from '../lib/utils';
 import { MAX_DISCOUNT, applyDiscount, clampDiscount, parseDiscountFromRemark } from '../lib/quotation';
 import { getFloorPlanUrl } from '../lib/utils';
 import { getRoomPreview } from './RoomDetailsModal';
@@ -91,7 +91,8 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
     ['Foreigner', 'Thai', 'Thai Company'].includes(initQuota) ? initQuota : 'Foreigner'
   );
   
-  const [deposit, setDeposit] = useState(100000);
+  // เงินจองขั้นต่ำ = ค่าจองของห้องนั้น (ห้องสองห้องนอนและ LUMINA คือ 200,000 ที่เหลือ 100,000)
+  const [deposit, setDeposit] = useState(() => getBookingFee(room) || BOOKING_FEE_STANDARD);
   const [installmentsCount, setInstallmentsCount] = useState(24);
   const [discount, setDiscount] = useState(() => parseDiscountFromRemark(initialData?.Remark));
   
@@ -134,6 +135,12 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
 
   const selectedRoomFromAll = allRooms?.find(r => r.Project === manualProject && r.Room === manualRoom) || null;
   const activeRoom = room || selectedRoomFromAll;
+  const minDeposit = getBookingFee(activeRoom) || BOOKING_FEE_STANDARD;
+
+  // ย้ายห้อง/เลือกห้องทีหลังแล้วค่าจองขั้นต่ำสูงขึ้น → ดันเงินจองขึ้นให้ ไม่ปล่อยให้ฟอร์มค้างที่ค่าที่ผ่านไม่ได้
+  React.useEffect(() => {
+    setDeposit((cur) => (cur < minDeposit ? minDeposit : cur));
+  }, [minDeposit]);
 
   // Generate Quotation Number
   const currentProjectName = activeRoom?.Project || manualProject;
@@ -191,7 +198,7 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
     salesPerson.trim() !== '' &&
     (activeRoom?.Room || manualRoom) !== '' &&
     (activeRoom?.Project || manualProject) !== '' &&
-    deposit >= 100000 &&
+    deposit >= minDeposit &&
     installmentsCount > 0;
 
   const [isSaved, setIsSaved] = useState(!!initialData);
@@ -340,7 +347,7 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
   const { applied: appliedDiscount, specialPrice } = applyDiscount(sellingPrice, discount);
   
   // Payment calculations based on Special Price
-  const depositBaht = Math.max(100000, deposit);
+  const depositBaht = Math.max(minDeposit, deposit);
   const depositPct = specialPrice > 0 ? (depositBaht / specialPrice) * 100 : 0;
   
   const isTC = quota === 'Thai Company';
@@ -606,8 +613,8 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
           </div>
           <div className="grid grid-cols-2 gap-2 mt-4 pt-4 border-t">
             <div>
-              <label className="block text-xs font-bold mb-1">{bi("Deposit (฿) Min 100k")}</label>
-              <input type="number" className="w-full border p-2 rounded text-xs font-semibold" value={deposit} onChange={e => setDeposit(Number(e.target.value))} min={100000} />
+              <label className="block text-xs font-bold mb-1">{bi(`Deposit (฿) Min ${formatCurrency(minDeposit)}`)}</label>
+              <input type="number" className="w-full border p-2 rounded text-xs font-semibold" value={deposit} onChange={e => setDeposit(Number(e.target.value))} min={minDeposit} />
             </div>
             <div>
               <label className="block text-xs font-bold mb-1">No. of Installments</label>

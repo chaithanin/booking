@@ -18,7 +18,7 @@ import { QuotationApprovals } from "./components/QuotationApprovals";
 import { QuotationListModal } from "./components/QuotationListModal";
 import { PROJECTS, LOVEIT_MAP, LUMINA_MAP } from "./constants";
 import { getSalesUsers } from "./constants/sales";
-import { formatCurrency, formatDisplayPrice, cn, getRoomPrice, getBookingFee, formatRoomType, APP_CACHE_BUSTER, parseRoomCode } from "./lib/utils";
+import { BOOKING_FEE_STANDARD, formatCurrency, formatDisplayPrice, cn, getRoomPrice, getBookingFee, formatRoomType, APP_CACHE_BUSTER, parseRoomCode } from "./lib/utils";
 import { getMarinaFloorMap, getMarinaPlanUrl, isMarinaRoom } from "./marina";
 import { HARMONIA_FLOORS, HARMONIA_PROJECT_NAME, getHarmoniaFloorMap, getHarmoniaPlanUrl, harmoniaFloor } from "./harmonia";
 import { OLYMPUS_FLOORS, OLYMPUS_PROJECT_NAME, getOlympusFloorMap, getOlympusPlanUrl, olympusBuildingOf, olympusFloor } from "./olympus";
@@ -553,9 +553,13 @@ const SummaryView: React.FC<{
               </div>
             </div>
             <p className="text-[9px] font-bold text-slate-400 mb-4 uppercase">
-              {String(activeProject) === "lumina"
-                ? "Booking Fee: 100,000 per house"
-                : "Booking Fee: 100,000 per room"}
+              {/* ค่าจองไม่เท่ากันทุกห้อง (ห้องสองห้องนอนและ LUMINA คือ 200,000) จึงบอกตามห้องที่เลือกจริง ไม่ฝังเลขไว้ */}
+              {`Booking Fee: ${[...new Set(selectedRooms.map((r) => getBookingFee(r)))]
+                .sort((a, b) => a - b)
+                .map((f) => formatCurrency(f))
+                .join(" / ") || formatCurrency(BOOKING_FEE_STANDARD)} per ${
+                String(activeProject) === "lumina" ? "house" : "room"
+              }`}
             </p>
             <button
               disabled={

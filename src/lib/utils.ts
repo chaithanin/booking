@@ -113,13 +113,30 @@ export function getFloorPlanUrl(room: any) {
   return undefined;
 }
 
+/** ค่าจองมาตรฐาน และค่าจองของห้องใหญ่ (LUMINA / สองห้องนอน) */
+export const BOOKING_FEE_STANDARD = 100000;
+export const BOOKING_FEE_LARGE = 200000;
+
+/**
+ * ห้องนี้เป็นห้องสองห้องนอนไหม — ชื่อประเภทสะกดต่างกันในแต่ละโครงการ
+ * (2 Bedroom · 2 Bedroom Corner · 2BR-A · 2Bed · Two Bedrooms · 2 ห้องนอน · 2 ห้องนอน combine)
+ * ใช้เกณฑ์เดียวกับที่ getOlympusRoomTypeImage() ใช้เลือกรูปแปลน เพื่อให้สองที่ตัดสินเหมือนกัน
+ */
+export function isTwoBedroom(type: unknown): boolean {
+  const t = String(type ?? '').toUpperCase().replace(/\s+/g, '');
+  if (!t) return false;
+  return /2BED|2BR|TWOBED|2ห้องนอน|^2(B|BD|RM)/.test(t);
+}
+
 export function getBookingFee(room: any) {
   if (!room) return 0;
   const projName = String(room.Project || '').toUpperCase().trim();
   const b = String(room.Building || '').toUpperCase().trim();
   const isLumina = projName.includes('LUMINA') || b.includes('LUMINA') || b === 'HOUSE';
-  if (isLumina) return 200000;
-  return 100000;
+  if (isLumina) return BOOKING_FEE_LARGE;
+  // ห้องสองห้องนอนเก็บค่าจอง 200,000 ตามที่ผู้ดูแลระบบกำหนด (ทุกโครงการ)
+  if (isTwoBedroom(room.Type)) return BOOKING_FEE_LARGE;
+  return BOOKING_FEE_STANDARD;
 }
 
 export function getStatusColor(status: string, room?: any) {

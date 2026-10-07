@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { compareRoomCodes, getBookingFee, isTwoBedroom, parseRoomCode } from "./utils";
+import { ROOM_STATUSES } from "../../server/lib/rooms";
+import {
+  STATUS_FILTERS,
+  compareRoomCodes,
+  getBookingFee,
+  isTwoBedroom,
+  matchesStatusFilter,
+  parseRoomCode,
+  roomShareUrl,
+  sameRoomCode,
+} from "./utils";
 
 describe("parseRoomCode", () => {
   it("splits Marina codes into floor and unit (927 = floor 9 unit 27, 1004 = floor 10 unit 04)", () => {
@@ -65,5 +75,74 @@ describe("getBookingFee", () => {
   it("ไม่มีห้องคืน 0", () => {
     expect(getBookingFee(null)).toBe(0);
     expect(getBookingFee(undefined)).toBe(0);
+  });
+});
+
+describe("STATUS_FILTERS", () => {
+  // เทสนี้คือตัวที่จะจับบั๊กเดิมได้: ฟิลเตอร์ "Sold" เทียบกับ "Sold"/"Sale" ที่ไม่มีอยู่ในฐานข้อมูล
+  // จึงคืนศูนย์ห้องมาตลอด ถ้า ROOM_STATUSES เปลี่ยนในอนาคต เทสนี้จะพังก่อนขึ้น production
+  it("ทุกสถานะที่ฟิลเตอร์อ้างถึงต้องมีอยู่จริงใน ROOM_STATUSES", () => {
+    const real = new Set<string>(ROOM_STATUSES);
+    for (const [option, statuses] of Object.entries(STATUS_FILTERS)) {
+      expect(statuses.length, `ตัวเลือก ${option} ไม่ได้ชี้ไปสถานะไหนเลย`).toBeGreaterThan(0);
+      for (const st of statuses) expect(real, `ตัวเลือก ${option} อ้างสถานะ "${st}" ที่ไม่มีในฐานข้อมูล`).toContain(st);
+    }
+  });
+
+  it("ทุกสถานะในฐานข้อมูลต้องหาเจอด้วยตัวเลือกใดตัวเลือกหนึ่ง", () => {
+    const covered = new Set(Object.values(STATUS_FILTERS).flat());
+    for (const st of ROOM_STATUSES) expect(covered, `ไม่มีตัวเลือกไหนหาห้องสถานะ "${st}" ได้`).toContain(st);
+  });
+});
+
+describe("matchesStatusFilter", () => {
+  it("ขายแล้ว = Booked (บั๊กเดิมคืน false ให้ทุกห้อง)", () => {
+    expect(matchesStatusFilter("Booked", "Sold")).toBe(true);
+    expect(matchesStatusFilter("Available", "Sold")).toBe(false);
+  });
+  it("ว่างนับเฉพาะ Available", () => {
+    expect(matchesStatusFilter("Available", "Available")).toBe(true);
+    for (const st of ["Booked", "Reserved", "Pending", "Waiting Payment"]) {
+      expect(matchesStatusFilter(st, "Available")).toBe(false);
+    }
+  });
+  it("รอยืนยันรวม Pending / Reserved / Waiting Payment", () => {
+    for (const st of ["Pending", "Reserved", "Waiting Payment"]) {
+      expect(matchesStatusFilter(st, "Pending")).toBe(true);
+    }
+    expect(matchesStatusFilter("Booked", "Pending")).toBe(false);
+  });
+  it("All หรือค่าที่ไม่รู้จักผ่านหมด ไม่กรองห้องทิ้งเงียบๆ", () => {
+    expect(matchesStatusFilter("Booked", "All")).toBe(true);
+    expect(matchesStatusFilter("Booked", "")).toBe(true);
+    expect(matchesStatusFilter("Booked", "ไม่มีตัวเลือกนี้")).toBe(true);
+  });
+  it("ช่องว่างหน้าหลังและค่าว่างไม่ทำให้พัง", () => {
+    expect(matchesStatusFilter(" Booked ", "Sold")).toBe(true);
+    expect(matchesStatusFilter(null, "Sold")).toBe(false);
+    expect(matchesStatusFilter(undefined, "Available")).toBe(false);
+  });
+});
+
+describe("sameRoomCode", () => {
+  it("เทียบแบบไม่สนตัวพิมพ์และช่องว่าง", () => {
+    expect(sameRoomCode("A1203", "a1203")).toBe(true);
+    expect(sameRoomCode(" A819-820 ", "a819-820")).toBe(true);
+  });
+  it("ห้องละห้องไม่ตรงกัน และค่าว่างไม่ตรงกับอะไรเลย", () => {
+    expect(sameRoomCode("A1203", "A1204")).toBe(false);
+    expect(sameRoomCode("", "")).toBe(false);
+    expect(sameRoomCode(null, undefined)).toBe(false);
+  });
+});
+
+describe("roomShareUrl", () => {
+  it("ใส่โครงการมาด้วยเพราะรหัสห้องซ้ำกันข้ามโครงการได้", () => {
+    expect(roomShareUrl("loveit", "A1203", "https://booking.chaithanin.com"))
+      .toBe("https://booking.chaithanin.com/?project=loveit&room=A1203");
+  });
+  it("หนีอักขระพิเศษในรหัสห้องให้ถูก (ห้องคอมบายมีขีด ห้อง Lumina มีช่องว่าง)", () => {
+    expect(roomShareUrl("loveit", "A819-820", "https://x.test")).toBe("https://x.test/?project=loveit&room=A819-820");
+    expect(roomShareUrl("lumina", "PLOT 69", "https://x.test")).toBe("https://x.test/?project=lumina&room=PLOT+69");
   });
 });

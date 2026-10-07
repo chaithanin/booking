@@ -71,6 +71,8 @@ const TH: Record<string, string> = {
   'Price & Quota': 'ราคาและโควตา',
   'Booking Fee': 'ค่าจอง',
   'Quota Fee Info': 'ค่าจองตามโควตา',
+  'Copy link to this unit': 'คัดลอกลิงก์ห้องนี้',
+  'Link copied': 'คัดลอกลิงก์แล้ว',
   'Booking Status': 'สถานะการจอง',
   'Customer Name': 'ชื่อลูกค้า',
   'Mobile Number': 'เบอร์โทร',

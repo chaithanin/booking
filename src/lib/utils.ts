@@ -113,6 +113,50 @@ export function getFloorPlanUrl(room: any) {
   return undefined;
 }
 
+/** รหัสห้องสองค่านี้คือห้องเดียวกันไหม (ลิงก์ที่พิมพ์มาอาจเป็นตัวเล็กหรือมีช่องว่างติดมา) */
+export const sameRoomCode = (a: unknown, b: unknown): boolean => {
+  const norm = (v: unknown) => String(v ?? '').trim().toUpperCase();
+  const x = norm(a);
+  return x !== '' && x === norm(b);
+};
+
+/**
+ * ลิงก์ตรงไปห้อง — `https://booking.chaithanin.com/?project=loveit&room=A1203`
+ *
+ * ใส่โครงการมาด้วยเพราะรหัสห้องซ้ำกันข้ามโครงการได้ (ฐานข้อมูลบังคับไม่ซ้ำแค่ในโครงการเดียวกัน)
+ * เช่น LOVEIT A323 กับ OLYMPUS A323 (ย่อมาจาก APOLLO323) เป็นห้องละห้อง
+ */
+export function roomShareUrl(projectId: string, roomCode: string, origin?: string): string {
+  const base = origin ?? (typeof window === 'undefined' ? '' : window.location.origin);
+  const q = new URLSearchParams({ project: projectId, room: String(roomCode ?? '').trim() });
+  return `${base}/?${q.toString()}`;
+}
+
+/**
+ * ตัวเลือกในฟิลเตอร์สถานะ → สถานะจริงในฐานข้อมูล
+ *
+ * ค่าในฐานข้อมูลมีแค่ห้าค่า (ROOM_STATUSES): Available · Reserved · Pending · Waiting Payment · Booked
+ * "ขายแล้ว" ของฝั่งผู้ใช้คือ `Booked` — เดิมหน้าเว็บเทียบกับ "Sold"/"Sale" ที่ไม่มีอยู่จริง
+ * ฟิลเตอร์จึงคืนศูนย์ห้องมาตลอด ทั้งที่มีห้องขายแล้วเป็นพันห้อง
+ *
+ * ทุกค่าในตารางนี้ถูกเทสว่าต้องเป็นสมาชิกของ ROOM_STATUSES จริง (src/lib/utils.test.ts)
+ */
+export const STATUS_FILTERS: Record<string, string[]> = {
+  Available: ['Available'],
+  Reserved: ['Reserved'],
+  // "รอยืนยัน" รวมทุกสถานะที่ยังไม่จบ ไม่ใช่แค่ Pending (พฤติกรรมเดิมของหน้าเว็บ)
+  Pending: ['Pending', 'Reserved', 'Waiting Payment'],
+  Sold: ['Booked'],
+};
+
+/** ห้องนี้ตรงกับตัวเลือกฟิลเตอร์สถานะไหม — 'All' หรือค่าที่ไม่รู้จักถือว่าผ่านหมด ไม่กรองทิ้งเงียบๆ */
+export function matchesStatusFilter(status: unknown, filter: string): boolean {
+  if (!filter || filter === 'All') return true;
+  const allowed = STATUS_FILTERS[filter];
+  if (!allowed) return true;
+  return allowed.includes(String(status ?? '').trim());
+}
+
 /** ค่าจองมาตรฐาน และค่าจองของห้องใหญ่ (LUMINA / สองห้องนอน) */
 export const BOOKING_FEE_STANDARD = 100000;
 export const BOOKING_FEE_LARGE = 200000;

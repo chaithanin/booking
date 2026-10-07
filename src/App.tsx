@@ -18,7 +18,8 @@ import { QuotationApprovals } from "./components/QuotationApprovals";
 import { QuotationListModal } from "./components/QuotationListModal";
 import { PROJECTS, LOVEIT_MAP, LUMINA_MAP } from "./constants";
 import { getSalesUsers } from "./constants/sales";
-import { BOOKING_FEE_STANDARD, formatCurrency, formatDisplayPrice, cn, getRoomPrice, getBookingFee, formatRoomType, APP_CACHE_BUSTER, parseRoomCode } from "./lib/utils";
+import { BOOKING_FEE_STANDARD, formatCurrency, formatDisplayPrice, cn, getRoomPrice, getBookingFee, formatRoomType, APP_CACHE_BUSTER, matchesStatusFilter, parseRoomCode, roomShareUrl } from "./lib/utils";
+import { resolveRoomLink } from "./lib/roomLink";
 import { getMarinaFloorMap, getMarinaPlanUrl, isMarinaRoom } from "./marina";
 import { HARMONIA_FLOORS, HARMONIA_PROJECT_NAME, getHarmoniaFloorMap, getHarmoniaPlanUrl, harmoniaFloor } from "./harmonia";
 import { OLYMPUS_FLOORS, OLYMPUS_PROJECT_NAME, getOlympusFloorMap, getOlympusPlanUrl, olympusBuildingOf, olympusFloor } from "./olympus";
@@ -1054,8 +1055,12 @@ export default function App() {
   const [searchParams, setSearchParams] = useSearchParams();
   const viewMode = (searchParams.get('view') || "seller") as string;
   const setViewMode = (mode: string) => {
+    // เปลี่ยนหน้าแล้วทิ้ง ?room= ไปด้วย เพราะออกจากห้องนั้นแล้ว
     setSearchParams({ view: mode });
   };
+  /** ลิงก์ตรงไปห้อง: ?project=loveit&room=A1203 */
+  const roomParam = searchParams.get('room') ?? '';
+  const projectParam = searchParams.get('project') ?? '';
   const [globalSearchTerm, setGlobalSearchTerm] = useState("");
   const [filterPriceRange, setFilterPriceRange] = useState("All");
   const [filterType, setFilterType] = useState("All");
@@ -1328,11 +1333,63 @@ export default function App() {
     // No longer persisting booking step to localStorage on purpose
   }, [bookingStep]);
 
+  /**
+   * เปิดห้อง — เขียน ?project=&room= ลง URL ด้วย เพื่อให้คัดลอกลิงก์ส่งต่อได้
+   * เขียน state กับ URL พร้อมกันในจังหวะเดียว (React รวม setState ของ handler เดียวให้อยู่แล้ว)
+   * ไม่งั้น effect ที่คอยอ่าน URL จะเห็นว่า "ไม่มี room ใน URL แต่มีห้องเปิดอยู่" แล้วปิดห้องทิ้งทันที
+   */
+  const openRoom = useCallback((room: Room | null) => {
+    setSelectedRoom(room);
+    if (!room) return;
+    const next: Record<string, string> = { project: getProjectType(room), room: String(room.Room ?? '') };
+    if (viewMode !== 'seller') next.view = viewMode;
+    setSearchParams(next, { replace: true });
+  }, [viewMode, setSearchParams]);
+
+  const closeRoom = useCallback(() => {
+    setSelectedRoom(null);
+    const next: Record<string, string> = {};
+    if (viewMode !== 'seller') next.view = viewMode;
+    setSearchParams(next, { replace: true });
+  }, [viewMode, setSearchParams]);
+
+  /**
+   * URL → หน้าจอ: มี ?room= มาก็เปิดห้องนั้นให้ (ลิงก์ที่ส่งต่อกัน, QR, ลิงก์จาก AI agent)
+   *
+   * ค้นจาก visibleRooms ที่กรองสิทธิ์แล้ว ไม่ใช่ rooms ทั้งหมด — ลิงก์ต้องไม่พาข้ามสิทธิ์ที่ตั้งไว้
+   * ไม่พบห้องก็ไม่ล้าง URL ทิ้ง เพราะอาจเป็นแค่ข้อมูลยังโหลดไม่เสร็จ รอบถัดไปที่ rooms มาจะเจอเอง
+   */
+  const prevRoomParam = React.useRef(roomParam);
+  useEffect(() => {
+    const previousRoomParam = prevRoomParam.current;
+    prevRoomParam.current = roomParam;
+
+    // ตรรกะอยู่ใน lib/roomLink.ts (ฟังก์ชันบริสุทธิ์ + มีเทสคุมกับดักทั้งสามข้อ)
+    const next = resolveRoomLink({
+      roomParam,
+      projectParam,
+      previousRoomParam,
+      openRoomCode: selectedRoom?.Room ?? null,
+      activeProject,
+      knownProjects: PROJECTS.map((p) => p.id),
+      rooms: visibleRooms,
+      codeOf: (r) => String(r.Room ?? ''),
+      projectOf: (r) => getProjectType(r),
+    });
+
+    if (next.action === 'close') setSelectedRoom(null);
+    else if (next.action === 'open') setSelectedRoom(next.room);
+    else if (next.action === 'switchProject') {
+      setActiveProject(next.project);
+      setSelectedBuilding("ALL");
+    }
+  }, [roomParam, projectParam, visibleRooms, selectedRoom, activeProject]);
+
   const toggleRoomSelection = (room: Room) => {
     // All booking functions are closed.
     // Instead of selecting the room for booking, simply open its details.
     if (saleUser && !hasPermission("inventory.unit_detail")) return; // ผู้เยี่ยมชมที่ยังไม่ล็อกอินยังเปิดดูได้เหมือนเดิม
-    setSelectedRoom(room);
+    openRoom(room);
   };
 
   const handleUpdateStatus = async (roomId: string, data: any) => {
@@ -1348,7 +1405,7 @@ export default function App() {
             : r,
         ),
       );
-      setSelectedRoom(null);
+      closeRoom();
     }
   };
 
@@ -1537,13 +1594,8 @@ export default function App() {
     }
 
     if (filterStatus !== "All") {
-      result = result.filter((r) => {
-        if (filterStatus === "Available") return r.Status === "Available";
-        if (filterStatus === "Reserved") return (r.Status as string) === "Reserved";
-        if (filterStatus === "Pending") return r.Status === "Pending" || r.Status === "Reserved" || r.Status === "Waiting Payment";
-        if (filterStatus === "Sold") return (r.Status as string) === "Sold" || (r.Status as string) === "Sale";
-        return true;
-      });
+      // ตารางแปลงตัวเลือก → สถานะจริงอยู่ที่ STATUS_FILTERS ใน lib/utils (มีเทสคุมว่าตรงกับ ROOM_STATUSES)
+      result = result.filter((r) => matchesStatusFilter(r.Status, filterStatus));
     }
 
     if (filterPriceRange !== "All") {
@@ -2608,7 +2660,7 @@ export default function App() {
                 transition={{ duration: 0.3, ease: "easeInOut" }}
                 className="h-full overflow-y-auto w-full p-0"
               >
-                <ManagerView rooms={visibleRooms} onBack={() => setViewMode("seller")} onRoomClick={setSelectedRoom} canExport={hasPermission("report.export")} />
+                <ManagerView rooms={visibleRooms} onBack={() => setViewMode("seller")} onRoomClick={openRoom} canExport={hasPermission("report.export")} />
               </motion.div>
             ) : viewMode === "room-manager" ? (
               <motion.div
@@ -2673,7 +2725,7 @@ export default function App() {
                   isLoggedIn={!!saleUser}
                   selectedRooms={selectedRooms}
                   onBack={() => openProjectMatrix({ name: planProjectName })}
-                  onRoomDetail={(room) => setSelectedRoom(room)}
+                  onRoomDetail={openRoom}
                   onBook={saleUser ? (room) => toggleRoomSelection(room) : undefined}
                 />
               </motion.div>
@@ -2725,7 +2777,7 @@ export default function App() {
                   isAdmin={!!saleUser?.isAdmin}
                   canPrint={hasPermission("inventory.print")}
                   canDownload={hasPermission("inventory.download")}
-                  onRoomSelect={setSelectedRoom}
+                  onRoomSelect={openRoom}
                 />
               </motion.div>
 
@@ -2759,7 +2811,7 @@ export default function App() {
                         toggleRoomSelection(room);
                       }
                     } else {
-                      setSelectedRoom(room);
+                      openRoom(room);
                     }
                   }}
                 />
@@ -2967,7 +3019,7 @@ export default function App() {
                               if ((room.Status === "Available" || room.Status === "Waiting Payment") && saleUser) {
                                 toggleRoomSelection(room);
                               } else {
-                                setSelectedRoom(room);
+                                openRoom(room);
                               }
                             }}
                             selectedRooms={selectedRooms}
@@ -3034,7 +3086,7 @@ export default function App() {
                                   toggleRoomSelection(room);
                                 }
                               } else {
-                                setSelectedRoom(room);
+                                openRoom(room);
                               }
                             }}
                             selectedRooms={selectedRooms}
@@ -3193,7 +3245,7 @@ export default function App() {
                                   if ((room.Status === "Available" || room.Status === "Waiting Payment") && saleUser) {
                                     toggleRoomSelection(room);
                                   } else {
-                                    setSelectedRoom(room);
+                                    openRoom(room);
                                   }
                                 }}
                                 selectedRooms={selectedRooms}
@@ -3251,7 +3303,7 @@ export default function App() {
                               if ((room.Status === "Available" || room.Status === "Waiting Payment") && saleUser) {
                                 toggleRoomSelection(room);
                               } else {
-                                setSelectedRoom(room);
+                                openRoom(room);
                               }
                             }}
                             selectedRooms={selectedRooms}
@@ -3503,7 +3555,7 @@ export default function App() {
                                   if ((room.Status === "Available" || room.Status === "Waiting Payment") && saleUser) {
                                     toggleRoomSelection(room);
                                   } else {
-                                    setSelectedRoom(room);
+                                    openRoom(room);
                                   }
                                 }}
                               />
@@ -3531,7 +3583,7 @@ export default function App() {
                                       toggleRoomSelection(room);
                                     }
                                   } else {
-                                    setSelectedRoom(room);
+                                    openRoom(room);
                                   }
                                 }}
                               />
@@ -3553,7 +3605,7 @@ export default function App() {
                         ) {
                           toggleRoomSelection(room);
                         } else {
-                          setSelectedRoom(room);
+                          openRoom(room);
                         }
                       }}
                       selectedRooms={selectedRooms}
@@ -3794,7 +3846,8 @@ export default function App() {
 
       <RoomDetailsModal
         room={selectedRoom}
-        onClose={() => setSelectedRoom(null)}
+        shareUrl={selectedRoom ? roomShareUrl(getProjectType(selectedRoom), String(selectedRoom.Room ?? '')) : undefined}
+        onClose={closeRoom}
         onUpdateStatus={handleUpdateStatus}
         isLoggedIn={!!saleUser}
         isAdmin={!isAuditMode && !!saleUser?.isAdmin}

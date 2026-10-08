@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Room, RoomStatus } from '../types';
 import { BOOKING_FEE_LARGE, BOOKING_FEE_STANDARD, formatCurrency, formatDisplayPrice, getStatusColor, cn, getBookingFee, getRoomPrice, formatRoomType, isTwoBedroom } from '../lib/utils';
-import { X, MapPin, Ruler, Eye, Tag, Calendar, User, Phone, CheckCircle2, Clock, Edit2, ChevronLeft, ChevronRight, FileText } from 'lucide-react';
+import { X, MapPin, Ruler, Eye, Tag, Calendar, User, Phone, CheckCircle2, Clock, Edit2, ChevronLeft, ChevronRight, FileText, Link2, Check } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { OtherProjectEditModal } from './OtherProjectEditModal';
 import { apiFetch } from '../lib/apiClient';
@@ -16,6 +16,8 @@ interface RoomDetailsModalProps {
   isAdmin?: boolean;
   buildingMap?: { [roomId: string]: { x: number; y: number; lx?: number; ly?: number; ux?: number; uy?: number } };
   isOtherProject?: boolean;
+  /** ลิงก์ตรงมาห้องนี้ (?project=&room=) — ไม่ส่งมาก็ไม่แสดงปุ่มคัดลอกลิงก์ */
+  shareUrl?: string;
   /** สิทธิ์รายฟังก์ชัน (ค่าเริ่มต้น: ตาม isAdmin / ล็อกอิน) */
   canEditImages?: boolean;   // room.images
   canQuote?: boolean;        // quotation.create
@@ -27,6 +29,7 @@ export { getHardcodedImages, getRoomPreview } from '../lib/roomImages';
 export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({ 
   room, 
   onClose, 
+  shareUrl, 
   onUpdateStatus, 
   isLoggedIn = false,
   isAdmin = false,
@@ -42,6 +45,31 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
   const [quota, setQuota] = React.useState<'TC' | 'FQ' | 'TQ' | ''>('');
   const [isZoomed, setIsZoomed] = React.useState(false);
   const [currentImageIndex, setCurrentImageIndex] = React.useState(0);
+  const [linkCopied, setLinkCopied] = useState(false);
+
+  // คัดลอกลิงก์ห้อง — navigator.clipboard ใช้ได้เฉพาะหน้าที่เป็น https หรือ localhost
+  // นอกนั้น (เช่นเปิดผ่าน IP ในออฟฟิศ) ต้อง fallback ไม่งั้นปุ่มกดแล้วเงียบ ไม่มีอะไรเกิดขึ้น
+  const copyShareLink = async () => {
+    if (!shareUrl) return;
+    try {
+      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(shareUrl);
+      else {
+        const el = document.createElement('textarea');
+        el.value = shareUrl;
+        el.setAttribute('readonly', '');
+        el.style.position = 'fixed';
+        el.style.opacity = '0';
+        document.body.appendChild(el);
+        el.select();
+        document.execCommand('copy');
+        document.body.removeChild(el);
+      }
+      setLinkCopied(true);
+    } catch {
+      // คัดลอกไม่ได้ → เลือกข้อความให้ผู้ใช้กด Ctrl+C เองยังดีกว่าไม่บอกอะไรเลย
+      window.prompt('คัดลอกลิงก์นี้', shareUrl);
+    }
+  };
   const [isEditingExtra, setIsEditingExtra] = useState(false);
   const [extraDesc, setExtraDesc] = useState('');
   const [extraImages, setExtraImages] = useState<string[]>([]);
@@ -57,6 +85,7 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
   const isActualOtherProject = isOtherProject || (projNameRaw && projNameRaw !== 'PROJECT LUMINA' && projNameRaw !== 'LUMINA');
 
   React.useEffect(() => {
+    setLinkCopied(false);
     if (room) {
       setCustomerName(room.Customer || '');
       setCustomerMobile(room.Mobile ? room.Mobile.replace('+66', '') : '');
@@ -269,6 +298,19 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
               )}>
                 {t(room.Status)}
               </span>
+              {shareUrl && (
+                <button
+                  onClick={copyShareLink}
+                  className={cn(
+                    'w-8 h-8 rounded-full border flex items-center justify-center transition-all bg-transparent shrink-0',
+                    linkCopied ? 'border-emerald-300 text-emerald-600' : 'border-slate-200 text-slate-400 hover:text-slate-900',
+                  )}
+                  title={linkCopied ? t('Link copied') : t('Copy link to this unit')}
+                  aria-label={t('Copy link to this unit')}
+                >
+                  {linkCopied ? <Check size={14} /> : <Link2 size={14} />}
+                </button>
+              )}
               {isLoggedIn && mayQuote && (
                 <button 
                   onClick={() => setShowQuotation(true)}

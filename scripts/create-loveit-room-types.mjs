@@ -17,6 +17,8 @@
  * env:
  *   BOOKING_API_URL                  ค่าเริ่มต้น https://booking.chaithanin.com
  *   BOOKING_USER, BOOKING_PASSWORD   บัญชีที่มีสิทธิ์ room.view และ project.manage
+ *   BOOKING_TOKEN                    ใช้โทเค็นที่ล็อกอินไว้แล้วแทนรหัสผ่าน (ถ้าใส่ จะข้ามการล็อกอิน)
+ *                                    เอามาจาก DevTools > Application > Local Storage > app_token
  *   DATA=path.json                   รายการแบบห้อง (ค่าเริ่มต้น scripts/data/loveit-room-types.json)
  *   APPLY=1                          สร้างจริง
  *   REPORT=path.json                 เขียนแผนเป็นไฟล์
@@ -31,6 +33,7 @@ const env = (k, d = "") => (process.env[k] ?? d).trim();
 const BOOKING = env("BOOKING_API_URL", "https://booking.chaithanin.com").replace(/\/$/, "");
 const BOOKING_USER = env("BOOKING_USER");
 const BOOKING_PASSWORD = env("BOOKING_PASSWORD");
+const BOOKING_TOKEN = env("BOOKING_TOKEN");
 const DATA = env("DATA", resolve(here, "data/loveit-room-types.json"));
 const APPLY = ["1", "true", "yes"].includes(env("APPLY").toLowerCase());
 const REPORT = env("REPORT");
@@ -38,8 +41,11 @@ const REPORT = env("REPORT");
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 const baht = (n) => (n === null || n === undefined ? "—" : Number(n).toLocaleString("en-US"));
 
-const missing = [["BOOKING_USER", BOOKING_USER], ["BOOKING_PASSWORD", BOOKING_PASSWORD]].filter(([, v]) => !v).map(([k]) => k);
-if (missing.length) { console.error(`Missing env: ${missing.join(", ")}`); process.exit(2); }
+// มีโทเค็นแล้วไม่ต้องใช้รหัสผ่าน — สะดวกกว่าเวลาไม่อยากพิมพ์รหัสผ่านบนเครื่องที่ใช้ร่วมกัน
+if (!BOOKING_TOKEN) {
+  const missing = [["BOOKING_USER", BOOKING_USER], ["BOOKING_PASSWORD", BOOKING_PASSWORD]].filter(([, v]) => !v).map(([k]) => k);
+  if (missing.length) { console.error(`Missing env: ${missing.join(", ")} (หรือใส่ BOOKING_TOKEN แทน)`); process.exit(2); }
+}
 
 async function call(path, init = {}, token) {
   const res = await fetch(`${BOOKING}${path}`, {
@@ -63,9 +69,14 @@ try {
   const PROJECT = file.project ?? "Project LOVEIT";
   if (!rows.length) { console.error(`ไม่มีรายการแบบห้องในไฟล์ ${DATA}`); process.exit(1); }
 
-  const login = await call("/api/auth/login", { method: "POST", body: JSON.stringify({ username: BOOKING_USER, password: BOOKING_PASSWORD }) });
-  const token = login?.token;
-  if (!token) throw new Error("Booking login returned no token");
+  let token = BOOKING_TOKEN;
+  if (token) {
+    log("ใช้ BOOKING_TOKEN ที่ให้มา ไม่ได้ล็อกอินใหม่");
+  } else {
+    const login = await call("/api/auth/login", { method: "POST", body: JSON.stringify({ username: BOOKING_USER, password: BOOKING_PASSWORD }) });
+    token = login?.token;
+    if (!token) throw new Error("Booking login returned no token");
+  }
 
   const projects = (await call("/api/admin/projects", {}, token))?.data ?? [];
   const project = projects.find((p) => String(p.name ?? "").trim().toLowerCase() === PROJECT.trim().toLowerCase());

@@ -22,7 +22,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "rooms:normalize-types": "node scripts/normalize-room-types.mjs",
-    "rooms:create-types": "node scripts/create-room-types.mjs"
+    "rooms:create-types": "node scripts/create-room-types.mjs",
+    "rooms:create-loveit-types": "node scripts/create-loveit-room-types.mjs"
   },
   "prisma": {
     "seed": "node prisma/seed.mjs"

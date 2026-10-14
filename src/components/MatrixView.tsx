@@ -4,6 +4,7 @@ import { formatCurrency, formatDisplayPrice, cn, getStatusColor, getRoomPrice, f
 import { useT } from '../i18n';
 import { LayoutGrid, Building2, Layers, Printer } from 'lucide-react';
 import { MatrixReport } from './MatrixReport';
+import { loveitMatrixPlan } from '../lib/loveitPlans';
 
 interface MatrixViewProps {
   rooms: Room[];
@@ -252,25 +253,25 @@ export const MatrixView: React.FC<MatrixViewProps> = ({ rooms, onRoomClick, onBu
               {buildingId === 'A' && isLoveitProject && (
                 <div className="mt-8 flex justify-center items-start gap-4 w-full h-auto p-4 md:h-[600px] mb-8 bg-white border border-slate-200 shadow-sm rounded-xl">
                   <img src={`/loveall.jpg?v=${APP_CACHE_BUSTER}`} alt="Love It Master Plan" className="h-full object-contain" />
-                  <img src={`/PA38.jpg?v=${APP_CACHE_BUSTER}`} alt="Building A Plan" className="h-full object-contain" />
+                  <img src={loveitMatrixPlan('A')} alt="Building A Plan" className="h-full object-contain" />
                 </div>
               )}
               {buildingId === 'B' && isLoveitProject && (
                 <div className="mt-8 flex justify-center items-start gap-4 w-full h-auto p-4 md:h-[600px] mb-8 bg-white border border-slate-200 shadow-sm rounded-xl">
                   <img src={`/loveall.jpg?v=${APP_CACHE_BUSTER}`} alt="Love It Master Plan" className="h-full object-contain" />
-                  <img src={`/PB38.jpg?v=${APP_CACHE_BUSTER}`} alt="Building B Plan" className="h-full object-contain" />
+                  <img src={loveitMatrixPlan('B')} alt="Building B Plan" className="h-full object-contain" />
                 </div>
               )}
               {buildingId === 'C' && isLoveitProject && (
                 <div className="mt-8 flex justify-center items-start gap-4 w-full h-auto p-4 md:h-[600px] mb-8 bg-white border border-slate-200 shadow-sm rounded-xl">
                   <img src={`/loveall.jpg?v=${APP_CACHE_BUSTER}`} alt="Love It Master Plan" className="h-full object-contain" />
-                  <img src={`/CP3.jpg?v=${APP_CACHE_BUSTER}`} alt="Building C Plan" className="h-full object-contain" />
+                  <img src={loveitMatrixPlan('C')} alt="Building C Plan" className="h-full object-contain" />
                 </div>
               )}
               {buildingId === 'D' && isLoveitProject && (
                 <div className="mt-8 flex justify-center items-start gap-4 w-full h-auto p-4 md:h-[600px] mb-8 bg-white border border-slate-200 shadow-sm rounded-xl">
                   <img src={`/loveall.jpg?v=${APP_CACHE_BUSTER}`} alt="Love It Master Plan" className="h-full object-contain" />
-                  <img src={`/DP3.jpg?v=${APP_CACHE_BUSTER}`} alt="Building D Plan" className="h-full object-contain" />
+                  <img src={loveitMatrixPlan('D')} alt="Building D Plan" className="h-full object-contain" />
                 </div>
               )}
 

@@ -20,6 +20,7 @@ import { PROJECTS, LOVEIT_MAP, LUMINA_MAP } from "./constants";
 import { getSalesUsers } from "./constants/sales";
 import { BOOKING_FEE_STANDARD, formatCurrency, formatDisplayPrice, cn, getRoomPrice, getBookingFee, formatRoomType, APP_CACHE_BUSTER, matchesStatusFilter, parseRoomCode, roomShareUrl } from "./lib/utils";
 import { resolveRoomLink } from "./lib/roomLink";
+import { loveitFloorPlan, loveitRoomLayoutPlan } from "./lib/loveitPlans";
 import { getMarinaFloorMap, getMarinaPlanUrl, isMarinaRoom } from "./marina";
 import { HARMONIA_FLOORS, HARMONIA_PROJECT_NAME, getHarmoniaFloorMap, getHarmoniaPlanUrl, harmoniaFloor } from "./harmonia";
 import { OLYMPUS_FLOORS, OLYMPUS_PROJECT_NAME, getOlympusFloorMap, getOlympusPlanUrl, olympusBuildingOf, olympusFloor } from "./olympus";
@@ -3099,24 +3100,8 @@ export default function App() {
                               ).toUpperCase();
                               const floorNum = parseInt(selectedFloor);
 
-                              if (b === "B") {
-                                if (floorNum === 1) return `/BP1.jpg?v=${APP_CACHE_BUSTER}`;
-                                if (floorNum === 2) return `/BP2.jpg?v=${APP_CACHE_BUSTER}`;
-                                if (floorNum >= 3 && floorNum <= 8)
-                                  return `/BP38.jpg?v=${APP_CACHE_BUSTER}`;
-                              }
-                              if (b === "C") {
-                                return `/CP1.jpg?v=${APP_CACHE_BUSTER}`;
-                              }
-                              if (b === "D") {
-                                return `/DP1.jpg?v=${APP_CACHE_BUSTER}`;
-                              }
-                              if (b === "A") {
-                                if (floorNum === 1) return `/PA1.jpg?v=${APP_CACHE_BUSTER}`;
-                                if (floorNum === 2) return `/PA2.jpg?v=${APP_CACHE_BUSTER}`;
-                                if (floorNum >= 3 && floorNum <= 8)
-                                  return `/PA38.jpg?v=${APP_CACHE_BUSTER}`;
-                              }
+                              const plan = loveitFloorPlan(b, floorNum);
+                              if (plan) return plan;
 
                               if (selectedFloor === "ALL") {
                                 return "/Love it building.png";
@@ -3140,21 +3125,9 @@ export default function App() {
                               ).toUpperCase();
                               const f = parseInt(selectedFloor);
 
-                              if (b === "B") {
-                                if (f === 1) return undefined;
-                                return `/BP3.jpg?v=${APP_CACHE_BUSTER}`;
-                              }
-                              if (b === "C") {
-                                return `/CP3.jpg?v=${APP_CACHE_BUSTER}`;
-                              }
-                              if (b === "D") {
-                                return `/DP3.jpg?v=${APP_CACHE_BUSTER}`;
-                              }
-                              if (b === "A") {
-                                if (f === 1) return `/PA1.jpg?v=${APP_CACHE_BUSTER}`;
-                                return `/BUL-A/AF1-1.jpg?v=${APP_CACHE_BUSTER}`;
-                              }
-                              return undefined;
+                              // ตึก B ชั้น 1 ไม่มีแบบห้องแยก จึงไม่แสดงอะไร (พฤติกรรมเดิม)
+                              if (b === "B" && f === 1) return undefined;
+                              return loveitRoomLayoutPlan(b, f);
                             })()}
                             fallbackUrl="/favicon.jpg"
                           />
@@ -3172,13 +3145,7 @@ export default function App() {
                                   selectedBuilding
                                 ).toUpperCase();
                                 const f = parseInt(selectedFloor);
-                                if (b === "A")
-                                  return `/BUL-A/AF${f === 1 ? "1-1" : f}-1.jpg?v=${APP_CACHE_BUSTER}`;
-                                if (b === "B") return `/BP3.jpg?v=${APP_CACHE_BUSTER}`;
-                                if (b === "C")
-                                  return f === 1 ? `/CP1-1.jpg?v=${APP_CACHE_BUSTER}` : `/CP3.jpg?v=${APP_CACHE_BUSTER}`;
-                                if (b === "D") return `/DP3.jpg?v=${APP_CACHE_BUSTER}`;
-                                return "/favicon.jpg";
+                                return loveitRoomLayoutPlan(b, f) ?? "/favicon.jpg";
                               })()}
                               alt="Building Secondary Layout"
                               className="w-full h-auto block"

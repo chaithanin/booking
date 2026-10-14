@@ -1,6 +1,7 @@
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { getMarinaPlanUrl } from '../marina';
+import { loveitFloorPlan } from './loveitPlans';
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -73,7 +74,9 @@ export function getRoomPrice(room: any) {
   return price || 0;
 }
 
-export const APP_CACHE_BUSTER = new Date().getTime();
+// นิยามอยู่ที่ lib/cacheBuster.ts — re-export ไว้ที่นี่เพราะทั้งโปรเจกต์ import จาก lib/utils กันหมดแล้ว
+import { APP_CACHE_BUSTER } from './cacheBuster';
+export { APP_CACHE_BUSTER };
 
 export function getFloorPlanUrl(room: any) {
   if (!room) return undefined;
@@ -92,24 +95,10 @@ export function getFloorPlanUrl(room: any) {
   }
 
   if (projName.includes('LOVEIT') || projName.includes('LOVE IT') || ['A', 'B', 'C', 'D'].includes(b)) {
-    if (b === "B") {
-      if (floorNum === 1) return `/BP1.jpg?v=${APP_CACHE_BUSTER}`;
-      if (floorNum === 2) return `/BP2.jpg?v=${APP_CACHE_BUSTER}`;
-      if (floorNum >= 3 && floorNum <= 8) return `/BP38.jpg?v=${APP_CACHE_BUSTER}`;
-    }
-    if (b === "C") {
-      return `/CP1.jpg?v=${APP_CACHE_BUSTER}`;
-    }
-    if (b === "D") {
-      return `/DP1.jpg?v=${APP_CACHE_BUSTER}`;
-    }
-    if (b === "A") {
-      if (floorNum === 1) return `/PA1.jpg?v=${APP_CACHE_BUSTER}`;
-      if (floorNum === 2) return `/PA2.jpg?v=${APP_CACHE_BUSTER}`;
-      if (floorNum >= 3 && floorNum <= 8) return `/PA38.jpg?v=${APP_CACHE_BUSTER}`;
-    }
+    // ชื่อไฟล์ทั้งหมดอยู่ที่ lib/loveitPlans.ts ที่เดียว
+    return loveitFloorPlan(b, floorNum);
   }
-  
+
   return undefined;
 }
 

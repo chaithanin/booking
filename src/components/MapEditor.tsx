@@ -3,6 +3,7 @@ import { Room } from '../types';
 import { ChevronLeft, Save, Copy, Target, Crosshair, Eye } from 'lucide-react';
 import { cn, APP_CACHE_BUSTER } from '../lib/utils';
 import { RoomDetailsModal } from './RoomDetailsModal';
+import { loveitFloorPlan, loveitRoomLayoutPlan } from '../lib/loveitPlans';
 
 interface MapEditorProps {
   rooms: Room[];
@@ -138,22 +139,8 @@ export const MapEditor: React.FC<MapEditorProps> = ({
     const b = (selectedBuilding.match(/[A-D]/i)?.[0] || selectedBuilding).toUpperCase();
     const floorNum = parseInt(selectedFloor);
     
-    if (b === 'B') {
-      if (floorNum === 1) return `/BP1.jpg?v=${APP_CACHE_BUSTER}`;
-      if (floorNum === 2) return `/BP2.jpg?v=${APP_CACHE_BUSTER}`;
-      if (floorNum >= 3 && floorNum <= 8) return `/BP38.jpg?v=${APP_CACHE_BUSTER}`;
-    }
-    if (b === 'C') {
-      return `/CP1.jpg?v=${APP_CACHE_BUSTER}`;
-    }
-    if (b === 'D') {
-      return `/DP1.jpg?v=${APP_CACHE_BUSTER}`;
-    }
-    if (b === 'A') {
-      if (floorNum === 1) return `/PA1.jpg?v=${APP_CACHE_BUSTER}`;
-      if (floorNum === 2) return `/PA2.jpg?v=${APP_CACHE_BUSTER}`;
-      if (floorNum >= 3 && floorNum <= 8) return `/PA38.jpg?v=${APP_CACHE_BUSTER}`;
-    }
+    const plan = loveitFloorPlan(b, floorNum);
+    if (plan) return plan;
 
     if (selectedFloor === 'ALL') return "/Love it building.png";
     
@@ -164,16 +151,8 @@ export const MapEditor: React.FC<MapEditorProps> = ({
   const underlayUrl = (() => {
     const b = (selectedBuilding.match(/[A-D]/i)?.[0] || selectedBuilding).toUpperCase();
     const f = parseInt(selectedFloor);
-    if (b === 'B') return `/BP3.jpg?v=${APP_CACHE_BUSTER}`;
-    if (b === 'C') {
-      if (f === 1) return `/CP1-1.jpg?v=${APP_CACHE_BUSTER}`;
-      return `/CP3.jpg?v=${APP_CACHE_BUSTER}`;
-    }
-    if (b === 'D') return `/DP3.jpg?v=${APP_CACHE_BUSTER}`;
-    if (b === 'A') {
-      if (f === 1) return `/PA1.jpg?v=${APP_CACHE_BUSTER}`;
-      return `/BUL-A/AF1-1.jpg`;
-    }
+    const layout = loveitRoomLayoutPlan(b, f);
+    if (layout) return layout;
     return undefined;
   })();
 

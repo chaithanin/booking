@@ -4,6 +4,7 @@ import { formatCurrency, formatDisplayPrice, getRoomPrice, formatRoomType, APP_C
 import { Download, FileText, Printer } from 'lucide-react';
 import jsPDF from 'jspdf';
 import { toCanvas } from 'html-to-image';
+import { loveitMatrixPlan } from '../lib/loveitPlans';
 
 interface MatrixReportProps {
   rooms: Room[];
@@ -431,25 +432,25 @@ export const MatrixReport: React.FC<MatrixReportProps> = ({ rooms, onRoomSelect,
           {bToRender === 'A' && isLoveitProject && (
             <div className="mt-8 flex justify-center items-start gap-4 w-full h-[250px]">
               <img src={`/loveall.jpg?v=${APP_CACHE_BUSTER}`} alt="Love It Master Plan" className="h-full object-contain" />
-              <img src={`/PA38.jpg?v=${APP_CACHE_BUSTER}`} alt="Building A Plan" className="h-full object-contain" />
+              <img src={loveitMatrixPlan('A')} alt="Building A Plan" className="h-full object-contain" />
             </div>
           )}
           {bToRender === 'B' && isLoveitProject && (
             <div className="mt-8 flex justify-center items-start gap-4 w-full h-[250px]">
               <img src={`/loveall.jpg?v=${APP_CACHE_BUSTER}`} alt="Love It Master Plan" className="h-full object-contain" />
-              <img src={`/PB38.jpg?v=${APP_CACHE_BUSTER}`} alt="Building B Plan" className="h-full object-contain" />
+              <img src={loveitMatrixPlan('B')} alt="Building B Plan" className="h-full object-contain" />
             </div>
           )}
           {bToRender === 'C' && isLoveitProject && (
             <div className="mt-8 flex justify-center items-start gap-4 w-full h-[250px]">
               <img src={`/loveall.jpg?v=${APP_CACHE_BUSTER}`} alt="Love It Master Plan" className="h-full object-contain" />
-              <img src={`/CP3.jpg?v=${APP_CACHE_BUSTER}`} alt="Building C Plan" className="h-full object-contain" />
+              <img src={loveitMatrixPlan('C')} alt="Building C Plan" className="h-full object-contain" />
             </div>
           )}
           {bToRender === 'D' && isLoveitProject && (
             <div className="mt-8 flex justify-center items-start gap-4 w-full h-[250px]">
               <img src={`/loveall.jpg?v=${APP_CACHE_BUSTER}`} alt="Love It Master Plan" className="h-full object-contain" />
-              <img src={`/DP3.jpg?v=${APP_CACHE_BUSTER}`} alt="Building D Plan" className="h-full object-contain" />
+              <img src={loveitMatrixPlan('D')} alt="Building D Plan" className="h-full object-contain" />
             </div>
           )}
               </div>

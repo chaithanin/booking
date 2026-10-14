@@ -225,7 +225,7 @@ projectsRouter.get("/api/floor-plans", optionalAuth, async (req: AuthedRequest, 
     status: "success",
     data: {
       project: { id: project.id, name: project.name, code: project.code, logoThumbUrl: project.logoThumbUrl || project.logoUrl, sitePlanUrl: project.sitePlanUrl, sitePlanShapes: project.sitePlanShapes },
-      buildings: buildings.map((b) => ({ id: b.id, name: b.name, code: b.code, planUrl: b.planUrl, imageUrl: b.imageUrl, floors: b.floors.map((f) => ({ id: f.id, number: f.number, label: f.label, unitsCount: f.unitsCount })) })),
+      buildings: buildings.map((b) => ({ id: b.id, name: b.name, code: b.code, planUrl: b.planUrl, imageUrl: b.imageUrl, floors: b.floors.map((f) => ({ id: f.id, number: f.number, label: f.label, layoutUrl: f.layoutUrl, unitsCount: f.unitsCount })) })),
       plans: [...latest.values()].map((p) => ({ id: p.id, buildingId: p.buildingId, floorId: p.floorId, version: p.version, fileUrl: p.fileUrl, mime: p.mime, width: p.width, height: p.height, shapes: p.shapes, updatedAt: p.updatedAt.toISOString() })),
     },
   });
@@ -312,7 +312,7 @@ projectsRouter.get("/api/admin/projects/:id", view, async (req, res) => {
         floors: b.floors.map((f) => {
           const plan = latestByFloor.get(f.id);
           const list = perFloor.get(`${b.name.trim().toLowerCase()}::${f.label}`) ?? (b.name === "MAIN" ? perFloor.get(`::${f.label}`) ?? [] : []);
-          return { id: f.id, number: f.number, label: f.label, prefix: f.prefix, unitsCount: f.unitsCount, sortOrder: f.sortOrder, units: countUnits(list), plan: plan ? { id: plan.id, version: plan.version, fileUrl: plan.fileUrl, mime: plan.mime, width: plan.width, height: plan.height, shapesCount: Array.isArray(plan.shapes) ? (plan.shapes as unknown[]).length : 0, updatedAt: plan.updatedAt.toISOString() } : null };
+          return { id: f.id, number: f.number, label: f.label, prefix: f.prefix, layoutUrl: f.layoutUrl, unitsCount: f.unitsCount, sortOrder: f.sortOrder, units: countUnits(list), plan: plan ? { id: plan.id, version: plan.version, fileUrl: plan.fileUrl, mime: plan.mime, width: plan.width, height: plan.height, shapesCount: Array.isArray(plan.shapes) ? (plan.shapes as unknown[]).length : 0, updatedAt: plan.updatedAt.toISOString() } : null };
         }),
       })),
       // แบบห้อง (RoomType) กับประเภทที่ห้องจริงใช้ (Room.type) เป็นสองชุดที่ไม่มีอะไรเชื่อมกันอัตโนมัติ
@@ -616,6 +616,28 @@ projectsRouter.post("/api/admin/floors/:id/plan", manage, async (req: AuthedRequ
   }
 });
 
+/**
+ * แบบห้องแต่ละไทป์ของชั้นนี้ ("ROOM LAYOUT PLAN") — หัวข้อ Layout Reference ในหน้าจอง
+ * body: { file } · ส่ง file เป็นค่าว่างเพื่อล้างกลับไปใช้ของทั้งตึก/ไฟล์ใน public/
+ *
+ * **คนละอย่างกับผังชั้น** ที่อยู่ในตาราง FloorPlan: ผังชั้นมองทั้งชั้นจากด้านบนและมีพิกัดห้องผูกไว้
+ * ส่วนแผ่นนี้คือแบบห้องแต่ละไทป์ ไม่มีพิกัดห้อง จึงเก็บเป็น URL เดียวบนตัวชั้น ไม่ต้องทำเวอร์ชัน
+ */
+projectsRouter.post("/api/admin/floors/:id/layout", manage, async (req: AuthedRequest, res) => {
+  const f = await prisma.floor.findUnique({ where: { id: String(req.params.id) }, include: { building: { include: { project: true } } } });
+  if (!f) return res.status(404).json({ error: "Floor not found" });
+  const parsed = z.object({ file: z.string().max(20 * 1024 * 1024) }).safeParse(req.body ?? {});
+  if (!parsed.success) return bad(res, parsed.error);
+  try {
+    const key = `${f.building.project.code}_${f.building.code || f.building.name}_F${f.label}_layout`;
+    const layoutUrl = (await storeAsset("floor-layouts", key, parsed.data.file)) ?? "";
+    const row = await prisma.floor.update({ where: { id: f.id }, data: { layoutUrl } });
+    res.json({ status: "success", data: { id: row.id, layoutUrl: row.layoutUrl } });
+  } catch (e) {
+    res.status(400).json({ error: (e as Error).message });
+  }
+});
+
 /** บันทึกพิกัดห้องบนแปลน */
 /**
  * POST /api/admin/floors/:id/plan/copy — คัดลอกแปลนจากชั้นอื่นที่ผังเหมือนกัน
@@ -735,12 +757,14 @@ projectsRouter.post("/api/admin/projects/:id/room-types/generate", manage, async
   const p = await prisma.project.findUnique({ where: { id: String(req.params.id) } });
   if (!p) return res.status(404).json({ error: "Project not found" });
   const apply = req.body?.apply === true;
+  // แยกตามตึก: ชื่อประเภทเดียวกันคนละตึกเป็นคนละแบบ (ชื่อที่สร้างจะมีชื่อตึกนำหน้า)
+  const perBuilding = req.body?.perBuilding === true;
 
   const [rooms, existing] = await Promise.all([
     prisma.room.findMany({ where: roomsOf(p.name), select: { type: true, sizeValue: true, priceTC: true, price: true, building: true } }),
     prisma.roomType.findMany({ where: { projectId: p.id }, select: { name: true } }),
   ]);
-  const { types, skipped } = planRoomTypesFromRooms(rooms, existing.map((t) => t.name));
+  const { types, skipped } = planRoomTypesFromRooms(rooms, existing.map((t) => t.name), { perBuilding });
   const todo = types.filter((t) => !t.exists);
   if (!apply) return res.json({ status: "success", data: { types, skipped, created: 0, applied: false } });
 

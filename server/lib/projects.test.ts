@@ -301,3 +301,49 @@ describe("planRoomTypesFromRooms", () => {
     expect(modeOf([30, 40])).toBe(30);
   });
 });
+
+describe("planRoomTypesFromRooms แยกตามตึก", () => {
+  const room = (over: Partial<{ type: string; sizeValue: number; priceTC: number; price: number; building: string }> = {}) =>
+    ({ type: "Studio", sizeValue: 26, priceTC: 2_000_000, price: 0, building: "A", ...over });
+
+  it("ชื่อประเภทเดียวกันคนละตึกเป็นคนละแบบ และขนาดไม่ปนกัน", () => {
+    const rooms = [
+      room({ building: "A", sizeValue: 26 }), room({ building: "A", sizeValue: 26 }),
+      room({ building: "C", sizeValue: 30 }),
+    ];
+    const pooled = planRoomTypesFromRooms(rooms).types;
+    expect(pooled).toHaveLength(1);
+    expect(pooled[0].units).toBe(3);
+
+    const split = planRoomTypesFromRooms(rooms, [], { perBuilding: true }).types;
+    expect(split.map((t) => [t.name, t.units, t.sqm])).toEqual([["A · Studio", 2, 26], ["C · Studio", 1, 30]]);
+  });
+
+  it("เก็บชื่อประเภทดิบไว้ด้วย และถอดห้องนอนจากชื่อดิบ ไม่ใช่ชื่อที่มีตึกนำหน้า", () => {
+    const [t] = planRoomTypesFromRooms([room({ type: "2 Bedroom", building: "B" })], [], { perBuilding: true }).types;
+    expect(t.name).toBe("B · 2 Bedroom");
+    expect(t.type).toBe("2 Bedroom");
+    expect(t.bedrooms).toBe(2);
+  });
+
+  it("ห้องที่ไม่ได้ระบุตึก ใช้ชื่อประเภทเฉยๆ ไม่มีคำนำหน้าว่างๆ", () => {
+    const [t] = planRoomTypesFromRooms([room({ building: "" })], [], { perBuilding: true }).types;
+    expect(t.name).toBe("Studio");
+  });
+
+  it("เทียบกับแม่แบบที่มีอยู่ด้วยชื่อเต็มที่มีตึกนำหน้า", () => {
+    const types = planRoomTypesFromRooms(
+      [room({ building: "A" }), room({ building: "B" })], ["a · studio"], { perBuilding: true },
+    ).types;
+    expect(types.find((t) => t.name === "A · Studio")?.exists).toBe(true);
+    expect(types.find((t) => t.name === "B · Studio")?.exists).toBe(false);
+  });
+
+  it("เรียงตามตึกเพื่อให้ไล่ดูเป็นชุดได้", () => {
+    const types = planRoomTypesFromRooms(
+      [room({ building: "C" }), room({ building: "A", type: "1 Bedroom" }), room({ building: "B" })],
+      [], { perBuilding: true },
+    ).types;
+    expect(types.map((t) => t.buildings[0])).toEqual(["A", "B", "C"]);
+  });
+});

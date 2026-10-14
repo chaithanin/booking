@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
-import { Building2, ChevronDown, ChevronRight, Layers, Plus, Trash2, Upload, Pencil, Map as MapIcon, Wand2, Eye, ImageOff, Copy } from 'lucide-react';
+import { Building2, ChevronDown, ChevronRight, Layers, LayoutGrid, Plus, Trash2, Upload, Pencil, Map as MapIcon, Wand2, Eye, ImageOff, Copy } from 'lucide-react';
 import { cn } from '../../lib/utils';
-import { addFloors, copyFloorPlanFrom, createBuilding, deleteBuilding, deleteFloor, generateUnits, updateBuilding, updateFloor, uploadFloorPlan, type BuildingInfo, type FloorInfo, type ProjectDetail } from '../../services/projects';
+import { addFloors, copyFloorPlanFrom, createBuilding, deleteBuilding, deleteFloor, generateUnits, updateBuilding, updateFloor, uploadFloorLayout, uploadFloorPlan, type BuildingInfo, type FloorInfo, type ProjectDetail } from '../../services/projects';
 import { LOGO_ACCEPT, PLAN_ACCEPT, preparePlanFile, readAsDataUrl, makeThumbnail } from '../../lib/image';
 import { Field, FileDrop, Modal, StatusPill, btnDanger, btnGhost, btnPrimary, inputCls, useToast, Toast, CountRow } from './ui';
 
@@ -19,8 +19,9 @@ export const ProjectStructure: React.FC<{ project: ProjectDetail; canManage: boo
   const [unitsFor, setUnitsFor] = useState<{ building: BuildingInfo; floor: FloorInfo } | null>(null);
   const [editFloor, setEditFloor] = useState<{ building: BuildingInfo; floor: FloorInfo } | null>(null);
   const [uploadingFloor, setUploadingFloor] = useState<string | null>(null);
+  const [uploadingLayout, setUploadingLayout] = useState<string | null>(null);
   /** อัปโหลดเสร็จแล้วโชว์พรีวิวค้างไว้บนหน้านี้ ไม่เด้งเข้า editor เอง */
-  const [preview, setPreview] = useState<{ planId: string; label: string; version: number; fileUrl: string } | null>(null);
+  const [preview, setPreview] = useState<{ planId: string; label: string; version: number; fileUrl: string; layout?: boolean } | null>(null);
   const [copyTo, setCopyTo] = useState<{ building: BuildingInfo; floor: FloorInfo } | null>(null);
 
   /** ชั้นที่มีแปลนอยู่แล้วในโครงการนี้ — ใช้เป็นต้นทางให้ชั้นที่ผังเหมือนกันคัดลอกไป */
@@ -38,6 +39,24 @@ export const ProjectStructure: React.FC<{ project: ProjectDetail; canManage: boo
       ok(`Floor ${floor.label}: plan v${r.version} uploaded`);
       setPreview({ planId: r.id, label: floor.label, version: r.version, fileUrl: r.fileUrl });
     } catch (e) { err(e); } finally { setUploadingFloor(null); }
+  };
+  /**
+   * Layout Reference ของชั้นนั้น (แบบห้องแต่ละไทป์) — คนละอย่างกับผังชั้น
+   * เก็บเป็นรูปเดียวบนตัวชั้น ไม่ต้องทำเวอร์ชันและไม่มีพิกัดห้องผูกไว้
+   */
+  const uploadLayout = async (floor: FloorInfo, file: File) => {
+    setUploadingLayout(floor.id);
+    try {
+      const p = await preparePlanFile(file);
+      const r = await uploadFloorLayout(floor.id, p.file);
+      onChanged();
+      ok(`Floor ${floor.label}: layout reference uploaded`);
+      setPreview({ planId: `layout-${floor.id}`, label: floor.label, version: 0, fileUrl: r.layoutUrl, layout: true });
+    } catch (e) { err(e); } finally { setUploadingLayout(null); }
+  };
+  const clearLayout = async (floor: FloorInfo) => {
+    if (!window.confirm(`Remove the layout reference of floor ${floor.label}? The booking page falls back to the building-wide image.`)) return;
+    try { await uploadFloorLayout(floor.id, ''); ok(`Floor ${floor.label}: layout reference removed`); onChanged(); } catch (e) { err(e); }
   };
   const removeBuilding = async (b: BuildingInfo) => {
     const withRooms = b.units.total > 0;
@@ -94,7 +113,7 @@ export const ProjectStructure: React.FC<{ project: ProjectDetail; canManage: boo
                     <div className="w-12 h-9 rounded-lg bg-slate-900 text-white flex items-center justify-center font-display font-black text-sm" title={`Floor ${f.label}`}>{f.label.padStart(2, '0')}</div>
                     <div className="min-w-[160px]">
                       <div className="text-xs font-bold text-slate-800">Floor {f.label} <span className="text-slate-400 font-normal">· prefix <code className="bg-slate-100 px-1 rounded">{f.prefix || '—'}</code> · {f.unitsCount || 0} planned</span></div>
-                      <div className="text-[11px] text-slate-500">{f.units.total} units in system{f.plan ? ` · plan v${f.plan.version} (${f.plan.shapesCount}/${f.units.total} mapped)` : ' · no floor plan'}</div>
+                      <div className="text-[11px] text-slate-500">{f.units.total} units in system{f.plan ? ` · plan v${f.plan.version} (${f.plan.shapesCount}/${f.units.total} mapped)` : ' · no floor plan'}{f.layoutUrl ? ' · layout reference set' : ''}</div>
                     </div>
                     <div className="hidden lg:block w-64"><CountRow units={f.units} compact /></div>
                     <div className="flex items-center gap-1 ml-auto">
@@ -117,6 +136,17 @@ export const ProjectStructure: React.FC<{ project: ProjectDetail; canManage: boo
                             )}
                           </>
                         )}
+                      {/* Layout Reference = แบบห้องแต่ละไทป์ของชั้นนั้น (ROOM LAYOUT PLAN) คนละแผ่นกับผังชั้น */}
+                      {canManage && (f.layoutUrl
+                        ? <>
+                            <button onClick={() => setPreview({ planId: `layout-${f.id}`, label: f.label, version: 0, fileUrl: f.layoutUrl, layout: true })} className={cn(btnGhost, 'border-[#c9a84c] text-[#8a6d1d]')} title="Preview the layout reference (room layout plan)"><LayoutGrid size={13} /> Layout</button>
+                            <button onClick={() => clearLayout(f)} className={btnGhost} title="Remove the layout reference of this floor"><Trash2 size={13} /></button>
+                          </>
+                        : <label className={cn(btnGhost, 'cursor-pointer')} title="Upload the room layout plan shown under the floor plan on the booking page">
+                            <LayoutGrid size={13} /> {uploadingLayout === f.id ? 'Uploading…' : 'Layout'}
+                            <input type="file" accept={PLAN_ACCEPT} className="hidden" disabled={!!uploadingLayout} onChange={(e) => { const file = e.target.files?.[0]; if (file) uploadLayout(f, file); e.target.value = ''; }} />
+                          </label>
+                      )}
                       {canManage && <button onClick={() => setEditFloor({ building: b, floor: f })} className={btnGhost} title="Edit floor"><Pencil size={13} /></button>}
                       {canManage && <button onClick={() => removeFloor(f)} className={cn(btnGhost, 'text-rose-600 border-rose-200 hover:border-rose-500')} title="Delete floor"><Trash2 size={13} /></button>}
                     </div>
@@ -226,8 +256,8 @@ const CopyPlanModal: React.FC<{
  * หรือไฟล์ถูกลบ) พื้นที่รูปจะว่างเปล่าเงียบๆ ไม่มีอะไรบอกว่าทำไม — หาสาเหตุไม่ได้เลย
  */
 const PlanPreview: React.FC<{
-  label: string; version: number; fileUrl: string; onClose: () => void; onEdit: () => void;
-}> = ({ label, version, fileUrl, onClose, onEdit }) => {
+  label: string; version: number; fileUrl: string; layout?: boolean; onClose: () => void; onEdit: () => void;
+}> = ({ label, version, fileUrl, layout = false, onClose, onEdit }) => {
   const [broken, setBroken] = useState(false);
   const where = (() => {
     if (fileUrl.startsWith('data:')) return 'ฝังในฐานข้อมูล (ยังไม่ได้ตั้ง GCS_BUCKET)';
@@ -236,10 +266,12 @@ const PlanPreview: React.FC<{
 
   return (
     <Modal
-      title={`Floor ${label} · plan v${version}`}
+      title={layout ? `Floor ${label} · layout reference` : `Floor ${label} · plan v${version}`}
       width="max-w-4xl"
       onClose={onClose}
-      footer={<><button onClick={onClose} className={btnGhost}>Close</button><button onClick={onEdit} className={btnPrimary}><MapIcon size={14} /> Open editor to map units</button></>}
+      footer={layout
+        ? <button onClick={onClose} className={btnPrimary}>Close</button>
+        : <><button onClick={onClose} className={btnGhost}>Close</button><button onClick={onEdit} className={btnPrimary}><MapIcon size={14} /> Open editor to map units</button></>}
     >
       {broken ? (
         <div className="rounded-2xl border-2 border-dashed border-rose-300 bg-rose-50/60 p-8 text-center">
@@ -260,7 +292,9 @@ const PlanPreview: React.FC<{
         />
       )}
       <p className="text-[11px] text-slate-500 mt-2">
-        แปลนถูกบันทึกแล้ว ขั้นต่อไปคือเข้า editor เพื่อลากกรอบผูกกับเลขห้อง ทำตอนไหนก็ได้
+        {layout
+          ? 'รูปนี้ขึ้นใต้หัวข้อ Layout Reference ในหน้าจอง เฉพาะชั้นนี้ — ไม่มีพิกัดห้องผูกไว้ จึงไม่ต้องเข้า editor'
+          : 'แปลนถูกบันทึกแล้ว ขั้นต่อไปคือเข้า editor เพื่อลากกรอบผูกกับเลขห้อง ทำตอนไหนก็ได้'}
       </p>
     </Modal>
   );

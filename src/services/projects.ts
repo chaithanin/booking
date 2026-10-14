@@ -21,7 +21,7 @@ export interface PlanShape { id: string; room: string; type: 'rect' | 'polygon';
 export interface SitePlanShape { id: string; buildingId: string; label: string; type: 'rect' | 'polygon'; points: PlanPoint[] }
 
 export interface FloorPlanRef { id: string; version: number; fileUrl: string; mime: string; width: number; height: number; shapesCount: number; updatedAt: string }
-export interface FloorInfo { id: string; number: number; label: string; prefix: string; unitsCount: number; sortOrder: number; units: UnitCounts; plan: FloorPlanRef | null }
+export interface FloorInfo { id: string; number: number; label: string; prefix: string; layoutUrl: string; unitsCount: number; sortOrder: number; units: UnitCounts; plan: FloorPlanRef | null }
 export interface BuildingInfo { id: string; name: string; code: string; type: string; floorsCount: number; unitsPerFloor: number; imageUrl: string; planUrl: string; status: string; sortOrder: number; units: UnitCounts; floors: FloorInfo[] }
 export interface RoomTypeInfo {
   id: string; name: string; sqm: number; bedrooms: number; bathrooms: number; standardPrice: number; imageUrl: string; description: string; sortOrder: number;
@@ -44,7 +44,7 @@ export interface FloorPlanDetail {
 
 export interface PublicFloorPlans {
   project: { id: string; name: string; code: string; logoThumbUrl: string; sitePlanUrl: string; sitePlanShapes: SitePlanShape[] } | null;
-  buildings: { id: string; name: string; code: string; planUrl: string; imageUrl: string; floors: { id: string; number: number; label: string; unitsCount: number }[] }[];
+  buildings: { id: string; name: string; code: string; planUrl: string; imageUrl: string; floors: { id: string; number: number; label: string; layoutUrl: string; unitsCount: number }[] }[];
   plans: { id: string; buildingId: string | null; floorId: string | null; version: number; fileUrl: string; mime: string; width: number; height: number; shapes: PlanShape[]; updatedAt: string }[];
 }
 
@@ -84,6 +84,10 @@ export const generateUnits = (floorId: string, body: Record<string, unknown>) =>
 
 export const uploadFloorPlan = (floorId: string, body: { file: string; source?: string; width: number; height: number }) => apiFetch<{ data: { id: string; version: number; fileUrl: string; shapes: PlanShape[] } }>(`/api/admin/floors/${encodeURIComponent(floorId)}/plan`, { method: 'POST', body: j(body) }).then((r) => r.data);
 
+/** แบบห้องแต่ละไทป์ของชั้นนั้น (Layout Reference) — ส่งค่าว่างเพื่อล้างกลับไปใช้ของทั้งตึก */
+export const uploadFloorLayout = (floorId: string, file: string) =>
+  apiFetch<{ data: { id: string; layoutUrl: string } }>(`/api/admin/floors/${encodeURIComponent(floorId)}/layout`, { method: 'POST', body: j({ file }) }).then((r) => r.data);
+
 /** คัดลอกแปลนจากชั้นอื่นที่ผังเหมือนกัน — คัดลอกรูป + กรอบห้อง แล้วแปลงเลขห้องให้ตรงชั้นปลายทาง */
 export const copyFloorPlanFrom = (floorId: string, fromFloorId: string) =>
   apiFetch<{
@@ -99,6 +103,7 @@ export const fetchPublicFloorPlans = (projectName: string) => apiFetch<{ data: P
 /** แบบห้องที่สรุปจากห้องจริง ยังไม่ได้เขียนลงฐานข้อมูล (POST .../room-types/generate) */
 export interface PlannedRoomType {
   name: string;
+  type: string;
   units: number;
   sqm: number | null;
   sqmRange: { min: number; max: number } | null;
@@ -117,9 +122,9 @@ export interface RoomTypePlan {
   applied: boolean;
 }
 
-/** apply=false คือดูแผนอย่างเดียว ไม่เขียนอะไร */
-export const generateRoomTypes = (projectId: string, apply: boolean) =>
-  apiFetch<{ data: RoomTypePlan }>(`/api/admin/projects/${encodeURIComponent(projectId)}/room-types/generate`, { method: 'POST', body: j({ apply }) }).then((r) => r.data);
+/** apply=false คือดูแผนอย่างเดียว ไม่เขียนอะไร · perBuilding=true แยกแบบห้องตามตึก */
+export const generateRoomTypes = (projectId: string, apply: boolean, perBuilding = false) =>
+  apiFetch<{ data: RoomTypePlan }>(`/api/admin/projects/${encodeURIComponent(projectId)}/room-types/generate`, { method: 'POST', body: j({ apply, perBuilding }) }).then((r) => r.data);
 
 export const createRoomType = (projectId: string, body: Record<string, unknown>) => apiFetch<{ data: RoomTypeInfo }>(`/api/admin/projects/${encodeURIComponent(projectId)}/room-types`, { method: 'POST', body: j(body) });
 export const updateRoomType = (id: string, body: Record<string, unknown>) => apiFetch<{ data: RoomTypeInfo; applied: number }>(`/api/admin/room-types/${encodeURIComponent(id)}`, { method: 'PATCH', body: j(body) });

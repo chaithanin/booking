@@ -307,7 +307,10 @@ export function buildingResolver(buildings: { projectName: string; name: string;
 
 /** แบบห้องหนึ่งแบบที่สรุปมาจากห้องจริง — ยังไม่ได้เขียนลงฐานข้อมูล */
 export interface PlannedRoomType {
+  /** ชื่อที่จะใช้สร้าง — มีชื่อตึกนำหน้าเมื่อแยกตามตึก */
   name: string;
+  /** ชื่อประเภทดิบจากช่อง Room.type ไม่มีชื่อตึกนำหน้า */
+  type: string;
   /** จำนวนห้องที่ใช้ประเภทนี้ (ไม่รวมล็อบบี้) */
   units: number;
   /** ขนาดที่พบบ่อยที่สุด — null เมื่อไม่มีห้องไหนกรอกขนาดไว้เลย */
@@ -368,6 +371,7 @@ export function modeOf(values: unknown[]): number | null {
 export function planRoomTypesFromRooms(
   rooms: Pick<DbRoom, "type" | "sizeValue" | "priceTC" | "price" | "building">[],
   existingNames: string[] = [],
+  opts: { perBuilding?: boolean } = {},
 ): { types: PlannedRoomType[]; skipped: { nonSellable: number; noType: number } } {
   const key = (s: unknown) => String(s ?? "").trim().toLowerCase();
   const existing = new Set(existingNames.map(key));
@@ -375,11 +379,17 @@ export function planRoomTypesFromRooms(
   let nonSellable = 0;
   let noType = 0;
 
+  // แยกตามตึก: ชื่อประเภทเดียวกันคนละตึกเป็นคนละแบบ เพราะผังและขนาดต่างกันจริง
+  // (LOVEIT ตึก A มี 10 แบบ · B 11 · C 12 · D 9 — รวมกันเป็นชุดเดียวจะเหลือไม่กี่แบบและขนาดเพี้ยน)
+  const buildingOf = (r: { building?: string | null }) => String(r.building ?? "").trim();
+  const groupKey = (r: { type?: string | null; building?: string | null }) =>
+    opts.perBuilding && buildingOf(r) ? `${key(buildingOf(r))}::${key(r.type)}` : key(r.type);
+
   for (const r of rooms) {
     const name = String(r.type ?? "").trim();
     if (!name) { noType++; continue; }
     if (isNonSellableUnit(r)) { nonSellable++; continue; }
-    const k = key(name);
+    const k = groupKey(r);
     const list = groups.get(k);
     if (list) list.push(r); else groups.set(k, [r]);
   }
@@ -389,22 +399,25 @@ export function planRoomTypesFromRooms(
     const prices = list.map((r) => (Number(r.priceTC) > 0 ? r.priceTC : r.price));
     const nums = sizes.map(Number).filter((n) => Number.isFinite(n) && n > 0).sort((a, b) => a - b);
     const buildings = [...new Set(list.map((r) => String(r.building ?? "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
-    const name = String(list[0].type ?? "").trim();
+    const type = String(list[0].type ?? "").trim();
+    // ตั้งชื่อให้รู้ว่าเป็นของตึกไหน เพราะชื่อแบบห้องห้ามซ้ำกันในโครงการเดียว
+    const name = opts.perBuilding && buildingOf(list[0]) ? `${buildingOf(list[0])} · ${type}` : type;
     return {
       name,
+      type,
       units: list.length,
       sqm: modeOf(sizes),
       sqmRange: nums.length ? { min: nums[0], max: nums[nums.length - 1] } : null,
       standardPrice: modeOf(prices),
-      bedrooms: bedroomsFromTypeName(name),
+      bedrooms: bedroomsFromTypeName(type),
       missingSize: sizes.filter((s) => !(Number(s) > 0)).length,
       missingPrice: prices.filter((p) => !(Number(p) > 0)).length,
       buildings,
       exists: existing.has(key(name)),
     };
   })
-    // แบบที่มีห้องเยอะสุดขึ้นก่อน เพื่อให้แบบหลักของโครงการอยู่บนสุดใน Project Management
-    .sort((a, b) => b.units - a.units || a.name.localeCompare(b.name));
+    // แยกตามตึก: เรียงตามตึกก่อนเพื่อให้ไล่ดูเป็นชุดได้ · ไม่แยก: แบบที่มีห้องเยอะสุดขึ้นก่อน
+    .sort((a, b) => (opts.perBuilding ? (a.buildings[0] ?? "").localeCompare(b.buildings[0] ?? "") : 0) || b.units - a.units || a.name.localeCompare(b.name));
 
   return { types, skipped: { nonSellable, noType } };
 }

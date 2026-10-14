@@ -17,7 +17,8 @@ export const RoomTypesPanel: React.FC<{ project: ProjectDetail; canManage: boole
   // ดูแผนก่อนเสมอ ยังไม่เขียนอะไรจนกว่าจะกดยืนยันในหน้าต่างที่เปิดขึ้นมา
   const preview = async () => {
     setGenerating(true);
-    try { setPlan(await generateRoomTypes(project.id, false)); } catch (e) { err(e); } finally { setGenerating(false); }
+    // แยกตามตึกเป็นค่าตั้งต้น — ชื่อประเภทเดียวกันคนละตึกมักเป็นคนละผังและคนละขนาดจริง
+    try { setPlan(await generateRoomTypes(project.id, false, true)); } catch (e) { err(e); } finally { setGenerating(false); }
   };
   const remove = async (t: RoomTypeInfo) => {
     if (!window.confirm(`Delete room type "${t.name}"? Existing units keep their values.`)) return;
@@ -194,9 +195,31 @@ const RoomTypeModal: React.FC<{ projectId: string; type?: RoomTypeInfo | { name:
  * ขนาดกับราคาใช้**ค่าที่พบบ่อยที่สุด**ในกลุ่ม ไม่ใช่ค่าเฉลี่ย เพราะค่าเฉลี่ยให้เลขที่ไม่มีห้องไหนเป็นจริง
  * จำนวนห้องน้ำไม่มีในข้อมูลห้องเลย จึงตั้ง 0 ไว้ให้กรอกเอง — บอกไว้ในหน้าต่างนี้ตรงๆ
  */
-const GeneratePlanModal: React.FC<{ projectId: string; plan: RoomTypePlan; onClose: () => void; onDone: (m: string) => void; onError: (e: unknown) => void }> = ({ projectId, plan, onClose, onDone, onError }) => {
+const GeneratePlanModal: React.FC<{ projectId: string; plan: RoomTypePlan; onClose: () => void; onDone: (m: string) => void; onError: (e: unknown) => void }> = ({ projectId, plan: first, onClose, onDone, onError }) => {
   const [busy, setBusy] = useState(false);
+  const [perBuilding, setPerBuilding] = useState(true);
+  const [plan, setPlan] = useState(first);
+  const [loading, setLoading] = useState(false);
   const todo = plan.types.filter((t) => !t.exists);
+
+  // นับแบบห้องต่อตึก ให้เทียบกับที่นับไว้เองได้ว่าตรงไหม
+  const perBuildingCount = React.useMemo(() => {
+    const m = new Map<string, { types: number; sqm: Set<number> }>();
+    for (const t of plan.types) {
+      const b = t.buildings.length === 1 ? t.buildings[0] : t.buildings.join(' ') || '—';
+      const row = m.get(b) ?? { types: 0, sqm: new Set<number>() };
+      row.types++;
+      if (t.sqm) row.sqm.add(t.sqm);
+      m.set(b, row);
+    }
+    return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  }, [plan.types]);
+
+  const reload = async (next: boolean) => {
+    setPerBuilding(next);
+    setLoading(true);
+    try { setPlan(await generateRoomTypes(projectId, false, next)); } catch (e) { onError(e); } finally { setLoading(false); }
+  };
   const warn = (t: PlannedRoomType) => {
     const w: string[] = [];
     if (t.bedrooms === null) w.push('bedrooms unknown → 0');
@@ -208,7 +231,7 @@ const GeneratePlanModal: React.FC<{ projectId: string; plan: RoomTypePlan; onClo
   const apply = async () => {
     setBusy(true);
     try {
-      const r = await generateRoomTypes(projectId, true);
+      const r = await generateRoomTypes(projectId, true, perBuilding);
       onDone(`Created ${r.created} room type${r.created === 1 ? '' : 's'} from units`);
     } catch (e) { onError(e); } finally { setBusy(false); }
   };
@@ -223,6 +246,21 @@ const GeneratePlanModal: React.FC<{ projectId: string; plan: RoomTypePlan; onClo
           Summarised from the <b>Type</b> each unit already carries — the same data the matrix uses. Size and standard price are the
           most common value among those units, not the average. Existing templates are kept as they are, and no unit is changed.
         </p>
+        <label className="flex items-center gap-2 text-xs font-bold text-slate-700">
+          <input type="checkbox" checked={perBuilding} disabled={loading || busy} onChange={(e) => reload(e.target.checked)} />
+          Separate room types per building
+          <span className="font-normal text-slate-400">— same type name in another building becomes its own template ("A · Studio")</span>
+        </label>
+        {perBuildingCount.length > 1 && (
+          <div className="flex flex-wrap gap-1.5 text-[11px]">
+            {perBuildingCount.map(([b, row]) => (
+              <span key={b} className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1">
+                <b className="text-slate-900">{b}</b> · {row.types} type{row.types === 1 ? '' : 's'}
+                <span className="text-slate-400"> · {[...row.sqm].sort((x, y) => x - y).join(', ')} sqm</span>
+              </span>
+            ))}
+          </div>
+        )}
         <div className="rounded-xl border border-amber-300 bg-amber-50/60 px-3 py-2 text-[11px] text-amber-900 flex items-start gap-2">
           <AlertTriangle size={13} className="shrink-0 mt-0.5" />
           <span>Units carry no bathroom count, so every new template gets <b>0 bathrooms</b> — fill those in afterwards. Types whose name does not say the bedroom count get 0 too.</span>

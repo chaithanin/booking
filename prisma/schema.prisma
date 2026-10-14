@@ -283,6 +283,8 @@ model Floor {
   label      String
   /// คำนำหน้าเลขห้อง เช่น "01" → 0101, 0102, ...
   prefix     String   @default("")
+  /// แบบห้องแต่ละไทป์ของชั้นนี้ ("ROOM LAYOUT PLAN") — คนละอย่างกับผังชั้นที่อยู่ในตาราง FloorPlan
+  layoutUrl  String   @default("")
   unitsCount Int      @default(0)
   sortOrder  Int      @default(0)
   createdAt  DateTime @default(now())

@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { Building2, ChevronDown, ChevronRight, Layers, Plus, Trash2, Upload, Pencil, Map as MapIcon, Wand2 } from 'lucide-react';
+import { Building2, ChevronDown, ChevronRight, Layers, Plus, Trash2, Upload, Pencil, Map as MapIcon, Wand2, Eye, ImageOff } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { addFloors, createBuilding, deleteBuilding, deleteFloor, generateUnits, updateBuilding, updateFloor, uploadFloorPlan, type BuildingInfo, type FloorInfo, type ProjectDetail } from '../../services/projects';
-import { preparePlanFile, readAsDataUrl, makeThumbnail } from '../../lib/image';
+import { LOGO_ACCEPT, PLAN_ACCEPT, preparePlanFile, readAsDataUrl, makeThumbnail } from '../../lib/image';
 import { Field, FileDrop, Modal, StatusPill, btnDanger, btnGhost, btnPrimary, inputCls, useToast, Toast, CountRow } from './ui';
 
 /**
@@ -19,6 +19,8 @@ export const ProjectStructure: React.FC<{ project: ProjectDetail; canManage: boo
   const [unitsFor, setUnitsFor] = useState<{ building: BuildingInfo; floor: FloorInfo } | null>(null);
   const [editFloor, setEditFloor] = useState<{ building: BuildingInfo; floor: FloorInfo } | null>(null);
   const [uploadingFloor, setUploadingFloor] = useState<string | null>(null);
+  /** อัปโหลดเสร็จแล้วโชว์พรีวิวค้างไว้บนหน้านี้ ไม่เด้งเข้า editor เอง */
+  const [preview, setPreview] = useState<{ planId: string; label: string; version: number; fileUrl: string } | null>(null);
 
   const uploadPlan = async (floor: FloorInfo, file: File) => {
     setUploadingFloor(floor.id);
@@ -26,7 +28,8 @@ export const ProjectStructure: React.FC<{ project: ProjectDetail; canManage: boo
       const p = await preparePlanFile(file);
       const r = await uploadFloorPlan(floor.id, { file: p.file, source: p.source, width: p.width, height: p.height });
       onChanged();
-      onOpenPlan(r.id, `Floor ${floor.label}: plan v${r.version} uploaded`); // toast แสดงที่หน้าแม่ (แผงนี้ถูกแทนด้วย editor)
+      ok(`Floor ${floor.label}: plan v${r.version} uploaded`);
+      setPreview({ planId: r.id, label: floor.label, version: r.version, fileUrl: r.fileUrl });
     } catch (e) { err(e); } finally { setUploadingFloor(null); }
   };
   const removeBuilding = async (b: BuildingInfo) => {
@@ -90,11 +93,14 @@ export const ProjectStructure: React.FC<{ project: ProjectDetail; canManage: boo
                     <div className="flex items-center gap-1 ml-auto">
                       {canManage && <button onClick={() => setUnitsFor({ building: b, floor: f })} className={btnGhost} title="Generate units for this floor"><Wand2 size={13} /> Units</button>}
                       {f.plan
-                        ? <button onClick={() => onOpenPlan(f.plan!.id)} className={cn(btnGhost, 'border-[#c9a84c] text-[#8a6d1d]')} title="Open floor plan editor"><MapIcon size={13} /> Floor Plan</button>
+                        ? <>
+                            <button onClick={() => setPreview({ planId: f.plan!.id, label: f.label, version: f.plan!.version, fileUrl: f.plan!.fileUrl })} className={btnGhost} title="Preview the plan image"><Eye size={13} /></button>
+                            <button onClick={() => onOpenPlan(f.plan!.id)} className={cn(btnGhost, 'border-[#c9a84c] text-[#8a6d1d]')} title="Open floor plan editor"><MapIcon size={13} /> Floor Plan</button>
+                          </>
                         : canManage && (
-                          <label className={cn(btnGhost, 'cursor-pointer')} title="Upload floor plan (PNG/JPG/SVG/WebP/PDF)">
+                          <label className={cn(btnGhost, 'cursor-pointer')} title="Upload floor plan (PNG/JPG/WebP/PDF)">
                             <Upload size={13} /> {uploadingFloor === f.id ? 'Uploading…' : 'Upload plan'}
-                            <input type="file" accept="image/png,image/jpeg,image/svg+xml,image/webp,application/pdf" className="hidden" disabled={!!uploadingFloor} onChange={(e) => { const file = e.target.files?.[0]; if (file) uploadPlan(f, file); e.target.value = ''; }} />
+                            <input type="file" accept={PLAN_ACCEPT} className="hidden" disabled={!!uploadingFloor} onChange={(e) => { const file = e.target.files?.[0]; if (file) uploadPlan(f, file); e.target.value = ''; }} />
                           </label>
                         )}
                       {canManage && <button onClick={() => setEditFloor({ building: b, floor: f })} className={btnGhost} title="Edit floor"><Pencil size={13} /></button>}
@@ -113,7 +119,61 @@ export const ProjectStructure: React.FC<{ project: ProjectDetail; canManage: boo
       {addFloorsFor && <FloorsModal building={addFloorsFor} onClose={() => setAddFloorsFor(null)} onDone={(m) => { ok(m); setAddFloorsFor(null); onChanged(); }} onError={err} />}
       {editFloor && <FloorEditModal floor={editFloor.floor} onClose={() => setEditFloor(null)} onDone={(m) => { ok(m); setEditFloor(null); onChanged(); }} onError={err} />}
       {unitsFor && <UnitsModal project={project} building={unitsFor.building} floor={unitsFor.floor} onClose={() => setUnitsFor(null)} onDone={(m) => { ok(m); setUnitsFor(null); onChanged(); }} onError={err} />}
+      {preview && (
+        <PlanPreview
+          {...preview}
+          onClose={() => setPreview(null)}
+          onEdit={() => { const id = preview.planId; setPreview(null); onOpenPlan(id); }}
+        />
+      )}
     </div>
+  );
+};
+
+/**
+ * พรีวิวแปลนชั้นแบบป๊อปอัป — อัปโหลดเสร็จแล้วเห็นรูปทันทีบนหน้าเดิม ไม่เด้งเข้า editor เอง
+ *
+ * มี onError ของ <img> ด้วย เพราะเดิมถ้า URL โหลดไม่ขึ้น (เช่น bucket ไม่ได้เปิดอ่านสาธารณะ
+ * หรือไฟล์ถูกลบ) พื้นที่รูปจะว่างเปล่าเงียบๆ ไม่มีอะไรบอกว่าทำไม — หาสาเหตุไม่ได้เลย
+ */
+const PlanPreview: React.FC<{
+  label: string; version: number; fileUrl: string; onClose: () => void; onEdit: () => void;
+}> = ({ label, version, fileUrl, onClose, onEdit }) => {
+  const [broken, setBroken] = useState(false);
+  const where = (() => {
+    if (fileUrl.startsWith('data:')) return 'ฝังในฐานข้อมูล (ยังไม่ได้ตั้ง GCS_BUCKET)';
+    try { return new URL(fileUrl, window.location.origin).host; } catch { return fileUrl.slice(0, 60); }
+  })();
+
+  return (
+    <Modal
+      title={`Floor ${label} · plan v${version}`}
+      width="max-w-4xl"
+      onClose={onClose}
+      footer={<><button onClick={onClose} className={btnGhost}>Close</button><button onClick={onEdit} className={btnPrimary}><MapIcon size={14} /> Open editor to map units</button></>}
+    >
+      {broken ? (
+        <div className="rounded-2xl border-2 border-dashed border-rose-300 bg-rose-50/60 p-8 text-center">
+          <ImageOff size={28} className="mx-auto text-rose-400" />
+          <p className="mt-2 text-sm font-bold text-rose-800">อัปโหลดสำเร็จ แต่เบราว์เซอร์โหลดรูปไม่ขึ้น</p>
+          <p className="mt-1 text-xs text-rose-700/80">
+            ไฟล์ถูกบันทึกแล้ว แต่ที่อยู่รูปเปิดไม่ได้ — มักเป็นเพราะ bucket ไม่ได้เปิดอ่านสาธารณะ
+            (ต้องมี <span className="font-mono">allUsers:objectViewer</span>) หรือไฟล์ถูกลบไปแล้ว
+          </p>
+          <p className="mt-2 text-[11px] font-mono text-rose-600 break-all">{where}</p>
+        </div>
+      ) : (
+        <img
+          src={fileUrl}
+          alt={`Floor ${label} plan`}
+          className="w-full h-auto rounded-xl border border-slate-200 bg-white"
+          onError={() => setBroken(true)}
+        />
+      )}
+      <p className="text-[11px] text-slate-500 mt-2">
+        แปลนถูกบันทึกแล้ว ขั้นต่อไปคือเข้า editor เพื่อลากกรอบผูกกับเลขห้อง ทำตอนไหนก็ได้
+      </p>
+    </Modal>
   );
 };
 
@@ -141,8 +201,8 @@ const BuildingModal: React.FC<{ projectId: string; building?: BuildingInfo; onCl
         <Field label="Number of floors" hint={building ? 'Add or remove floors from the building list' : 'Floors 1..N are created automatically'}><input type="number" min={0} max={300} className={inputCls} value={form.floorsCount} onChange={(e) => set('floorsCount', Number(e.target.value))} /></Field>
         <Field label="Units per floor" hint="Default when generating units"><input type="number" min={0} max={500} className={inputCls} value={form.unitsPerFloor} onChange={(e) => set('unitsPerFloor', Number(e.target.value))} /></Field>
         {!building && <label className="sm:col-span-2 flex items-center gap-2 text-xs font-bold text-slate-700"><input type="checkbox" checked={form.createFloors} onChange={(e) => set('createFloors', e.target.checked)} /> Create floors 1–{form.floorsCount || 0} now</label>}
-        <Field label="Building image"><FileDrop accept="image/png,image/jpeg,image/webp,image/svg+xml" label="Upload building photo" hint="PNG · JPG · WebP · SVG" preview={image} onFile={async (f) => setImage(await makeThumbnail(await readAsDataUrl(f), 1200, f.type === 'image/jpeg' ? 'image/jpeg' : 'image/png'))} onClear={() => setImage(undefined)} /></Field>
-        <Field label="Building plan (overview)"><FileDrop accept="image/png,image/jpeg,image/webp,image/svg+xml,application/pdf" label="Upload building plan" hint="PNG · JPG · SVG · WebP · PDF" preview={plan} onFile={async (f) => setPlan((await preparePlanFile(f)).file)} onClear={() => setPlan(undefined)} /></Field>
+        <Field label="Building image"><FileDrop accept={LOGO_ACCEPT} label="Upload building photo" hint="PNG · JPG · WebP" preview={image} onFile={async (f) => setImage(await makeThumbnail(await readAsDataUrl(f), 1200, f.type === 'image/jpeg' ? 'image/jpeg' : 'image/png'))} onClear={() => setImage(undefined)} /></Field>
+        <Field label="Building plan (overview)"><FileDrop accept={PLAN_ACCEPT} label="Upload building plan" hint="PNG · JPG · WebP · PDF" preview={plan} onFile={async (f) => setPlan((await preparePlanFile(f)).file)} onClear={() => setPlan(undefined)} /></Field>
       </div>
     </Modal>
   );

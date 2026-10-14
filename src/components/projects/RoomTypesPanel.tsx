@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { BedDouble, Plus, Pencil, Trash2, DoorOpen, ChevronDown, ChevronRight, AlertTriangle } from 'lucide-react';
 import { createRoomType, deleteRoomType, listRoomCodesByType, updateRoomType, type ProjectDetail, type RoomTypeInfo, type TypeUsage } from '../../services/projects';
-import { makeThumbnail, readAsDataUrl } from '../../lib/image';
+import { LOGO_ACCEPT, makeThumbnail, readAsDataUrl } from '../../lib/image';
 import { Field, FileDrop, Modal, btnGhost, btnPrimary, inputCls, useToast, Toast } from './ui';
 import { cn, formatCurrency } from '../../lib/utils';
 
@@ -170,7 +170,7 @@ const RoomTypeModal: React.FC<{ projectId: string; type?: RoomTypeInfo | { name:
         <Field label="Bedrooms"><input type="number" min={0} className={inputCls} value={form.bedrooms} onChange={(e) => setForm({ ...form, bedrooms: Number(e.target.value) })} /></Field>
         <Field label="Bathrooms"><input type="number" min={0} className={inputCls} value={form.bathrooms} onChange={(e) => setForm({ ...form, bathrooms: Number(e.target.value) })} /></Field>
         <Field label="Description" className="col-span-2 sm:col-span-4"><input className={inputCls} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></Field>
-        <Field label="Unit plan image" className="col-span-2 sm:col-span-4"><FileDrop accept="image/png,image/jpeg,image/webp,image/svg+xml" label="Upload unit plan / photo" hint="PNG · JPG · WebP · SVG" preview={image} onFile={async (f) => setImage(await makeThumbnail(await readAsDataUrl(f), 1600, f.type === 'image/jpeg' ? 'image/jpeg' : 'image/png'))} onClear={() => setImage(undefined)} /></Field>
+        <Field label="Unit plan image" className="col-span-2 sm:col-span-4"><FileDrop accept={LOGO_ACCEPT} label="Upload unit plan / photo" hint="PNG · JPG · WebP" preview={image} onFile={async (f) => setImage(await makeThumbnail(await readAsDataUrl(f), 1600, f.type === 'image/jpeg' ? 'image/jpeg' : 'image/png'))} onClear={() => setImage(undefined)} /></Field>
         {/* applyToRooms รองรับแค่ตอนแก้ (PATCH) ตอนสร้างใหม่ (POST) ส่งไปก็ไม่มีผล จึงไม่โชว์ให้เข้าใจผิด */}
         {existing && <label className="col-span-2 sm:col-span-4 flex items-center gap-2 text-xs font-bold text-slate-700"><input type="checkbox" checked={form.applyToRooms} onChange={(e) => setForm({ ...form, applyToRooms: e.target.checked })} /> Also update size / standard price of <b>available</b> units of this type</label>}
       </div>

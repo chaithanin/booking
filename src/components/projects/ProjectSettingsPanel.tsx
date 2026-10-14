@@ -30,7 +30,7 @@ export const ProjectSettingsPanel: React.FC<{ project: ProjectDetail; canManage:
     try {
       const full = await readAsDataUrl(file);
       const thumb = await makeThumbnail(full, 256); // ระบบสร้าง thumbnail ให้เอง
-      setLogo({ full: file.type === 'image/svg+xml' ? full : await makeThumbnail(full, 1024), thumb });
+      setLogo({ full: await makeThumbnail(full, 1024), thumb });
     } catch (e) { err(e); }
   };
   const saveInfo = async () => {

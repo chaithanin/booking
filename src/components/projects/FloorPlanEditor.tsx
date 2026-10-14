@@ -4,7 +4,7 @@ import { cn } from '../../lib/utils';
 import type { Room } from '../../types';
 import { ClickableFloorPlan } from './ClickableFloorPlan';
 import { deleteFloorPlan, getFloorPlan, saveFloorPlanShapes, uploadFloorPlan, type FloorPlanDetail, type PlanShape, STATUS_COLORS } from '../../services/projects';
-import { preparePlanFile } from '../../lib/image';
+import { PLAN_ACCEPT, preparePlanFile } from '../../lib/image';
 import { btnDanger, btnDark, btnGhost, btnPrimary, inputCls, useToast, Toast, FileDrop } from './ui';
 
 /**
@@ -215,7 +215,7 @@ export const FloorPlanEditor: React.FC<{ planId: string; onClose: () => void; on
             {!shapes.length && <p className="text-xs text-slate-400 p-2">No unit areas yet.</p>}
           </div>
           <div className="p-3 border-t border-slate-200 space-y-2">
-            <FileDrop accept="image/png,image/jpeg,image/svg+xml,image/webp,application/pdf" label={uploading ? 'Converting…' : 'Upload new plan version'} hint="PNG · JPG · SVG · WebP · PDF (first page)" onFile={uploadVersion} busy={uploading} />
+            <FileDrop accept={PLAN_ACCEPT} label={uploading ? 'Converting…' : 'Upload new plan version'} hint="PNG · JPG · WebP · PDF (first page)" onFile={uploadVersion} busy={uploading} />
             <div className="flex items-center justify-between">
               <span className="text-[10px] text-slate-400">Versions: {plan.versions.map((v) => `v${v.version}`).join(', ')}</span>
               <button onClick={removePlan} className="text-[11px] font-bold text-rose-600 hover:underline">Delete this version</button>

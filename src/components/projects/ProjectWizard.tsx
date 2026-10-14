@@ -35,7 +35,7 @@ export const ProjectWizard: React.FC<{ onClose: () => void; onCreated: (p: Proje
     if (!LOGO_MIMES.includes(file.type)) return onError(new Error('Logo must be PNG, JPG, SVG or WebP'));
     try {
       const full = await readAsDataUrl(file);
-      setLogo({ full: file.type === 'image/svg+xml' ? full : await makeThumbnail(full, 1024), thumb: await makeThumbnail(full, 256), name: file.name });
+      setLogo({ full: await makeThumbnail(full, 1024), thumb: await makeThumbnail(full, 256), name: file.name });
     } catch (e) { onError(e); }
   };
   const submit = async () => {

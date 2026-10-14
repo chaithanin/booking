@@ -104,7 +104,7 @@ async function storeAsset(prefix: string, key: string, value: string | undefined
   const v = value.trim();
   if (!v) return "";
   if (/^https?:\/\//i.test(v) || v.startsWith("/")) return v.slice(0, 2000);
-  if (!inspectDataUri(v)) throw new Error("Unsupported file: use PNG, JPG, SVG, WebP or PDF up to 15 MB");
+  if (!inspectDataUri(v)) throw new Error("Unsupported file: use PNG, JPG, WebP or PDF up to 15 MB");
   return persistAsset(prefix, key, v);
 }
 
@@ -591,7 +591,7 @@ projectsRouter.get("/api/admin/floor-plans/:id", view, async (req, res) => {
   });
 });
 
-/** อัปโหลดแปลนชั้นเวอร์ชันใหม่ (PNG/JPG/SVG/WebP; PDF ให้ฝั่ง client แปลงหน้าแรกเป็นรูปแล้วส่ง source มาด้วย) */
+/** อัปโหลดแปลนชั้นเวอร์ชันใหม่ (PNG/JPG/WebP; PDF ให้ฝั่ง client แปลงหน้าแรกเป็นรูปแล้วส่ง source มาด้วย — SVG ไม่รับ ดู ASSET_MIMES) */
 projectsRouter.post("/api/admin/floors/:id/plan", manage, async (req: AuthedRequest, res) => {
   const f = await prisma.floor.findUnique({ where: { id: String(req.params.id) }, include: { building: { include: { project: true } } } });
   if (!f) return res.status(404).json({ error: "Floor not found" });
@@ -599,7 +599,7 @@ projectsRouter.post("/api/admin/floors/:id/plan", manage, async (req: AuthedRequ
   if (!parsed.success) return bad(res, parsed.error);
   const b = parsed.data;
   const info = inspectDataUri(b.file);
-  if (!info && !/^https?:\/\//i.test(b.file)) return res.status(400).json({ error: "Unsupported file: use PNG, JPG, SVG, WebP or PDF up to 15 MB" });
+  if (!info && !/^https?:\/\//i.test(b.file)) return res.status(400).json({ error: "Unsupported file: use PNG, JPG, WebP or PDF up to 15 MB" });
   if (info?.mime === "application/pdf") return res.status(400).json({ error: "Send the PDF's first page as an image in `file` and the PDF itself in `source`" });
   const last = await prisma.floorPlan.findFirst({ where: { floorId: f.id }, orderBy: { version: "desc" } });
   const key = `${f.building.project.code}_${f.building.code || f.building.name}_F${f.label}`;

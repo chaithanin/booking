@@ -7,7 +7,7 @@ import { inspectDataUri, persistAsset } from "../lib/storage";
 import { canonicalProjectName, disambiguateRoomCodes, normalizeImportRow, normalizeStatus } from "../lib/rooms";
 import {
   DEFAULT_PROJECT_SETTINGS, PROJECT_TYPES, bookingStatusFromUnified, buildingResolver, countUnits, defaultFloorPrefix, floorLabel, generateUnitCodes,
-  copyPlanShapes, isNonSellableUnit, normalizeSettings, planRoomTypesFromRooms, sanitizeShapes, suggestProjectCode, summarizeTypeUsage, unifiedStatus, type PlanShape,
+  copyPlanShapes, isNonSellableUnit, normalizeSettings, planRoomTypesFromRooms, sanitizeShapes, suggestProjectCode, summarizeTypeByFloor, summarizeTypeUsage, unifiedStatus, type PlanShape,
 } from "../lib/projects";
 
 /**
@@ -315,6 +315,8 @@ projectsRouter.get("/api/admin/projects/:id", view, async (req, res) => {
           return { id: f.id, number: f.number, label: f.label, prefix: f.prefix, layoutUrl: f.layoutUrl, unitsCount: f.unitsCount, sortOrder: f.sortOrder, units: countUnits(list), plan: plan ? { id: plan.id, version: plan.version, fileUrl: plan.fileUrl, mime: plan.mime, width: plan.width, height: plan.height, shapesCount: Array.isArray(plan.shapes) ? (plan.shapes as unknown[]).length : 0, updatedAt: plan.updatedAt.toISOString() } : null };
         }),
       })),
+      // ตาราง ตึก × ชั้น × แบบห้อง — คิดจากห้องจริง ไม่ใช่จากแม่แบบ
+      typeMatrix: summarizeTypeByFloor(rooms),
       // แบบห้อง (RoomType) กับประเภทที่ห้องจริงใช้ (Room.type) เป็นสองชุดที่ไม่มีอะไรเชื่อมกันอัตโนมัติ
       // จึงบอกมาด้วยว่าแต่ละแบบมีห้องใช้อยู่จริงกี่ห้อง และประเภทไหนที่ห้องใช้แต่ยังไม่มีแม่แบบเลย
       roomTypes: p.roomTypes.map((t) => {

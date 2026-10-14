@@ -7,7 +7,7 @@ import { inspectDataUri, persistAsset } from "../lib/storage";
 import { canonicalProjectName, disambiguateRoomCodes, normalizeImportRow, normalizeStatus } from "../lib/rooms";
 import {
   DEFAULT_PROJECT_SETTINGS, PROJECT_TYPES, bookingStatusFromUnified, buildingResolver, countUnits, defaultFloorPrefix, floorLabel, generateUnitCodes,
-  copyPlanShapes, isNonSellableUnit, normalizeSettings, sanitizeShapes, suggestProjectCode, summarizeTypeUsage, unifiedStatus, type PlanShape,
+  copyPlanShapes, isNonSellableUnit, normalizeSettings, planRoomTypesFromRooms, sanitizeShapes, suggestProjectCode, summarizeTypeUsage, unifiedStatus, type PlanShape,
 } from "../lib/projects";
 
 /**
@@ -722,6 +722,46 @@ projectsRouter.post("/api/admin/projects/:id/room-types", manage, async (req, re
   } catch (e) {
     res.status(400).json({ error: (e as Error).message });
   }
+});
+
+/**
+ * สรุปแบบห้องจากห้องจริงของโครงการ (ช่อง Room.type) แล้วสร้างให้ — ข้อมูลชุดเดียวกับที่หน้า Matrix ใช้
+ *
+ * ไม่ใส่ apply = ดูแผนอย่างเดียว ไม่เขียนอะไรเลย
+ * แบบที่มีชื่อนี้อยู่แล้วจะถูกข้าม ไม่ทับของเดิม และ**ไม่แตะห้องสักห้อง**
+ * จำนวนห้องน้ำไม่มีในตาราง Room จึงตั้ง 0 ไว้ให้ผู้ดูแลระบบกรอกเอง
+ */
+projectsRouter.post("/api/admin/projects/:id/room-types/generate", manage, async (req, res) => {
+  const p = await prisma.project.findUnique({ where: { id: String(req.params.id) } });
+  if (!p) return res.status(404).json({ error: "Project not found" });
+  const apply = req.body?.apply === true;
+
+  const [rooms, existing] = await Promise.all([
+    prisma.room.findMany({ where: roomsOf(p.name), select: { type: true, sizeValue: true, priceTC: true, price: true, building: true } }),
+    prisma.roomType.findMany({ where: { projectId: p.id }, select: { name: true } }),
+  ]);
+  const { types, skipped } = planRoomTypesFromRooms(rooms, existing.map((t) => t.name));
+  const todo = types.filter((t) => !t.exists);
+  if (!apply) return res.json({ status: "success", data: { types, skipped, created: 0, applied: false } });
+
+  let created = 0;
+  let order = existing.length;
+  for (const t of todo) {
+    try {
+      await prisma.roomType.create({
+        data: {
+          projectId: p.id, name: t.name, sqm: t.sqm ?? 0, bedrooms: t.bedrooms ?? 0,
+          // ตาราง Room ไม่มีข้อมูลห้องน้ำ — ไม่เดาจากจำนวนห้องนอน
+          bathrooms: 0, standardPrice: t.standardPrice ?? 0, description: "", imageUrl: "", sortOrder: order++,
+        },
+      });
+      created++;
+    } catch (e) {
+      // ชื่อซ้ำ (มีคนสร้างคั่นระหว่างทำงาน) ไม่ใช่เหตุให้หยุดทั้งชุด
+      if ((e as { code?: string }).code !== "P2002") throw e;
+    }
+  }
+  res.status(201).json({ status: "success", data: { types, skipped, created, applied: true } });
 });
 
 projectsRouter.patch("/api/admin/room-types/:id", manage, async (req, res) => {

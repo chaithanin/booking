@@ -304,3 +304,107 @@ export function buildingResolver(buildings: { projectName: string; name: string;
     return raw;
   };
 }
+
+/** แบบห้องหนึ่งแบบที่สรุปมาจากห้องจริง — ยังไม่ได้เขียนลงฐานข้อมูล */
+export interface PlannedRoomType {
+  name: string;
+  /** จำนวนห้องที่ใช้ประเภทนี้ (ไม่รวมล็อบบี้) */
+  units: number;
+  /** ขนาดที่พบบ่อยที่สุด — null เมื่อไม่มีห้องไหนกรอกขนาดไว้เลย */
+  sqm: number | null;
+  /** ช่วงขนาดจริงที่พบ ใช้เตือนเมื่อห้องชื่อเดียวกันขนาดต่างกันมาก */
+  sqmRange: { min: number; max: number } | null;
+  /** ราคาที่พบบ่อยที่สุด (ใช้ priceTC เป็นหลัก) */
+  standardPrice: number | null;
+  /** ถอดจากชื่อแบบ — null เมื่อถอดไม่ได้ ผู้ดูแลระบบต้องกรอกเอง */
+  bedrooms: number | null;
+  /** จำนวนห้องที่ยังไม่มีขนาด / ราคา */
+  missingSize: number;
+  missingPrice: number;
+  buildings: string[];
+  /** มีแบบห้องชื่อนี้ใน Project Management อยู่แล้ว — จะถูกข้าม ไม่ทับของเดิม */
+  exists: boolean;
+}
+
+/**
+ * ถอดจำนวนห้องนอนจากชื่อประเภท — คืน null เมื่อถอดไม่ได้ (ไม่เดาเป็น 0)
+ * เกณฑ์เดียวกับ scripts/lib/roomTypePlan.mjs เพื่อให้ CLI กับหน้าเว็บตัดสินเหมือนกัน
+ */
+export function bedroomsFromTypeName(name: unknown): number | null {
+  const t = String(name ?? "").toUpperCase().replace(/\s+/g, "");
+  if (!t) return null;
+  if (/STUDIO|^STD|สตูดิโอ/.test(t)) return 0;
+  if (/3BED|3BR|THREEBED|3ห้องนอน|^3(B|BD|RM)/.test(t)) return 3;
+  if (/2BED|2BR|TWOBED|2ห้องนอน|^2(B|BD|RM)/.test(t)) return 2;
+  if (/1BED|1BR|ONEBED|1ห้องนอน|^1(B|BD|RM)/.test(t)) return 1;
+  return null;
+}
+
+/**
+ * ค่าที่พบบ่อยที่สุด — **ไม่ใช่ค่าเฉลี่ย**
+ *
+ * ค่าเฉลี่ยให้เลขที่ไม่มีห้องไหนเป็นจริง เช่น ห้อง 26 กับ 50 ตร.ม. เฉลี่ยได้ 38
+ * ซึ่งไม่ตรงกับห้องไหนเลย ส่วนค่าที่พบบ่อยที่สุดเป็นเลขของห้องจริงเสมอ
+ * เสมอกันเลือกค่าน้อยกว่า เพื่อให้ผลเหมือนเดิมทุกครั้งที่สรุป
+ */
+export function modeOf(values: unknown[]): number | null {
+  const nums = values.map(Number).filter((n) => Number.isFinite(n) && n > 0);
+  if (!nums.length) return null;
+  const count = new Map<number, number>();
+  for (const n of nums) count.set(n, (count.get(n) ?? 0) + 1);
+  let best: number | null = null;
+  let bestN = -1;
+  for (const [v, n] of [...count].sort((a, b) => a[0] - b[0])) if (n > bestN) { best = v; bestN = n; }
+  return best;
+}
+
+/**
+ * สรุปแบบห้องของโครงการจากห้องจริง (ช่อง Room.type) — ข้อมูลชุดเดียวกับที่หน้า Matrix ใช้
+ *
+ * ไม่เดาค่าที่ข้อมูลไม่ได้บอก: ขนาดกับราคามาจากห้องจริง จำนวนห้องนอนถอดจากชื่อเท่าที่ถอดได้
+ * **จำนวนห้องน้ำไม่มีในตาราง Room เลย** จึงไม่อยู่ในผลสรุป ผู้ดูแลระบบต้องกรอกเอง
+ * ล็อบบี้และห้องที่ยังไม่ตั้งประเภทถูกข้าม
+ */
+export function planRoomTypesFromRooms(
+  rooms: Pick<DbRoom, "type" | "sizeValue" | "priceTC" | "price" | "building">[],
+  existingNames: string[] = [],
+): { types: PlannedRoomType[]; skipped: { nonSellable: number; noType: number } } {
+  const key = (s: unknown) => String(s ?? "").trim().toLowerCase();
+  const existing = new Set(existingNames.map(key));
+  const groups = new Map<string, typeof rooms>();
+  let nonSellable = 0;
+  let noType = 0;
+
+  for (const r of rooms) {
+    const name = String(r.type ?? "").trim();
+    if (!name) { noType++; continue; }
+    if (isNonSellableUnit(r)) { nonSellable++; continue; }
+    const k = key(name);
+    const list = groups.get(k);
+    if (list) list.push(r); else groups.set(k, [r]);
+  }
+
+  const types = [...groups.values()].map((list) => {
+    const sizes = list.map((r) => r.sizeValue);
+    const prices = list.map((r) => (Number(r.priceTC) > 0 ? r.priceTC : r.price));
+    const nums = sizes.map(Number).filter((n) => Number.isFinite(n) && n > 0).sort((a, b) => a - b);
+    const buildings = [...new Set(list.map((r) => String(r.building ?? "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+    const name = String(list[0].type ?? "").trim();
+    return {
+      name,
+      units: list.length,
+      sqm: modeOf(sizes),
+      sqmRange: nums.length ? { min: nums[0], max: nums[nums.length - 1] } : null,
+      standardPrice: modeOf(prices),
+      bedrooms: bedroomsFromTypeName(name),
+      missingSize: sizes.filter((s) => !(Number(s) > 0)).length,
+      missingPrice: prices.filter((p) => !(Number(p) > 0)).length,
+      buildings,
+      exists: existing.has(key(name)),
+    };
+  })
+    // แบบที่มีห้องเยอะสุดขึ้นก่อน เพื่อให้แบบหลักของโครงการอยู่บนสุดใน Project Management
+    .sort((a, b) => b.units - a.units || a.name.localeCompare(b.name));
+
+  return { types, skipped: { nonSellable, noType } };
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildingResolver, bookingStatusFromUnified, compareUnitCodes, copyPlanShapes, countUnits, generateUnitCodes, normalizeSettings, sanitizeShapes, suggestProjectCode, summarizeTypeUsage, unifiedStatus } from "./projects";
+import { bedroomsFromTypeName, buildingResolver, bookingStatusFromUnified, compareUnitCodes, copyPlanShapes, countUnits, generateUnitCodes, modeOf, normalizeSettings, planRoomTypesFromRooms, sanitizeShapes, suggestProjectCode, summarizeTypeUsage, unifiedStatus } from "./projects";
 
 describe("unified status", () => {
   it("maps booking statuses to the shared codes", () => {
@@ -222,5 +222,82 @@ describe("copyPlanShapes", () => {
   it("ไม่มีรูปร่างหรือไม่มีห้องเลยก็ไม่พัง", () => {
     expect(copyPlanShapes([], codes3, codes4).shapes).toEqual([]);
     expect(copyPlanShapes(floor3, [], []).shapes.map((s) => s.room)).toEqual(["", "", ""]);
+  });
+});
+
+describe("planRoomTypesFromRooms", () => {
+  const room = (over: Partial<{ type: string; sizeValue: number; priceTC: number; price: number; building: string }> = {}) =>
+    ({ type: "1 Bedroom", sizeValue: 35, priceTC: 3_000_000, price: 0, building: "A", ...over });
+
+  it("จัดกลุ่มตามประเภทที่ห้องใช้จริง และนับจำนวนห้อง", () => {
+    const { types } = planRoomTypesFromRooms([
+      room({ type: "Studio", sizeValue: 26 }), room({ type: "Studio", sizeValue: 26 }),
+      room({ type: "2 Bedroom", sizeValue: 52 }),
+    ]);
+    expect(types.map((t) => [t.name, t.units])).toEqual([["Studio", 2], ["2 Bedroom", 1]]);
+  });
+
+  it("ใช้ค่าที่พบบ่อยสุด ไม่ใช่ค่าเฉลี่ย — ค่าเฉลี่ยให้เลขที่ไม่มีห้องไหนเป็นจริง", () => {
+    const { types } = planRoomTypesFromRooms([
+      room({ sizeValue: 26 }), room({ sizeValue: 50 }), room({ sizeValue: 50 }),
+    ]);
+    expect(types[0].sqm).toBe(50);          // ค่าเฉลี่ยคือ 42 ซึ่งไม่มีห้องไหนขนาดนั้น
+    expect(types[0].sqmRange).toEqual({ min: 26, max: 50 });
+  });
+
+  it("ชื่อแบบเดียวกันแต่ตัวพิมพ์ต่างกันถือเป็นแบบเดียว", () => {
+    const { types } = planRoomTypesFromRooms([room({ type: "Studio" }), room({ type: "STUDIO" }), room({ type: " studio " })]);
+    expect(types).toHaveLength(1);
+    expect(types[0].units).toBe(3);
+  });
+
+  it("ถอดจำนวนห้องนอนจากชื่อ ถอดไม่ได้คืน null ไม่เดาเป็น 0", () => {
+    expect(bedroomsFromTypeName("Studio")).toBe(0);
+    expect(bedroomsFromTypeName("2 Bedroom")).toBe(2);
+    expect(bedroomsFromTypeName("Pool Villa")).toBeNull();
+    const { types } = planRoomTypesFromRooms([room({ type: "Pool Villa" })]);
+    expect(types[0].bedrooms).toBeNull();
+  });
+
+  it("ข้ามล็อบบี้และห้องที่ยังไม่ตั้งประเภท", () => {
+    const { types, skipped } = planRoomTypesFromRooms([
+      room(), room({ type: "Lobby" }), room({ type: "robby" }), room({ type: "" }),
+    ]);
+    expect(types).toHaveLength(1);
+    expect(skipped).toEqual({ nonSellable: 2, noType: 1 });
+  });
+
+  it("ใช้ priceTC ก่อน ถ้าไม่มีค่อยใช้ price", () => {
+    const { types } = planRoomTypesFromRooms([room({ priceTC: 0, price: 2_500_000 }), room({ priceTC: 0, price: 2_500_000 })]);
+    expect(types[0].standardPrice).toBe(2_500_000);
+  });
+
+  it("นับห้องที่ยังไม่มีขนาด / ราคา ไว้เตือน", () => {
+    const { types } = planRoomTypesFromRooms([room(), room({ sizeValue: 0 }), room({ priceTC: 0, price: 0 })]);
+    expect(types[0].missingSize).toBe(1);
+    expect(types[0].missingPrice).toBe(1);
+    // ไม่มีห้องไหนมีขนาดเลย → null ไม่ใช่ 0 ให้ผู้เรียกตัดสินใจเอง
+    expect(planRoomTypesFromRooms([room({ sizeValue: 0 })]).types[0].sqm).toBeNull();
+  });
+
+  it("บอกว่าแบบไหนมีแม่แบบอยู่แล้ว เพื่อจะได้ไม่สร้างทับ", () => {
+    const { types } = planRoomTypesFromRooms([room({ type: "Studio" }), room({ type: "2 Bedroom" })], ["  studio "]);
+    expect(types.find((t) => t.name === "Studio")?.exists).toBe(true);
+    expect(types.find((t) => t.name === "2 Bedroom")?.exists).toBe(false);
+  });
+
+  it("เรียงแบบที่มีห้องเยอะสุดขึ้นก่อน และรวมรายชื่อตึก", () => {
+    const { types } = planRoomTypesFromRooms([
+      room({ type: "Studio", building: "B" }), room({ type: "Studio", building: "A" }),
+      room({ type: "1 Bedroom", building: "A" }),
+    ]);
+    expect(types[0].name).toBe("Studio");
+    expect(types[0].buildings).toEqual(["A", "B"]);
+  });
+
+  it("modeOf: ไม่มีค่าที่ใช้ได้คืน null และเสมอกันเลือกค่าน้อยกว่า", () => {
+    expect(modeOf([])).toBeNull();
+    expect(modeOf([0, -5, NaN, "x"])).toBeNull();
+    expect(modeOf([30, 40])).toBe(30);
   });
 });

@@ -96,6 +96,31 @@ export const saveFloorPlanShapes = (id: string, shapes: PlanShape[], size?: { wi
 export const deleteFloorPlan = (id: string) => apiFetch(`/api/admin/floor-plans/${encodeURIComponent(id)}`, { method: 'DELETE' });
 export const fetchPublicFloorPlans = (projectName: string) => apiFetch<{ data: PublicFloorPlans }>(`/api/floor-plans?project=${encodeURIComponent(projectName)}`).then((r) => r.data);
 
+/** แบบห้องที่สรุปจากห้องจริง ยังไม่ได้เขียนลงฐานข้อมูล (POST .../room-types/generate) */
+export interface PlannedRoomType {
+  name: string;
+  units: number;
+  sqm: number | null;
+  sqmRange: { min: number; max: number } | null;
+  standardPrice: number | null;
+  bedrooms: number | null;
+  missingSize: number;
+  missingPrice: number;
+  buildings: string[];
+  exists: boolean;
+}
+
+export interface RoomTypePlan {
+  types: PlannedRoomType[];
+  skipped: { nonSellable: number; noType: number };
+  created: number;
+  applied: boolean;
+}
+
+/** apply=false คือดูแผนอย่างเดียว ไม่เขียนอะไร */
+export const generateRoomTypes = (projectId: string, apply: boolean) =>
+  apiFetch<{ data: RoomTypePlan }>(`/api/admin/projects/${encodeURIComponent(projectId)}/room-types/generate`, { method: 'POST', body: j({ apply }) }).then((r) => r.data);
+
 export const createRoomType = (projectId: string, body: Record<string, unknown>) => apiFetch<{ data: RoomTypeInfo }>(`/api/admin/projects/${encodeURIComponent(projectId)}/room-types`, { method: 'POST', body: j(body) });
 export const updateRoomType = (id: string, body: Record<string, unknown>) => apiFetch<{ data: RoomTypeInfo; applied: number }>(`/api/admin/room-types/${encodeURIComponent(id)}`, { method: 'PATCH', body: j(body) });
 export const deleteRoomType = (id: string) => apiFetch(`/api/admin/room-types/${encodeURIComponent(id)}`, { method: 'DELETE' });

@@ -73,7 +73,7 @@ export const ProjectStructure: React.FC<{ project: ProjectDetail; canManage: boo
                   {b.code && <span className="text-[10px] font-bold text-slate-400 uppercase">{b.code}</span>}
                   {b.type && <span className="text-[10px] font-bold text-slate-400">· {b.type}</span>}
                   <StatusPill active={b.status === 'active'} small />
-                  {b.planUrl && <span className="text-[10px] font-bold text-[#8a6d1d] inline-flex items-center gap-1"><MapIcon size={10} /> building plan</span>}
+                  {b.planUrl && <span className="text-[10px] font-bold text-[#8a6d1d] inline-flex items-center gap-1"><MapIcon size={10} /> layout reference</span>}
                 </div>
                 <div className="text-[11px] text-slate-500">{b.floors.length} floors · {b.units.total} units · {b.unitsPerFloor ? `${b.unitsPerFloor} units/floor` : 'units per floor not set'}</div>
               </div>
@@ -291,7 +291,7 @@ const BuildingModal: React.FC<{ projectId: string; building?: BuildingInfo; onCl
         <Field label="Units per floor" hint="Default when generating units"><input type="number" min={0} max={500} className={inputCls} value={form.unitsPerFloor} onChange={(e) => set('unitsPerFloor', Number(e.target.value))} /></Field>
         {!building && <label className="sm:col-span-2 flex items-center gap-2 text-xs font-bold text-slate-700"><input type="checkbox" checked={form.createFloors} onChange={(e) => set('createFloors', e.target.checked)} /> Create floors 1–{form.floorsCount || 0} now</label>}
         <Field label="Building image"><FileDrop accept={LOGO_ACCEPT} label="Upload building photo" hint="PNG · JPG · WebP" preview={image} onFile={async (f) => setImage(await makeThumbnail(await readAsDataUrl(f), 1200, f.type === 'image/jpeg' ? 'image/jpeg' : 'image/png'))} onClear={() => setImage(undefined)} /></Field>
-        <Field label="Building plan (overview)"><FileDrop accept={PLAN_ACCEPT} label="Upload building plan" hint="PNG · JPG · WebP · PDF" preview={plan} onFile={async (f) => setPlan((await preparePlanFile(f)).file)} onClear={() => setPlan(undefined)} /></Field>
+        <Field label="Layout Reference (room layout plan)" hint="แบบห้องแต่ละไทป์ของทั้งตึก — ขึ้นใต้ผังชั้นในหน้าจอง ใช้ได้ทุกชั้นของตึกนี้"><FileDrop accept={PLAN_ACCEPT} label="Upload room layout plan" hint="PNG · JPG · WebP · PDF" preview={plan} onFile={async (f) => setPlan((await preparePlanFile(f)).file)} onClear={() => setPlan(undefined)} /></Field>
       </div>
     </Modal>
   );

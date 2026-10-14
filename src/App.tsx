@@ -1037,7 +1037,7 @@ export default function App() {
         const index = indexUploadedPlans(data);
         setUploadedLoveitPlans(index);
         // ไม่มีแปลนที่อัปไว้เลยก็ไม่ต้อง re-render — หน้าเว็บใช้ไฟล์ใน public/ อยู่แล้ว
-        if (index.size) setUploadedPlanRevision((n) => n + 1);
+        if (index.floors.size || index.layouts.size) setUploadedPlanRevision((n) => n + 1);
       })
       // โหลดไม่ได้ก็ใช้ไฟล์ใน public/ ต่อไป ไม่ควรทำให้หน้าเว็บพัง
       .catch((e) => console.warn('[loveit] could not load uploaded floor plans:', e));

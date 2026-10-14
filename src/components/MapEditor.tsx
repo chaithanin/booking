@@ -3,7 +3,7 @@ import { Room } from '../types';
 import { ChevronLeft, Save, Copy, Target, Crosshair, Eye } from 'lucide-react';
 import { cn, APP_CACHE_BUSTER } from '../lib/utils';
 import { RoomDetailsModal } from './RoomDetailsModal';
-import { loveitFloorPlan, loveitRoomLayoutPlan } from '../lib/loveitPlans';
+import { loveitBuilding, loveitFloorPlan, loveitRoomLayoutPlan } from '../lib/loveitPlans';
 
 interface MapEditorProps {
   rooms: Room[];
@@ -49,7 +49,7 @@ export const MapEditor: React.FC<MapEditorProps> = ({
       });
     }
     return rooms.filter(r => {
-      const b = (selectedBuilding.match(/[A-D]/i)?.[0] || selectedBuilding).toUpperCase();
+      const b = loveitBuilding(selectedBuilding) ?? selectedBuilding.toUpperCase();
       const rb = String(r.Building || '').toUpperCase();
       return (rb === b || rb === `BUILDING ${b}`) && String(r.Floor) === String(selectedFloor);
     });
@@ -136,7 +136,7 @@ export const MapEditor: React.FC<MapEditorProps> = ({
   const backgroundUrl = (() => {
     if (activeProject === 'lumina') return "/LUMINA/Lumina.jpg";
     
-    const b = (selectedBuilding.match(/[A-D]/i)?.[0] || selectedBuilding).toUpperCase();
+    const b = loveitBuilding(selectedBuilding) ?? selectedBuilding.toUpperCase();
     const floorNum = parseInt(selectedFloor);
     
     const plan = loveitFloorPlan(b, floorNum);
@@ -149,7 +149,7 @@ export const MapEditor: React.FC<MapEditorProps> = ({
   })();
 
   const underlayUrl = (() => {
-    const b = (selectedBuilding.match(/[A-D]/i)?.[0] || selectedBuilding).toUpperCase();
+    const b = loveitBuilding(selectedBuilding) ?? selectedBuilding.toUpperCase();
     const f = parseInt(selectedFloor);
     const layout = loveitRoomLayoutPlan(b, f);
     if (layout) return layout;

@@ -102,6 +102,23 @@ try {
   const rooms = [...byId.values()];
   log(`โหลดห้องมา ${rooms.length} ห้อง (ใช้หาราคาเท่านั้น ไม่แก้ไขห้อง)`);
 
+  // ขนาดห้องที่มีอยู่จริงในระบบ แยกตามตึก — ไว้เทียบว่ารายการแบบห้องตรงกับข้อมูลไหม
+  const sizesPerBuilding = new Map();
+  for (const r of rooms) {
+    const b = String(r.Building ?? "").trim().toUpperCase();
+    const size = Math.round(Number(r.SizeValue ?? r.Size ?? 0));
+    if (!b || !(size > 0)) continue;
+    if (!sizesPerBuilding.has(b)) sizesPerBuilding.set(b, new Map());
+    const m = sizesPerBuilding.get(b);
+    m.set(size, (m.get(size) ?? 0) + 1);
+  }
+  console.log("\nขนาดห้องที่มีอยู่จริงในระบบ (ขนาด × จำนวนห้อง)");
+  for (const [b, m] of [...sizesPerBuilding].sort((x, y) => x[0].localeCompare(y[0]))) {
+    console.log(` ตึก ${b}:`, [...m].sort((x, y) => x[0] - y[0]).map(([sz, n]) => `${sz}×${n}`).join("  "));
+  }
+  const noSize = rooms.filter((r) => !(Number(r.SizeValue ?? r.Size ?? 0) > 0)).length;
+  if (noSize) console.log(` (อีก ${noSize} ห้องยังไม่ได้กรอกขนาด)`);
+
   const types = planLoveitTypes(rows, rooms);
   const perBuilding = new Map();
   for (const t of types) perBuilding.set(t.building, (perBuilding.get(t.building) ?? 0) + 1);
@@ -121,7 +138,15 @@ try {
   const noPrice = types.filter((t) => t.standardPrice === null);
   const noRooms = types.filter((t) => t.matchedRooms === 0);
   console.log("\n⚠ จำนวนห้องน้ำ: ฐานข้อมูลห้องไม่มีข้อมูลนี้ จึงส่ง 0 ทุกแบบ ต้องกรอกเองในหน้า Project Management");
-  if (noRooms.length) console.log(`⚠ ไม่มีห้องจริงที่ขนาดตรงกับ ${noRooms.length} แบบ: ${noRooms.map((t) => `${t.name} (${t.sqm})`).join(" · ")} — ขนาดในรายการอาจไม่ตรงกับที่กรอกไว้ในระบบ`);
+  if (noRooms.length) {
+    console.log(`⚠ ไม่มีห้องจริงที่ขนาดตรงกับ ${noRooms.length} แบบ — ขนาดในรายการไม่ตรงกับที่กรอกไว้ในระบบ`);
+    for (const t of noRooms) {
+      // ขนาดที่ใกล้ที่สุดในตึกนั้น ไว้ดูว่าเป็นเรื่องปัดเศษ หรือข้อมูลคนละชุดกันจริงๆ
+      const m = sizesPerBuilding.get(t.building.toUpperCase());
+      const near = m ? [...m.keys()].sort((a, b) => Math.abs(a - t.sqm) - Math.abs(b - t.sqm)).slice(0, 3) : [];
+      console.log(`   ${t.name} ต้องการ ${t.sqm} ตร.ม. · ขนาดที่ใกล้ที่สุดในตึก ${t.building}: ${near.length ? near.join(", ") : "ไม่มีข้อมูลขนาดเลย"}`);
+    }
+  }
   if (noPrice.length) console.log(`⚠ หาราคามาตรฐานไม่ได้ ${noPrice.length} แบบ จึงส่ง 0: ${noPrice.map((t) => t.name).join(" · ")}`);
 
   if (REPORT) {

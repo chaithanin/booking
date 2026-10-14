@@ -1,8 +1,8 @@
-import React, { useState } from 'react';
-import { Building2, ChevronDown, ChevronRight, Layers, Plus, Trash2, Upload, Pencil, Map as MapIcon, Wand2 } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { Building2, ChevronDown, ChevronRight, Layers, Plus, Trash2, Upload, Pencil, Map as MapIcon, Wand2, Eye, ImageOff, Copy } from 'lucide-react';
 import { cn } from '../../lib/utils';
-import { addFloors, createBuilding, deleteBuilding, deleteFloor, generateUnits, updateBuilding, updateFloor, uploadFloorPlan, type BuildingInfo, type FloorInfo, type ProjectDetail } from '../../services/projects';
-import { preparePlanFile, readAsDataUrl, makeThumbnail } from '../../lib/image';
+import { addFloors, copyFloorPlanFrom, createBuilding, deleteBuilding, deleteFloor, generateUnits, updateBuilding, updateFloor, uploadFloorPlan, type BuildingInfo, type FloorInfo, type ProjectDetail } from '../../services/projects';
+import { LOGO_ACCEPT, PLAN_ACCEPT, preparePlanFile, readAsDataUrl, makeThumbnail } from '../../lib/image';
 import { Field, FileDrop, Modal, StatusPill, btnDanger, btnGhost, btnPrimary, inputCls, useToast, Toast, CountRow } from './ui';
 
 /**
@@ -19,6 +19,15 @@ export const ProjectStructure: React.FC<{ project: ProjectDetail; canManage: boo
   const [unitsFor, setUnitsFor] = useState<{ building: BuildingInfo; floor: FloorInfo } | null>(null);
   const [editFloor, setEditFloor] = useState<{ building: BuildingInfo; floor: FloorInfo } | null>(null);
   const [uploadingFloor, setUploadingFloor] = useState<string | null>(null);
+  /** อัปโหลดเสร็จแล้วโชว์พรีวิวค้างไว้บนหน้านี้ ไม่เด้งเข้า editor เอง */
+  const [preview, setPreview] = useState<{ planId: string; label: string; version: number; fileUrl: string } | null>(null);
+  const [copyTo, setCopyTo] = useState<{ building: BuildingInfo; floor: FloorInfo } | null>(null);
+
+  /** ชั้นที่มีแปลนอยู่แล้วในโครงการนี้ — ใช้เป็นต้นทางให้ชั้นที่ผังเหมือนกันคัดลอกไป */
+  const planSources = useMemo(
+    () => project.buildings.flatMap((b) => b.floors.filter((f) => f.plan).map((f) => ({ building: b, floor: f }))),
+    [project.buildings],
+  );
 
   const uploadPlan = async (floor: FloorInfo, file: File) => {
     setUploadingFloor(floor.id);
@@ -26,7 +35,8 @@ export const ProjectStructure: React.FC<{ project: ProjectDetail; canManage: boo
       const p = await preparePlanFile(file);
       const r = await uploadFloorPlan(floor.id, { file: p.file, source: p.source, width: p.width, height: p.height });
       onChanged();
-      onOpenPlan(r.id, `Floor ${floor.label}: plan v${r.version} uploaded`); // toast แสดงที่หน้าแม่ (แผงนี้ถูกแทนด้วย editor)
+      ok(`Floor ${floor.label}: plan v${r.version} uploaded`);
+      setPreview({ planId: r.id, label: floor.label, version: r.version, fileUrl: r.fileUrl });
     } catch (e) { err(e); } finally { setUploadingFloor(null); }
   };
   const removeBuilding = async (b: BuildingInfo) => {
@@ -90,12 +100,22 @@ export const ProjectStructure: React.FC<{ project: ProjectDetail; canManage: boo
                     <div className="flex items-center gap-1 ml-auto">
                       {canManage && <button onClick={() => setUnitsFor({ building: b, floor: f })} className={btnGhost} title="Generate units for this floor"><Wand2 size={13} /> Units</button>}
                       {f.plan
-                        ? <button onClick={() => onOpenPlan(f.plan!.id)} className={cn(btnGhost, 'border-[#c9a84c] text-[#8a6d1d]')} title="Open floor plan editor"><MapIcon size={13} /> Floor Plan</button>
+                        ? <>
+                            <button onClick={() => setPreview({ planId: f.plan!.id, label: f.label, version: f.plan!.version, fileUrl: f.plan!.fileUrl })} className={btnGhost} title="Preview the plan image"><Eye size={13} /></button>
+                            <button onClick={() => onOpenPlan(f.plan!.id)} className={cn(btnGhost, 'border-[#c9a84c] text-[#8a6d1d]')} title="Open floor plan editor"><MapIcon size={13} /> Floor Plan</button>
+                          </>
                         : canManage && (
-                          <label className={cn(btnGhost, 'cursor-pointer')} title="Upload floor plan (PNG/JPG/SVG/WebP/PDF)">
-                            <Upload size={13} /> {uploadingFloor === f.id ? 'Uploading…' : 'Upload plan'}
-                            <input type="file" accept="image/png,image/jpeg,image/svg+xml,image/webp,application/pdf" className="hidden" disabled={!!uploadingFloor} onChange={(e) => { const file = e.target.files?.[0]; if (file) uploadPlan(f, file); e.target.value = ''; }} />
-                          </label>
+                          <>
+                            <label className={cn(btnGhost, 'cursor-pointer')} title="Upload floor plan (PNG/JPG/WebP/PDF)">
+                              <Upload size={13} /> {uploadingFloor === f.id ? 'Uploading…' : 'Upload plan'}
+                              <input type="file" accept={PLAN_ACCEPT} className="hidden" disabled={!!uploadingFloor} onChange={(e) => { const file = e.target.files?.[0]; if (file) uploadPlan(f, file); e.target.value = ''; }} />
+                            </label>
+                            {planSources.length > 0 && (
+                              <button onClick={() => setCopyTo({ building: b, floor: f })} className={btnGhost} title="Use the same plan as another floor (copies the image and unit areas)">
+                                <Copy size={13} /> Same as…
+                              </button>
+                            )}
+                          </>
                         )}
                       {canManage && <button onClick={() => setEditFloor({ building: b, floor: f })} className={btnGhost} title="Edit floor"><Pencil size={13} /></button>}
                       {canManage && <button onClick={() => removeFloor(f)} className={cn(btnGhost, 'text-rose-600 border-rose-200 hover:border-rose-500')} title="Delete floor"><Trash2 size={13} /></button>}
@@ -113,7 +133,136 @@ export const ProjectStructure: React.FC<{ project: ProjectDetail; canManage: boo
       {addFloorsFor && <FloorsModal building={addFloorsFor} onClose={() => setAddFloorsFor(null)} onDone={(m) => { ok(m); setAddFloorsFor(null); onChanged(); }} onError={err} />}
       {editFloor && <FloorEditModal floor={editFloor.floor} onClose={() => setEditFloor(null)} onDone={(m) => { ok(m); setEditFloor(null); onChanged(); }} onError={err} />}
       {unitsFor && <UnitsModal project={project} building={unitsFor.building} floor={unitsFor.floor} onClose={() => setUnitsFor(null)} onDone={(m) => { ok(m); setUnitsFor(null); onChanged(); }} onError={err} />}
+      {copyTo && (
+        <CopyPlanModal
+          target={copyTo}
+          sources={planSources.filter((s) => s.floor.id !== copyTo.floor.id)}
+          onClose={() => setCopyTo(null)}
+          onDone={(msg, planId, label, version, fileUrl) => { ok(msg); setCopyTo(null); onChanged(); setPreview({ planId, label, version, fileUrl }); }}
+          onError={err}
+        />
+      )}
+      {preview && (
+        <PlanPreview
+          {...preview}
+          onClose={() => setPreview(null)}
+          onEdit={() => { const id = preview.planId; setPreview(null); onOpenPlan(id); }}
+        />
+      )}
     </div>
+  );
+};
+
+/**
+ * เลือกชั้นต้นทางเพื่อคัดลอกแปลนมา — สำหรับชั้นที่ผังเหมือนกัน (LOVEIT ตึก A ชั้น 3–8)
+ *
+ * คัดลอกทั้งรูปและกรอบห้อง แล้วเซิร์ฟเวอร์แปลงเลขห้องให้ตรงชั้นปลายทาง
+ * (A301 → A401) โดยจับคู่ตามตำแหน่งในรายการเลขห้องที่เรียงแล้ว ไม่ได้แกะเลขชั้นออกจากรหัส
+ */
+const CopyPlanModal: React.FC<{
+  target: { building: BuildingInfo; floor: FloorInfo };
+  sources: { building: BuildingInfo; floor: FloorInfo }[];
+  onClose: () => void;
+  onDone: (msg: string, planId: string, label: string, version: number, fileUrl: string) => void;
+  onError: (e: unknown) => void;
+}> = ({ target, sources, onClose, onDone, onError }) => {
+  // ชั้นในตึกเดียวกันขึ้นก่อน เพราะผังเหมือนกันแน่กว่าข้ามตึก
+  const ordered = useMemo(() => {
+    const same = sources.filter((s) => s.building.id === target.building.id);
+    const other = sources.filter((s) => s.building.id !== target.building.id);
+    return [...same, ...other];
+  }, [sources, target.building.id]);
+  const [from, setFrom] = useState(ordered[0]?.floor.id ?? '');
+  const [busy, setBusy] = useState(false);
+  const picked = ordered.find((s) => s.floor.id === from);
+
+  const submit = async () => {
+    if (!from) return;
+    setBusy(true);
+    try {
+      const r = await copyFloorPlanFrom(target.floor.id, from);
+      const note = r.unmapped.length ? ` · ${r.unmapped.length} areas left unassigned` : '';
+      onDone(
+        `Floor ${target.floor.label}: copied plan from floor ${r.from.label} · ${r.mapped}/${r.shapes} unit areas mapped${note}`,
+        r.data.id, target.floor.label, r.data.version, r.data.fileUrl,
+      );
+    } catch (e) { onError(e); } finally { setBusy(false); }
+  };
+
+  return (
+    <Modal
+      title={`Floor ${target.floor.label} · use the same plan as…`}
+      onClose={onClose}
+      footer={<><button onClick={onClose} className={btnGhost}>Cancel</button><button onClick={submit} disabled={busy || !from} className={btnPrimary}><Copy size={14} /> {busy ? 'Copying…' : 'Copy plan'}</button></>}
+    >
+      <Field label="Copy the plan from this floor" required>
+        <select className={inputCls} value={from} onChange={(e) => setFrom(e.target.value)}>
+          {ordered.map((s) => (
+            <option key={s.floor.id} value={s.floor.id}>
+              {s.building.name} · Floor {s.floor.label} (plan v{s.floor.plan?.version} · {s.floor.plan?.shapesCount ?? 0} unit areas)
+            </option>
+          ))}
+        </select>
+      </Field>
+      <div className="mt-3 rounded-xl bg-slate-50 border border-slate-200 p-3 text-[11px] text-slate-600 space-y-1">
+        <p>คัดลอก<b>รูปแปลนและกรอบห้องทั้งหมด</b> แล้วเปลี่ยนเลขห้องให้เป็นของชั้น {target.floor.label} ให้เอง</p>
+        <p>
+          ชั้น {target.floor.label} มี <b>{target.floor.units.total} ห้อง</b>
+          {picked ? <> · ชั้นต้นทางมีกรอบห้อง <b>{picked.floor.plan?.shapesCount ?? 0} กรอบ</b></> : null}
+          {picked && (picked.floor.plan?.shapesCount ?? 0) > target.floor.units.total
+            ? ' — กรอบที่เกินจำนวนห้องจะถูกปล่อยว่างไว้ให้ไปผูกเองใน editor'
+            : ''}
+        </p>
+        <p className="text-slate-500">เป็นการ<b>คัดลอก</b> ไม่ใช่ลิงก์ — แก้แปลนชั้นนี้ทีหลังได้อิสระ ไม่กระทบชั้นต้นทาง</p>
+      </div>
+    </Modal>
+  );
+};
+
+/**
+ * พรีวิวแปลนชั้นแบบป๊อปอัป — อัปโหลดเสร็จแล้วเห็นรูปทันทีบนหน้าเดิม ไม่เด้งเข้า editor เอง
+ *
+ * มี onError ของ <img> ด้วย เพราะเดิมถ้า URL โหลดไม่ขึ้น (เช่น bucket ไม่ได้เปิดอ่านสาธารณะ
+ * หรือไฟล์ถูกลบ) พื้นที่รูปจะว่างเปล่าเงียบๆ ไม่มีอะไรบอกว่าทำไม — หาสาเหตุไม่ได้เลย
+ */
+const PlanPreview: React.FC<{
+  label: string; version: number; fileUrl: string; onClose: () => void; onEdit: () => void;
+}> = ({ label, version, fileUrl, onClose, onEdit }) => {
+  const [broken, setBroken] = useState(false);
+  const where = (() => {
+    if (fileUrl.startsWith('data:')) return 'ฝังในฐานข้อมูล (ยังไม่ได้ตั้ง GCS_BUCKET)';
+    try { return new URL(fileUrl, window.location.origin).host; } catch { return fileUrl.slice(0, 60); }
+  })();
+
+  return (
+    <Modal
+      title={`Floor ${label} · plan v${version}`}
+      width="max-w-4xl"
+      onClose={onClose}
+      footer={<><button onClick={onClose} className={btnGhost}>Close</button><button onClick={onEdit} className={btnPrimary}><MapIcon size={14} /> Open editor to map units</button></>}
+    >
+      {broken ? (
+        <div className="rounded-2xl border-2 border-dashed border-rose-300 bg-rose-50/60 p-8 text-center">
+          <ImageOff size={28} className="mx-auto text-rose-400" />
+          <p className="mt-2 text-sm font-bold text-rose-800">อัปโหลดสำเร็จ แต่เบราว์เซอร์โหลดรูปไม่ขึ้น</p>
+          <p className="mt-1 text-xs text-rose-700/80">
+            ไฟล์ถูกบันทึกแล้ว แต่ที่อยู่รูปเปิดไม่ได้ — มักเป็นเพราะ bucket ไม่ได้เปิดอ่านสาธารณะ
+            (ต้องมี <span className="font-mono">allUsers:objectViewer</span>) หรือไฟล์ถูกลบไปแล้ว
+          </p>
+          <p className="mt-2 text-[11px] font-mono text-rose-600 break-all">{where}</p>
+        </div>
+      ) : (
+        <img
+          src={fileUrl}
+          alt={`Floor ${label} plan`}
+          className="w-full h-auto rounded-xl border border-slate-200 bg-white"
+          onError={() => setBroken(true)}
+        />
+      )}
+      <p className="text-[11px] text-slate-500 mt-2">
+        แปลนถูกบันทึกแล้ว ขั้นต่อไปคือเข้า editor เพื่อลากกรอบผูกกับเลขห้อง ทำตอนไหนก็ได้
+      </p>
+    </Modal>
   );
 };
 
@@ -141,8 +290,8 @@ const BuildingModal: React.FC<{ projectId: string; building?: BuildingInfo; onCl
         <Field label="Number of floors" hint={building ? 'Add or remove floors from the building list' : 'Floors 1..N are created automatically'}><input type="number" min={0} max={300} className={inputCls} value={form.floorsCount} onChange={(e) => set('floorsCount', Number(e.target.value))} /></Field>
         <Field label="Units per floor" hint="Default when generating units"><input type="number" min={0} max={500} className={inputCls} value={form.unitsPerFloor} onChange={(e) => set('unitsPerFloor', Number(e.target.value))} /></Field>
         {!building && <label className="sm:col-span-2 flex items-center gap-2 text-xs font-bold text-slate-700"><input type="checkbox" checked={form.createFloors} onChange={(e) => set('createFloors', e.target.checked)} /> Create floors 1–{form.floorsCount || 0} now</label>}
-        <Field label="Building image"><FileDrop accept="image/png,image/jpeg,image/webp,image/svg+xml" label="Upload building photo" hint="PNG · JPG · WebP · SVG" preview={image} onFile={async (f) => setImage(await makeThumbnail(await readAsDataUrl(f), 1200, f.type === 'image/jpeg' ? 'image/jpeg' : 'image/png'))} onClear={() => setImage(undefined)} /></Field>
-        <Field label="Building plan (overview)"><FileDrop accept="image/png,image/jpeg,image/webp,image/svg+xml,application/pdf" label="Upload building plan" hint="PNG · JPG · SVG · WebP · PDF" preview={plan} onFile={async (f) => setPlan((await preparePlanFile(f)).file)} onClear={() => setPlan(undefined)} /></Field>
+        <Field label="Building image"><FileDrop accept={LOGO_ACCEPT} label="Upload building photo" hint="PNG · JPG · WebP" preview={image} onFile={async (f) => setImage(await makeThumbnail(await readAsDataUrl(f), 1200, f.type === 'image/jpeg' ? 'image/jpeg' : 'image/png'))} onClear={() => setImage(undefined)} /></Field>
+        <Field label="Building plan (overview)"><FileDrop accept={PLAN_ACCEPT} label="Upload building plan" hint="PNG · JPG · WebP · PDF" preview={plan} onFile={async (f) => setPlan((await preparePlanFile(f)).file)} onClear={() => setPlan(undefined)} /></Field>
       </div>
     </Modal>
   );

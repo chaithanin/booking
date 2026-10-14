@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Save, Trash2, Undo2, Square, Pentagon, MousePointer2 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { updateProject, type PlanShape, type ProjectDetail, type SitePlanShape } from '../../services/projects';
-import { preparePlanFile } from '../../lib/image';
+import { PLAN_ACCEPT, preparePlanFile } from '../../lib/image';
 import { ClickableFloorPlan } from './ClickableFloorPlan';
 import { FileDrop, btnGhost, btnPrimary, inputCls, useToast, Toast } from './ui';
 
@@ -60,7 +60,7 @@ export const SitePlanPanel: React.FC<{ project: ProjectDetail; canManage: boolea
       <div className="space-y-3">
         <Toast toast={toast} />
         <p className="text-xs text-slate-500">Upload the project site plan (master plan), then draw an area for each building so buyers can click a building → floor → unit.</p>
-        {canManage ? <FileDrop accept="image/png,image/jpeg,image/svg+xml,image/webp,application/pdf" label={busy ? 'Uploading…' : 'Upload site plan'} hint="PNG · JPG · SVG · WebP · PDF (first page)" onFile={upload} busy={busy} /> : <p className="text-sm text-slate-400">No site plan uploaded.</p>}
+        {canManage ? <FileDrop accept={PLAN_ACCEPT} label={busy ? 'Uploading…' : 'Upload site plan'} hint="PNG · JPG · WebP · PDF (first page)" onFile={upload} busy={busy} /> : <p className="text-sm text-slate-400">No site plan uploaded.</p>}
       </div>
     );
   }
@@ -74,7 +74,7 @@ export const SitePlanPanel: React.FC<{ project: ProjectDetail; canManage: boolea
               <button key={id} onClick={() => { setTool(id); setDraft([]); }} className={cn(btnGhost, tool === id && 'bg-slate-900 text-white border-slate-900')}>{icon} {label}</button>
             ))}
             <button onClick={() => setHistory((h) => { if (!h.length) return h; setShapes(h[h.length - 1]); setDirty(true); return h.slice(0, -1); })} disabled={!history.length} className={btnGhost}><Undo2 size={13} /></button>
-            <label className={cn(btnGhost, 'cursor-pointer')}>Replace image<input type="file" accept="image/png,image/jpeg,image/svg+xml,image/webp,application/pdf" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = ''; }} /></label>
+            <label className={cn(btnGhost, 'cursor-pointer')}>Replace image<input type="file" accept={PLAN_ACCEPT} className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = ''; }} /></label>
             <button onClick={save} disabled={busy || !dirty} className={cn(btnPrimary, 'ml-auto')}><Save size={13} /> {busy ? 'Saving…' : 'Save areas'}</button>
           </>
         )}

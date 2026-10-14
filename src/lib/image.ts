@@ -4,8 +4,21 @@
  * - PDF: เรนเดอร์หน้าแรกเป็น PNG ด้วย pdf.js (โหลดแบบ lazy เฉพาะเมื่อใช้)
  */
 
-export const LOGO_MIMES = ['image/png', 'image/jpeg', 'image/svg+xml', 'image/webp'];
+/**
+ * ชนิดไฟล์ที่อัปโหลดได้ — **ต้องตรงกับ ASSET_MIMES ของเซิร์ฟเวอร์** (server/lib/storage.ts)
+ * มีเทสคุมไว้ที่ src/lib/image.test.ts ว่าทุกชนิดที่หน้าเว็บเปิดให้เลือก เซิร์ฟเวอร์รับจริง
+ *
+ * **ไม่มี SVG** — เซิร์ฟเวอร์ปฏิเสธ image/svg+xml ทุกเส้นทางโดยตั้งใจ เพราะ bucket เปิดอ่านสาธารณะ
+ * และ SVG รันสคริปต์ได้ คนที่มีสิทธิ์อัปโหลดรูปจะโฮสต์เนื้อหาที่ทำงานได้บนโดเมนของ Google
+ * ก่อนหน้านี้หน้าเว็บเปิดให้เลือก SVG ทั้งที่อัปแล้วเซิร์ฟเวอร์ตีกลับ 400 ทุกครั้ง
+ * และข้อความ error ยังบอกว่า SVG ใช้ได้ ทำให้หาสาเหตุไม่เจอว่าทำไมรูปไม่ขึ้น
+ */
+export const LOGO_MIMES = ['image/png', 'image/jpeg', 'image/webp'];
 export const PLAN_MIMES = [...LOGO_MIMES, 'application/pdf'];
+
+/** ใส่ใน accept ของ <input type="file"> ได้ตรงๆ */
+export const LOGO_ACCEPT = LOGO_MIMES.join(',');
+export const PLAN_ACCEPT = PLAN_MIMES.join(',');
 
 export const readAsDataUrl = (file: Blob): Promise<string> =>
   new Promise((resolve, reject) => {
@@ -69,7 +82,7 @@ export async function preparePlanFile(file: File): Promise<{ file: string; sourc
     const png = await pdfFirstPageToPng(file);
     return { file: png.dataUrl, source: await readAsDataUrl(file), width: png.width, height: png.height, mime: 'image/png' };
   }
-  if (!PLAN_MIMES.includes(file.type)) throw new Error('Use PNG, JPG, SVG, WebP or PDF');
+  if (!PLAN_MIMES.includes(file.type)) throw new Error('Use PNG, JPG, WebP or PDF');
   const dataUrl = await readAsDataUrl(file);
   const size = await imageSize(dataUrl).catch(() => ({ width: 0, height: 0 }));
   return { file: dataUrl, ...size, mime: file.type };

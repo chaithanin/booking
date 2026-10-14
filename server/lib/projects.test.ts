@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildingResolver, bookingStatusFromUnified, countUnits, generateUnitCodes, normalizeSettings, sanitizeShapes, suggestProjectCode, summarizeTypeUsage, unifiedStatus } from "./projects";
+import { buildingResolver, bookingStatusFromUnified, compareUnitCodes, copyPlanShapes, countUnits, generateUnitCodes, normalizeSettings, sanitizeShapes, suggestProjectCode, summarizeTypeUsage, unifiedStatus } from "./projects";
 
 describe("unified status", () => {
   it("maps booking statuses to the shared codes", () => {
@@ -151,5 +151,76 @@ describe("summarizeTypeUsage", () => {
       room({ type: "Studio" }),
     ]);
     expect(usage.get("studio")).toMatchObject({ units: 3, available: 1 });
+  });
+});
+
+describe("compareUnitCodes", () => {
+  it("เรียงแบบตัวเลข ไม่ใช่แบบข้อความ", () => {
+    expect(["A310", "A33", "A3"].sort(compareUnitCodes)).toEqual(["A3", "A33", "A310"]);
+    // Marina: 927 ชั้น 9 มาก่อน 1004 ชั้น 10 — เรียงแบบข้อความจะได้ 1004 ก่อน
+    expect(["1004", "927"].sort(compareUnitCodes)).toEqual(["927", "1004"]);
+  });
+  it("เลขเท่ากันเรียงตามข้อความ ให้ผลเหมือนกันทุกครั้ง", () => {
+    expect(["B101", "A101"].sort(compareUnitCodes)).toEqual(["A101", "B101"]);
+  });
+});
+
+describe("copyPlanShapes", () => {
+  const shape = (id: string, room: string, y = 10) => ({
+    id, room, type: "rect" as const, points: [{ x: 1, y }, { x: 9, y: y + 8 }], label: { x: 5, y: y + 4 },
+  });
+  // ชั้น 3 ของ LOVEIT ตึก A — ผังเดียวกับชั้น 4–8
+  const floor3 = [shape("s1", "A301", 10), shape("s2", "A302", 10), shape("s3", "A303", 30)];
+  const codes3 = ["A301", "A302", "A303"];
+  const codes4 = ["A401", "A402", "A403"];
+
+  it("คัดลอกเลขห้องตามตำแหน่งในรายการที่เรียงแล้ว", () => {
+    const r = copyPlanShapes(floor3, codes3, codes4);
+    expect(r.shapes.map((s) => s.room)).toEqual(["A401", "A402", "A403"]);
+    expect(r.mapped).toBe(3);
+    expect(r.unmapped).toEqual([]);
+  });
+
+  it("คงรูปร่างและพิกัดเดิมไว้ทุกจุด — ผังเหมือนกันจึงไม่ต้องวาดใหม่", () => {
+    const r = copyPlanShapes(floor3, codes3, codes4);
+    expect(r.shapes[0].points).toEqual(floor3[0].points);
+    expect(r.shapes[0].label).toEqual(floor3[0].label);
+    expect(r.shapes[0].type).toBe("rect");
+    expect(r.shapes[0].id).toBe("s1");
+  });
+
+  it("ไม่สนตัวพิมพ์และช่องว่างในรหัสห้อง", () => {
+    const r = copyPlanShapes([shape("s1", " a301 ")], ["A301"], ["A401"]);
+    expect(r.shapes[0].room).toBe("A401");
+  });
+
+  it("ชั้นปลายทางมีห้องน้อยกว่า → ปล่อยเลขห้องว่าง ไม่ใส่เลขผิด", () => {
+    // ใส่เลขผิดอันตรายกว่าปล่อยว่าง เพราะลูกค้าจะกดดูผิดห้องโดยไม่มีใครรู้
+    const r = copyPlanShapes(floor3, codes3, ["A401", "A402"]);
+    expect(r.shapes.map((s) => s.room)).toEqual(["A401", "A402", ""]);
+    expect(r.mapped).toBe(2);
+    expect(r.unmapped).toEqual(["A303"]);
+  });
+
+  it("ชั้นปลายทางมีห้องมากกว่า → คัดลอกได้เท่าที่มีรูปร่าง ส่วนที่เหลือไปวาดเพิ่มเอง", () => {
+    const r = copyPlanShapes(floor3, codes3, ["A401", "A402", "A403", "A404"]);
+    expect(r.shapes.map((s) => s.room)).toEqual(["A401", "A402", "A403"]);
+    expect(r.mapped).toBe(3);
+  });
+
+  it("รูปร่างที่ยังไม่ผูกเลขห้องอยู่แล้ว คงว่างไว้ ไม่นับเป็น unmapped", () => {
+    const r = copyPlanShapes([shape("s1", "A301"), shape("s2", "")], codes3, codes4);
+    expect(r.shapes.map((s) => s.room)).toEqual(["A401", ""]);
+    expect(r.unmapped).toEqual([]);
+  });
+
+  it("รหัสห้องซ้ำในรายการต้นทางไม่ทำให้การจับคู่เลื่อน", () => {
+    const r = copyPlanShapes([shape("s1", "A301"), shape("s2", "A302")], ["A301", "A301", "A302"], codes4);
+    expect(r.shapes.map((s) => s.room)).toEqual(["A401", "A402"]);
+  });
+
+  it("ไม่มีรูปร่างหรือไม่มีห้องเลยก็ไม่พัง", () => {
+    expect(copyPlanShapes([], codes3, codes4).shapes).toEqual([]);
+    expect(copyPlanShapes(floor3, [], []).shapes.map((s) => s.room)).toEqual(["", "", ""]);
   });
 });

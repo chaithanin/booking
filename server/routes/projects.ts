@@ -7,7 +7,7 @@ import { inspectDataUri, persistAsset } from "../lib/storage";
 import { canonicalProjectName, disambiguateRoomCodes, normalizeImportRow, normalizeStatus } from "../lib/rooms";
 import {
   DEFAULT_PROJECT_SETTINGS, PROJECT_TYPES, bookingStatusFromUnified, buildingResolver, countUnits, defaultFloorPrefix, floorLabel, generateUnitCodes,
-  normalizeSettings, sanitizeShapes, suggestProjectCode, summarizeTypeUsage, unifiedStatus, type PlanShape,
+  copyPlanShapes, isNonSellableUnit, normalizeSettings, sanitizeShapes, suggestProjectCode, summarizeTypeUsage, unifiedStatus, type PlanShape,
 } from "../lib/projects";
 
 /**
@@ -104,7 +104,7 @@ async function storeAsset(prefix: string, key: string, value: string | undefined
   const v = value.trim();
   if (!v) return "";
   if (/^https?:\/\//i.test(v) || v.startsWith("/")) return v.slice(0, 2000);
-  if (!inspectDataUri(v)) throw new Error("Unsupported file: use PNG, JPG, SVG, WebP or PDF up to 15 MB");
+  if (!inspectDataUri(v)) throw new Error("Unsupported file: use PNG, JPG, WebP or PDF up to 15 MB");
   return persistAsset(prefix, key, v);
 }
 
@@ -591,7 +591,7 @@ projectsRouter.get("/api/admin/floor-plans/:id", view, async (req, res) => {
   });
 });
 
-/** อัปโหลดแปลนชั้นเวอร์ชันใหม่ (PNG/JPG/SVG/WebP; PDF ให้ฝั่ง client แปลงหน้าแรกเป็นรูปแล้วส่ง source มาด้วย) */
+/** อัปโหลดแปลนชั้นเวอร์ชันใหม่ (PNG/JPG/WebP; PDF ให้ฝั่ง client แปลงหน้าแรกเป็นรูปแล้วส่ง source มาด้วย — SVG ไม่รับ ดู ASSET_MIMES) */
 projectsRouter.post("/api/admin/floors/:id/plan", manage, async (req: AuthedRequest, res) => {
   const f = await prisma.floor.findUnique({ where: { id: String(req.params.id) }, include: { building: { include: { project: true } } } });
   if (!f) return res.status(404).json({ error: "Floor not found" });
@@ -599,7 +599,7 @@ projectsRouter.post("/api/admin/floors/:id/plan", manage, async (req: AuthedRequ
   if (!parsed.success) return bad(res, parsed.error);
   const b = parsed.data;
   const info = inspectDataUri(b.file);
-  if (!info && !/^https?:\/\//i.test(b.file)) return res.status(400).json({ error: "Unsupported file: use PNG, JPG, SVG, WebP or PDF up to 15 MB" });
+  if (!info && !/^https?:\/\//i.test(b.file)) return res.status(400).json({ error: "Unsupported file: use PNG, JPG, WebP or PDF up to 15 MB" });
   if (info?.mime === "application/pdf") return res.status(400).json({ error: "Send the PDF's first page as an image in `file` and the PDF itself in `source`" });
   const last = await prisma.floorPlan.findFirst({ where: { floorId: f.id }, orderBy: { version: "desc" } });
   const key = `${f.building.project.code}_${f.building.code || f.building.name}_F${f.label}`;
@@ -617,6 +617,77 @@ projectsRouter.post("/api/admin/floors/:id/plan", manage, async (req: AuthedRequ
 });
 
 /** บันทึกพิกัดห้องบนแปลน */
+/**
+ * POST /api/admin/floors/:id/plan/copy — คัดลอกแปลนจากชั้นอื่นที่ผังเหมือนกัน
+ * body: { fromFloorId }
+ *
+ * LOVEIT ตึก A ชั้น 3–8 ผังเดียวกันหมด เดิมต้องอัปโหลดรูปเดิมซ้ำ 6 รอบ
+ * แล้วลากกรอบผูกเลขห้องใหม่ทุกชั้น ชั้นละ 24 กรอบ
+ *
+ * ทำเป็น "คัดลอก" ไม่ใช่ "อ้างอิงแบบมีชีวิต" ตั้งใจ เพราะ shapes เก็บ**เลขห้องของชั้นนั้น**
+ * ถ้าชั้น 4 อ้างอิงแปลนของชั้น 3 ตรงๆ หน้าเว็บจะโชว์เลขห้องของชั้น 3 บนชั้น 4 ซึ่งผิด
+ * คัดลอกแล้วแปลงเลขห้องให้ตรงชั้นปลายทาง จึงได้แปลนของตัวเองที่แก้ต่อได้อิสระ
+ */
+projectsRouter.post("/api/admin/floors/:id/plan/copy", manage, async (req: AuthedRequest, res) => {
+  const target = await prisma.floor.findUnique({ where: { id: String(req.params.id) }, include: { building: { include: { project: true } } } });
+  if (!target) return res.status(404).json({ error: "Floor not found" });
+  const parsed = z.object({ fromFloorId: str(40).min(1) }).safeParse(req.body ?? {});
+  if (!parsed.success) return bad(res, parsed.error);
+  if (parsed.data.fromFloorId === target.id) return res.status(400).json({ error: "Pick a different floor to copy from" });
+
+  const source = await prisma.floor.findUnique({ where: { id: parsed.data.fromFloorId }, include: { building: { include: { project: true } } } });
+  if (!source) return res.status(404).json({ error: "Source floor not found" });
+  // ข้ามโครงการไม่ได้ — เลขห้องและผังคนละชุดกันคนละโครงการ
+  if (source.building.projectId !== target.building.projectId) return res.status(400).json({ error: "Can only copy a plan from a floor in the same project" });
+
+  const sourcePlan = await prisma.floorPlan.findFirst({ where: { floorId: source.id }, orderBy: { version: "desc" } });
+  if (!sourcePlan) return res.status(400).json({ error: `Floor ${source.label} has no plan to copy` });
+
+  // เลขห้องของสองชั้น ใช้จับคู่ตามตำแหน่งในรายการที่เรียงแล้ว
+  const roomsOfFloor = (projectName: string, buildingName: string, label: string) =>
+    prisma.room.findMany({
+      where: { project: { equals: projectName, mode: "insensitive" }, building: { equals: buildingName, mode: "insensitive" }, floor: label },
+      select: { room: true, type: true },
+    });
+  const [srcRooms, dstRooms] = await Promise.all([
+    roomsOfFloor(source.building.project.name, source.building.name, source.label),
+    roomsOfFloor(target.building.project.name, target.building.name, target.label),
+  ]);
+  // ล็อบบี้ไม่อยู่บนผังขาย จึงไม่เอามาร่วมจับคู่ (เกณฑ์เดียวกับ countUnits)
+  const sellable = (list: { room: string; type: string }[]) => list.filter((r) => !isNonSellableUnit(r)).map((r) => r.room);
+
+  const copied = copyPlanShapes(
+    (sourcePlan.shapes as unknown as PlanShape[] | undefined) ?? [],
+    sellable(srcRooms),
+    sellable(dstRooms),
+  );
+
+  const last = await prisma.floorPlan.findFirst({ where: { floorId: target.id }, orderBy: { version: "desc" } });
+  const row = await prisma.floorPlan.create({
+    data: {
+      projectId: target.building.projectId,
+      buildingId: target.building.id,
+      floorId: target.id,
+      version: (last?.version ?? 0) + 1,
+      fileUrl: sourcePlan.fileUrl,
+      sourceUrl: sourcePlan.sourceUrl,
+      mime: sourcePlan.mime,
+      width: sourcePlan.width,
+      height: sourcePlan.height,
+      shapes: copied.shapes as unknown as Prisma.InputJsonValue,
+      createdBy: who(req),
+    },
+  });
+  res.status(201).json({
+    status: "success",
+    data: { id: row.id, version: row.version, fileUrl: row.fileUrl, shapes: copied.shapes },
+    from: { floorId: source.id, label: source.label, building: source.building.name, version: sourcePlan.version },
+    mapped: copied.mapped,
+    unmapped: copied.unmapped,
+    shapes: copied.shapes.length,
+  });
+});
+
 projectsRouter.patch("/api/admin/floor-plans/:id", manage, async (req, res) => {
   const p = await prisma.floorPlan.findUnique({ where: { id: String(req.params.id) } });
   if (!p) return res.status(404).json({ error: "Floor plan not found" });

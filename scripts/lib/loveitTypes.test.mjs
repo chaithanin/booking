@@ -92,3 +92,43 @@ describe("planLoveitTypes", () => {
     expect(mode([30, 40])).toBe(30);
   });
 });
+
+describe("จับคู่ราคาแบบยอมขนาดคลาด (ตึก C/D ในระบบเพี้ยน 1–2 ตร.ม.)", () => {
+  const rows = [{ building: "C", type: "TYPE 007", sqm: 50, bedrooms: 2 }];
+  const rooms = [
+    { Building: "C", SizeValue: 51, PriceTC: 5_000_000 },
+    { Building: "C", SizeValue: 51, PriceTC: 5_000_000 },
+    { Building: "C", SizeValue: 49, PriceTC: 4_000_000 },
+  ];
+
+  it("ไม่ยอมคลาดเลยถ้าไม่ได้สั่ง — ของเดิมไม่เปลี่ยนพฤติกรรม", () => {
+    const [t] = planLoveitTypes(rows, rooms);
+    expect(t.matchedSize).toBeNull();
+    expect(t.standardPrice).toBeNull();
+    expect(t.matchedRooms).toBe(0);
+  });
+
+  it("ยอมคลาดแล้วใช้ขนาดที่ใกล้ที่สุดในตึกนั้น", () => {
+    const [t] = planLoveitTypes(rows, rooms, { tolerance: 2 });
+    expect(t.matchedSize).toBe(49); // 49 กับ 51 ห่างเท่ากัน เสมอกันเลือกค่าน้อยกว่าเพื่อให้ผลคงที่
+    expect(t.standardPrice).toBe(4_000_000);
+    expect(t.sqm).toBe(50); // ขนาดที่บันทึกยังเป็นของรายการจริงเสมอ
+  });
+
+  it("ขนาดตรงเป๊ะชนะขนาดใกล้เคียงเสมอ", () => {
+    const [t] = planLoveitTypes(rows, [...rooms, { Building: "C", SizeValue: 50, PriceTC: 7_000_000 }], { tolerance: 2 });
+    expect(t.matchedSize).toBe(50);
+    expect(t.standardPrice).toBe(7_000_000);
+  });
+
+  it("เกินพิสัยที่ยอมได้ก็ยังไม่จับคู่ — D TYPE 009 (76) ที่ใกล้สุดคือ 62", () => {
+    const [t] = planLoveitTypes([{ building: "D", type: "TYPE 009", sqm: 76, bedrooms: 2 }], [{ Building: "D", SizeValue: 62, PriceTC: 1 }], { tolerance: 2 });
+    expect(t.matchedSize).toBeNull();
+    expect(t.standardPrice).toBeNull();
+  });
+
+  it("ไม่ข้ามไปหยิบห้องของตึกอื่นมาแม้ขนาดจะตรง", () => {
+    const [t] = planLoveitTypes(rows, [{ Building: "A", SizeValue: 50, PriceTC: 9 }], { tolerance: 2 });
+    expect(t.matchedSize).toBeNull();
+  });
+});

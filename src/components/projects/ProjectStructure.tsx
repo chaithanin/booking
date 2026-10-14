@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
-import { Building2, ChevronDown, ChevronRight, Layers, Plus, Trash2, Upload, Pencil, Map as MapIcon, Wand2, Eye, ImageOff } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { Building2, ChevronDown, ChevronRight, Layers, Plus, Trash2, Upload, Pencil, Map as MapIcon, Wand2, Eye, ImageOff, Copy } from 'lucide-react';
 import { cn } from '../../lib/utils';
-import { addFloors, createBuilding, deleteBuilding, deleteFloor, generateUnits, updateBuilding, updateFloor, uploadFloorPlan, type BuildingInfo, type FloorInfo, type ProjectDetail } from '../../services/projects';
+import { addFloors, copyFloorPlanFrom, createBuilding, deleteBuilding, deleteFloor, generateUnits, updateBuilding, updateFloor, uploadFloorPlan, type BuildingInfo, type FloorInfo, type ProjectDetail } from '../../services/projects';
 import { LOGO_ACCEPT, PLAN_ACCEPT, preparePlanFile, readAsDataUrl, makeThumbnail } from '../../lib/image';
 import { Field, FileDrop, Modal, StatusPill, btnDanger, btnGhost, btnPrimary, inputCls, useToast, Toast, CountRow } from './ui';
 
@@ -21,6 +21,13 @@ export const ProjectStructure: React.FC<{ project: ProjectDetail; canManage: boo
   const [uploadingFloor, setUploadingFloor] = useState<string | null>(null);
   /** อัปโหลดเสร็จแล้วโชว์พรีวิวค้างไว้บนหน้านี้ ไม่เด้งเข้า editor เอง */
   const [preview, setPreview] = useState<{ planId: string; label: string; version: number; fileUrl: string } | null>(null);
+  const [copyTo, setCopyTo] = useState<{ building: BuildingInfo; floor: FloorInfo } | null>(null);
+
+  /** ชั้นที่มีแปลนอยู่แล้วในโครงการนี้ — ใช้เป็นต้นทางให้ชั้นที่ผังเหมือนกันคัดลอกไป */
+  const planSources = useMemo(
+    () => project.buildings.flatMap((b) => b.floors.filter((f) => f.plan).map((f) => ({ building: b, floor: f }))),
+    [project.buildings],
+  );
 
   const uploadPlan = async (floor: FloorInfo, file: File) => {
     setUploadingFloor(floor.id);
@@ -98,10 +105,17 @@ export const ProjectStructure: React.FC<{ project: ProjectDetail; canManage: boo
                             <button onClick={() => onOpenPlan(f.plan!.id)} className={cn(btnGhost, 'border-[#c9a84c] text-[#8a6d1d]')} title="Open floor plan editor"><MapIcon size={13} /> Floor Plan</button>
                           </>
                         : canManage && (
-                          <label className={cn(btnGhost, 'cursor-pointer')} title="Upload floor plan (PNG/JPG/WebP/PDF)">
-                            <Upload size={13} /> {uploadingFloor === f.id ? 'Uploading…' : 'Upload plan'}
-                            <input type="file" accept={PLAN_ACCEPT} className="hidden" disabled={!!uploadingFloor} onChange={(e) => { const file = e.target.files?.[0]; if (file) uploadPlan(f, file); e.target.value = ''; }} />
-                          </label>
+                          <>
+                            <label className={cn(btnGhost, 'cursor-pointer')} title="Upload floor plan (PNG/JPG/WebP/PDF)">
+                              <Upload size={13} /> {uploadingFloor === f.id ? 'Uploading…' : 'Upload plan'}
+                              <input type="file" accept={PLAN_ACCEPT} className="hidden" disabled={!!uploadingFloor} onChange={(e) => { const file = e.target.files?.[0]; if (file) uploadPlan(f, file); e.target.value = ''; }} />
+                            </label>
+                            {planSources.length > 0 && (
+                              <button onClick={() => setCopyTo({ building: b, floor: f })} className={btnGhost} title="Use the same plan as another floor (copies the image and unit areas)">
+                                <Copy size={13} /> Same as…
+                              </button>
+                            )}
+                          </>
                         )}
                       {canManage && <button onClick={() => setEditFloor({ building: b, floor: f })} className={btnGhost} title="Edit floor"><Pencil size={13} /></button>}
                       {canManage && <button onClick={() => removeFloor(f)} className={cn(btnGhost, 'text-rose-600 border-rose-200 hover:border-rose-500')} title="Delete floor"><Trash2 size={13} /></button>}
@@ -119,6 +133,15 @@ export const ProjectStructure: React.FC<{ project: ProjectDetail; canManage: boo
       {addFloorsFor && <FloorsModal building={addFloorsFor} onClose={() => setAddFloorsFor(null)} onDone={(m) => { ok(m); setAddFloorsFor(null); onChanged(); }} onError={err} />}
       {editFloor && <FloorEditModal floor={editFloor.floor} onClose={() => setEditFloor(null)} onDone={(m) => { ok(m); setEditFloor(null); onChanged(); }} onError={err} />}
       {unitsFor && <UnitsModal project={project} building={unitsFor.building} floor={unitsFor.floor} onClose={() => setUnitsFor(null)} onDone={(m) => { ok(m); setUnitsFor(null); onChanged(); }} onError={err} />}
+      {copyTo && (
+        <CopyPlanModal
+          target={copyTo}
+          sources={planSources.filter((s) => s.floor.id !== copyTo.floor.id)}
+          onClose={() => setCopyTo(null)}
+          onDone={(msg, planId, label, version, fileUrl) => { ok(msg); setCopyTo(null); onChanged(); setPreview({ planId, label, version, fileUrl }); }}
+          onError={err}
+        />
+      )}
       {preview && (
         <PlanPreview
           {...preview}
@@ -127,6 +150,72 @@ export const ProjectStructure: React.FC<{ project: ProjectDetail; canManage: boo
         />
       )}
     </div>
+  );
+};
+
+/**
+ * เลือกชั้นต้นทางเพื่อคัดลอกแปลนมา — สำหรับชั้นที่ผังเหมือนกัน (LOVEIT ตึก A ชั้น 3–8)
+ *
+ * คัดลอกทั้งรูปและกรอบห้อง แล้วเซิร์ฟเวอร์แปลงเลขห้องให้ตรงชั้นปลายทาง
+ * (A301 → A401) โดยจับคู่ตามตำแหน่งในรายการเลขห้องที่เรียงแล้ว ไม่ได้แกะเลขชั้นออกจากรหัส
+ */
+const CopyPlanModal: React.FC<{
+  target: { building: BuildingInfo; floor: FloorInfo };
+  sources: { building: BuildingInfo; floor: FloorInfo }[];
+  onClose: () => void;
+  onDone: (msg: string, planId: string, label: string, version: number, fileUrl: string) => void;
+  onError: (e: unknown) => void;
+}> = ({ target, sources, onClose, onDone, onError }) => {
+  // ชั้นในตึกเดียวกันขึ้นก่อน เพราะผังเหมือนกันแน่กว่าข้ามตึก
+  const ordered = useMemo(() => {
+    const same = sources.filter((s) => s.building.id === target.building.id);
+    const other = sources.filter((s) => s.building.id !== target.building.id);
+    return [...same, ...other];
+  }, [sources, target.building.id]);
+  const [from, setFrom] = useState(ordered[0]?.floor.id ?? '');
+  const [busy, setBusy] = useState(false);
+  const picked = ordered.find((s) => s.floor.id === from);
+
+  const submit = async () => {
+    if (!from) return;
+    setBusy(true);
+    try {
+      const r = await copyFloorPlanFrom(target.floor.id, from);
+      const note = r.unmapped.length ? ` · ${r.unmapped.length} areas left unassigned` : '';
+      onDone(
+        `Floor ${target.floor.label}: copied plan from floor ${r.from.label} · ${r.mapped}/${r.shapes} unit areas mapped${note}`,
+        r.data.id, target.floor.label, r.data.version, r.data.fileUrl,
+      );
+    } catch (e) { onError(e); } finally { setBusy(false); }
+  };
+
+  return (
+    <Modal
+      title={`Floor ${target.floor.label} · use the same plan as…`}
+      onClose={onClose}
+      footer={<><button onClick={onClose} className={btnGhost}>Cancel</button><button onClick={submit} disabled={busy || !from} className={btnPrimary}><Copy size={14} /> {busy ? 'Copying…' : 'Copy plan'}</button></>}
+    >
+      <Field label="Copy the plan from this floor" required>
+        <select className={inputCls} value={from} onChange={(e) => setFrom(e.target.value)}>
+          {ordered.map((s) => (
+            <option key={s.floor.id} value={s.floor.id}>
+              {s.building.name} · Floor {s.floor.label} (plan v{s.floor.plan?.version} · {s.floor.plan?.shapesCount ?? 0} unit areas)
+            </option>
+          ))}
+        </select>
+      </Field>
+      <div className="mt-3 rounded-xl bg-slate-50 border border-slate-200 p-3 text-[11px] text-slate-600 space-y-1">
+        <p>คัดลอก<b>รูปแปลนและกรอบห้องทั้งหมด</b> แล้วเปลี่ยนเลขห้องให้เป็นของชั้น {target.floor.label} ให้เอง</p>
+        <p>
+          ชั้น {target.floor.label} มี <b>{target.floor.units.total} ห้อง</b>
+          {picked ? <> · ชั้นต้นทางมีกรอบห้อง <b>{picked.floor.plan?.shapesCount ?? 0} กรอบ</b></> : null}
+          {picked && (picked.floor.plan?.shapesCount ?? 0) > target.floor.units.total
+            ? ' — กรอบที่เกินจำนวนห้องจะถูกปล่อยว่างไว้ให้ไปผูกเองใน editor'
+            : ''}
+        </p>
+        <p className="text-slate-500">เป็นการ<b>คัดลอก</b> ไม่ใช่ลิงก์ — แก้แปลนชั้นนี้ทีหลังได้อิสระ ไม่กระทบชั้นต้นทาง</p>
+      </div>
+    </Modal>
   );
 };
 

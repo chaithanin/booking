@@ -83,6 +83,14 @@ export const deleteFloor = (id: string, deleteRooms: boolean) => apiFetch<{ dele
 export const generateUnits = (floorId: string, body: Record<string, unknown>) => apiFetch<{ created?: number; skipped: number; codes?: string[]; create?: string[]; dryRun?: boolean }>(`/api/admin/floors/${encodeURIComponent(floorId)}/units`, { method: 'POST', body: j(body) });
 
 export const uploadFloorPlan = (floorId: string, body: { file: string; source?: string; width: number; height: number }) => apiFetch<{ data: { id: string; version: number; fileUrl: string; shapes: PlanShape[] } }>(`/api/admin/floors/${encodeURIComponent(floorId)}/plan`, { method: 'POST', body: j(body) }).then((r) => r.data);
+
+/** คัดลอกแปลนจากชั้นอื่นที่ผังเหมือนกัน — คัดลอกรูป + กรอบห้อง แล้วแปลงเลขห้องให้ตรงชั้นปลายทาง */
+export const copyFloorPlanFrom = (floorId: string, fromFloorId: string) =>
+  apiFetch<{
+    data: { id: string; version: number; fileUrl: string; shapes: PlanShape[] };
+    from: { floorId: string; label: string; building: string; version: number };
+    mapped: number; unmapped: string[]; shapes: number;
+  }>(`/api/admin/floors/${encodeURIComponent(floorId)}/plan/copy`, { method: 'POST', body: j({ fromFloorId }) });
 export const getFloorPlan = (id: string) => apiFetch<{ data: FloorPlanDetail }>(`/api/admin/floor-plans/${encodeURIComponent(id)}`).then((r) => r.data);
 export const saveFloorPlanShapes = (id: string, shapes: PlanShape[], size?: { width: number; height: number }) => apiFetch<{ data: { id: string; version: number; shapes: PlanShape[] } }>(`/api/admin/floor-plans/${encodeURIComponent(id)}`, { method: 'PATCH', body: j({ shapes, ...(size || {}) }) }).then((r) => r.data);
 export const deleteFloorPlan = (id: string) => apiFetch(`/api/admin/floor-plans/${encodeURIComponent(id)}`, { method: 'DELETE' });

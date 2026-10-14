@@ -184,6 +184,46 @@ export interface PlanShape {
   label?: { x: number; y: number };
 }
 
+/** เรียงเลขห้องแบบตัวเลข (A301 มาก่อน A3010, 927 มาก่อน 1004) */
+export function compareUnitCodes(a: string, b: string): number {
+  const num = (s: string) => Number(String(s).replace(/[^0-9]/g, "")) || 0;
+  return num(a) - num(b) || String(a).localeCompare(String(b));
+}
+
+/**
+ * คัดลอกผังห้องจากชั้นหนึ่งไปอีกชั้นที่ผังเหมือนกัน (LOVEIT ตึก A ชั้น 3–8 ผังเดียวกันทั้งหมด)
+ *
+ * **จับคู่ด้วยตำแหน่งในรายการเลขห้องที่เรียงแล้ว ไม่ใช่การแกะเลขชั้นออกจากรหัสห้อง**
+ * ชั้น 3 มี A301…A324 · ชั้น 4 มี A401…A424 — ห้องลำดับที่ 1 ของชั้น 3 คู่กับลำดับที่ 1 ของชั้น 4
+ * วิธีนี้ไม่ต้องเดารูปแบบรหัสห้องของแต่ละโครงการ (LOVEIT ใช้ A301, Lumina ใช้ PLOT 7,
+ * Marina ใช้ 927/1004 ซึ่งแกะเลขชั้นไม่เหมือนกันเลย)
+ *
+ * รูปร่างที่จับคู่ไม่ได้ (ชั้นปลายทางมีห้องน้อยกว่า) จะถูกคงไว้แต่ปล่อยเลขห้องว่าง
+ * ให้ไปผูกเองใน editor — ดีกว่าใส่เลขห้องผิดแล้วลูกค้ากดดูผิดห้อง
+ */
+export function copyPlanShapes(
+  shapes: PlanShape[],
+  sourceRoomCodes: string[],
+  targetRoomCodes: string[],
+): { shapes: PlanShape[]; mapped: number; unmapped: string[] } {
+  const src = [...new Set(sourceRoomCodes.map((c) => String(c).trim().toUpperCase()).filter(Boolean))].sort(compareUnitCodes);
+  const dst = [...new Set(targetRoomCodes.map((c) => String(c).trim().toUpperCase()).filter(Boolean))].sort(compareUnitCodes);
+  const byCode = new Map<string, string>();
+  for (const [i, code] of src.entries()) if (dst[i]) byCode.set(code, dst[i]);
+
+  let mapped = 0;
+  const unmapped: string[] = [];
+  const out = shapes.map((s) => {
+    const from = String(s.room ?? "").trim().toUpperCase();
+    if (!from) return { ...s, room: "" };
+    const to = byCode.get(from);
+    if (!to) { unmapped.push(from); return { ...s, room: "" }; }
+    mapped++;
+    return { ...s, room: to };
+  });
+  return { shapes: out, mapped, unmapped };
+}
+
 /** ตรวจ/ทำความสะอาดรูปหลายเหลี่ยมของห้องบนแปลนก่อนบันทึก */
 export function sanitizeShapes(raw: unknown): PlanShape[] {
   if (!Array.isArray(raw)) return [];

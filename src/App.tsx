@@ -20,7 +20,8 @@ import { PROJECTS, LOVEIT_MAP, LUMINA_MAP } from "./constants";
 import { getSalesUsers } from "./constants/sales";
 import { BOOKING_FEE_STANDARD, formatCurrency, formatDisplayPrice, cn, getRoomPrice, getBookingFee, formatRoomType, APP_CACHE_BUSTER, matchesStatusFilter, parseRoomCode, roomShareUrl } from "./lib/utils";
 import { resolveRoomLink } from "./lib/roomLink";
-import { loveitFloorPlan, loveitRoomLayoutPlan } from "./lib/loveitPlans";
+import { indexUploadedPlans, loveitBuilding, loveitFloorPlan, loveitRoomLayoutPlan, setUploadedLoveitPlans } from "./lib/loveitPlans";
+import { fetchPublicFloorPlans } from "./services/projects";
 import { getMarinaFloorMap, getMarinaPlanUrl, isMarinaRoom } from "./marina";
 import { HARMONIA_FLOORS, HARMONIA_PROJECT_NAME, getHarmoniaFloorMap, getHarmoniaPlanUrl, harmoniaFloor } from "./harmonia";
 import { OLYMPUS_FLOORS, OLYMPUS_PROJECT_NAME, getOlympusFloorMap, getOlympusPlanUrl, olympusBuildingOf, olympusFloor } from "./olympus";
@@ -1020,6 +1021,28 @@ export default function App() {
     return () => { window.removeEventListener("online", on); window.removeEventListener("offline", off); };
   }, []);
   const [rooms, setRooms] = useState<Room[]>([]);
+  /**
+   * แปลนชั้นของ LOVEIT ที่ผู้ดูแลระบบอัปโหลดเองในหน้า Project Management
+   * ถ้ามีจะถูกใช้แทนไฟล์ใน public/ — เปลี่ยนรูปได้โดยไม่ต้อง deploy
+   *
+   * ตัวดัชนีเก็บไว้ใน lib/loveitPlans (module state) เพราะ getFloorPlanUrl() ถูกเรียก
+   * จากหลายคอมโพเนนต์ที่ไม่ได้รับ props สายนี้ ตัวนับนี้มีไว้สั่ง re-render หลังโหลดเสร็จเท่านั้น
+   */
+  const [uploadedPlanRevision, setUploadedPlanRevision] = useState(0);
+  useEffect(() => {
+    let cancelled = false;
+    fetchPublicFloorPlans(PROJECTS.find((p) => p.id === 'loveit')!.name)
+      .then((data) => {
+        if (cancelled) return;
+        const index = indexUploadedPlans(data);
+        setUploadedLoveitPlans(index);
+        // ไม่มีแปลนที่อัปไว้เลยก็ไม่ต้อง re-render — หน้าเว็บใช้ไฟล์ใน public/ อยู่แล้ว
+        if (index.size) setUploadedPlanRevision((n) => n + 1);
+      })
+      // โหลดไม่ได้ก็ใช้ไฟล์ใน public/ ต่อไป ไม่ควรทำให้หน้าเว็บพัง
+      .catch((e) => console.warn('[loveit] could not load uploaded floor plans:', e));
+    return () => { cancelled = true; };
+  }, []);
   const [activeProject, setActiveProject] = useState<string>('ALL');
   const [selectedBuilding, setSelectedBuilding] = useState("A");
   const [selectedFloor, setSelectedFloor] = useState("1");
@@ -3092,12 +3115,11 @@ export default function App() {
                             }}
                             selectedRooms={selectedRooms}
                             projectName={`Building ${selectedBuilding} - Floor ${selectedFloor}`}
+                            /* เปลี่ยน key เมื่อโหลดแปลนที่อัปโหลดเองเสร็จ เพื่อให้ <img> อ่าน src ใหม่แน่ๆ */
+                            key={`plan-${uploadedPlanRevision}`}
                             backgroundUrl={(() => {
                               // Normalize building ID
-                              const b = (
-                                selectedBuilding.match(/[A-D]/i)?.[0] ||
-                                selectedBuilding
-                              ).toUpperCase();
+                              const b = loveitBuilding(selectedBuilding) ?? selectedBuilding.toUpperCase();
                               const floorNum = parseInt(selectedFloor);
 
                               const plan = loveitFloorPlan(b, floorNum);
@@ -3119,10 +3141,7 @@ export default function App() {
                               return `/BUL-${b}/${prefix}${selectedFloor}.jpg`;
                             })()}
                             underlayUrl={(() => {
-                              const b = (
-                                selectedBuilding.match(/[A-D]/i)?.[0] ||
-                                selectedBuilding
-                              ).toUpperCase();
+                              const b = loveitBuilding(selectedBuilding) ?? selectedBuilding.toUpperCase();
                               const f = parseInt(selectedFloor);
 
                               // ตึก B ชั้น 1 ไม่มีแบบห้องแยก จึงไม่แสดงอะไร (พฤติกรรมเดิม)
@@ -3140,20 +3159,14 @@ export default function App() {
                           <div className="max-w-5xl w-full rounded-3xl overflow-hidden shadow-[0_30px_60px_-12px_rgba(0,0,0,0.15)] border border-slate-100">
                             <img
                               src={(() => {
-                                const b = (
-                                  selectedBuilding.match(/[A-D]/i)?.[0] ||
-                                  selectedBuilding
-                                ).toUpperCase();
+                                const b = loveitBuilding(selectedBuilding) ?? selectedBuilding.toUpperCase();
                                 const f = parseInt(selectedFloor);
                                 return loveitRoomLayoutPlan(b, f) ?? "/favicon.jpg";
                               })()}
                               alt="Building Secondary Layout"
                               className="w-full h-auto block"
                               onError={(e) => {
-                                const b = (
-                                  selectedBuilding.match(/[A-D]/i)?.[0] ||
-                                  selectedBuilding
-                                ).toUpperCase();
+                                const b = loveitBuilding(selectedBuilding) ?? selectedBuilding.toUpperCase();
                                 if (b === "A")
                                   e.currentTarget.src = "/BUL-A/AF1-1.jpg";
                                 else

@@ -40,6 +40,56 @@ export function loveitBuilding(raw: unknown): LoveitBuilding | null {
 const withVersion = (path: string) => `${path}?v=${APP_CACHE_BUSTER}`;
 
 /**
+ * แปลนที่ผู้ดูแลระบบอัปโหลดเองในหน้า Project Management — ถ้ามีจะชนะไฟล์ใน public/
+ *
+ * เก็บเป็น module state ไม่ใช่ React state เพราะ `getFloorPlanUrl()` ถูกเรียกจากหลายคอมโพเนนต์
+ * ที่ไม่ได้รับ props สายนี้ (RoomDetailsModal, MatrixView, …) การส่งผ่าน context จะต้องแก้หลายไฟล์
+ * ตัว App เป็นคนโหลดแล้วเรียก setUploadedLoveitPlans() พร้อมดันตัวนับให้ re-render
+ *
+ * คีย์: "<ตัวอักษรตึก>::<เลขชั้น>" เช่น "A::3"
+ */
+let uploadedPlans = new Map<string, string>();
+
+/** คีย์ของแปลนที่อัปโหลดเอง */
+const planKey = (building: LoveitBuilding, floor: number) => `${building}::${floor}`;
+
+/**
+ * ทำดัชนีแปลนที่อัปโหลดจากผลของ GET /api/floor-plans
+ * ข้ามแปลนที่ไม่ได้ผูกกับชั้น และตึกที่ไม่ใช่ A–D ของ LOVEIT
+ */
+export function indexUploadedPlans(data: {
+  buildings?: { id: string; name: string; floors?: { id: string; label: string }[] }[];
+  plans?: { floorId: string | null; fileUrl: string }[];
+} | null | undefined): Map<string, string> {
+  const out = new Map<string, string>();
+  const floorInfo = new Map<string, { building: LoveitBuilding; floor: number }>();
+  for (const b of data?.buildings ?? []) {
+    const letter = loveitBuilding(b.name);
+    if (!letter) continue;
+    for (const f of b.floors ?? []) {
+      const n = parseInt(String(f.label), 10);
+      if (!isNaN(n)) floorInfo.set(f.id, { building: letter, floor: n });
+    }
+  }
+  for (const p of data?.plans ?? []) {
+    if (!p.floorId || !p.fileUrl) continue;
+    const info = floorInfo.get(p.floorId);
+    if (info) out.set(planKey(info.building, info.floor), p.fileUrl);
+  }
+  return out;
+}
+
+/** App เรียกหลังโหลดแปลนสาธารณะเสร็จ */
+export function setUploadedLoveitPlans(index: Map<string, string>): void {
+  uploadedPlans = index;
+}
+
+/** คืนค่าเป็นค่าว่าง — ใช้ในเทสเพื่อไม่ให้ state ค้างข้ามเคส */
+export function clearUploadedLoveitPlans(): void {
+  uploadedPlans = new Map();
+}
+
+/**
  * ผังชั้น — มองทั้งชั้นจากด้านบน
  * ตึก C และ D ใช้ไฟล์เดียวทุกชั้น (มีแบบเดียวในรีโป) ส่วน A กับ B แยกชั้น 1 / 2 / 3–8
  */
@@ -47,6 +97,12 @@ export function loveitFloorPlan(building: unknown, floor: unknown): string | und
   const b = loveitBuilding(building);
   if (!b) return undefined;
   const f = parseInt(String(floor), 10);
+
+  // แปลนที่อัปโหลดเองชนะเสมอ — เปลี่ยนรูปได้จากหน้าเว็บโดยไม่ต้อง deploy
+  // ไม่ต่อ ?v= ให้ เพราะเป็น URL ของ Cloud Storage ที่ชื่อไฟล์เป็น hash ของเนื้อหาอยู่แล้ว
+  // (และถ้าเป็น data URI การต่อ ?v= จะทำให้ base64 เสีย รูปไม่ขึ้น)
+  const uploaded = uploadedPlans.get(planKey(b, f));
+  if (uploaded) return uploaded;
 
   if (b === 'A') {
     if (f === 1) return withVersion('/PA1.jpg');

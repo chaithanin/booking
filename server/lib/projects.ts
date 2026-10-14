@@ -90,6 +90,52 @@ export function countUnits(rooms: Pick<DbRoom, "status" | "note" | "type">[]): U
   return c;
 }
 
+/** สรุปการใช้งานแบบห้องหนึ่งแบบ — มีกี่ห้อง ว่างกี่ห้อง อยู่ตึกไหน */
+export interface TypeUsage {
+  name: string;
+  units: number;
+  available: number;
+  buildings: string[];
+}
+
+/**
+ * แบบห้องที่ตั้งไว้ใน Project Management (ตาราง RoomType) กับประเภทที่ห้องจริงใช้ (ช่อง Room.type)
+ * เป็นข้อมูลสองชุดที่ไม่มีอะไรเชื่อมกันอัตโนมัติ — `syncProjectsFromRooms()` สร้างให้แค่ ตึก/ชั้น
+ * ผลคือหน้า Room Types ไม่เคยบอกว่าแบบไหนมีห้องใช้อยู่จริงกี่ห้อง และไม่เห็นประเภทที่ยังไม่มีแม่แบบเลย
+ *
+ * ฟังก์ชันนี้จับคู่สองชุดให้ โดยเทียบชื่อแบบไม่สนตัวพิมพ์ใหญ่เล็กและช่องว่างหัวท้าย
+ * (ชื่อใน RoomType มี unique constraint แบบไม่สนตัวพิมพ์อยู่แล้ว จึงเทียบแบบเดียวกัน)
+ *
+ * ล็อบบี้ไม่ถูกนับเป็นแบบห้อง เพราะไม่ใช่ห้องขาย (เกณฑ์เดียวกับ countUnits)
+ */
+export function summarizeTypeUsage(
+  rooms: Pick<DbRoom, "status" | "note" | "type" | "building">[],
+  templateNames: string[] = [],
+): { usage: Map<string, TypeUsage>; untemplated: TypeUsage[] } {
+  const key = (s: unknown) => String(s ?? "").trim().toLowerCase();
+  const byType = new Map<string, TypeUsage>();
+
+  for (const r of rooms) {
+    const name = String(r.type ?? "").trim();
+    if (!name || isNonSellableUnit(r)) continue;
+    const k = key(name);
+    let row = byType.get(k);
+    if (!row) { row = { name, units: 0, available: 0, buildings: [] }; byType.set(k, row); }
+    row.units++;
+    if (unifiedStatus(r) === "AVAILABLE") row.available++;
+    const b = String(r.building ?? "").trim();
+    if (b && !row.buildings.includes(b)) row.buildings.push(b);
+  }
+  for (const row of byType.values()) row.buildings.sort((a, b) => a.localeCompare(b));
+
+  const templated = new Set(templateNames.map(key));
+  const untemplated = [...byType.values()]
+    .filter((row) => !templated.has(key(row.name)))
+    .sort((a, b) => b.units - a.units || a.name.localeCompare(b.name));
+
+  return { usage: byType, untemplated };
+}
+
 export interface UnitCodeSpec {
   /** คำนำหน้า เช่น "01" (ชั้น 1) หรือ "A12" */
   prefix: string;

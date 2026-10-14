@@ -23,8 +23,17 @@ export interface SitePlanShape { id: string; buildingId: string; label: string; 
 export interface FloorPlanRef { id: string; version: number; fileUrl: string; mime: string; width: number; height: number; shapesCount: number; updatedAt: string }
 export interface FloorInfo { id: string; number: number; label: string; prefix: string; unitsCount: number; sortOrder: number; units: UnitCounts; plan: FloorPlanRef | null }
 export interface BuildingInfo { id: string; name: string; code: string; type: string; floorsCount: number; unitsPerFloor: number; imageUrl: string; planUrl: string; status: string; sortOrder: number; units: UnitCounts; floors: FloorInfo[] }
-export interface RoomTypeInfo { id: string; name: string; sqm: number; bedrooms: number; bathrooms: number; standardPrice: number; imageUrl: string; description: string; sortOrder: number }
-export interface ProjectDetail extends Omit<ProjectSummary, 'buildingsCount' | 'floorsCount' | 'floorPlansCount'> { buildings: BuildingInfo[]; roomTypes: RoomTypeInfo[] }
+export interface RoomTypeInfo {
+  id: string; name: string; sqm: number; bedrooms: number; bathrooms: number; standardPrice: number; imageUrl: string; description: string; sortOrder: number;
+  /** ห้องจริงที่ใช้แบบนี้อยู่ — คิดจาก Room.type ไม่ใช่ค่าที่เก็บไว้ในแม่แบบ */
+  units: number;
+  available: number;
+  buildings: string[];
+}
+
+/** ประเภทที่ห้องจริงใช้อยู่ แต่ยังไม่มีแม่แบบในตาราง RoomType */
+export interface TypeUsage { name: string; units: number; available: number; buildings: string[] }
+export interface ProjectDetail extends Omit<ProjectSummary, 'buildingsCount' | 'floorsCount' | 'floorPlansCount'> { buildings: BuildingInfo[]; roomTypes: RoomTypeInfo[]; typesWithoutTemplate: TypeUsage[] }
 
 export interface FloorPlanDetail {
   id: string; projectId: string; buildingId: string | null; floorId: string | null; version: number; fileUrl: string; sourceUrl: string; mime: string; width: number; height: number; shapes: PlanShape[];
@@ -82,6 +91,12 @@ export const fetchPublicFloorPlans = (projectName: string) => apiFetch<{ data: P
 export const createRoomType = (projectId: string, body: Record<string, unknown>) => apiFetch<{ data: RoomTypeInfo }>(`/api/admin/projects/${encodeURIComponent(projectId)}/room-types`, { method: 'POST', body: j(body) });
 export const updateRoomType = (id: string, body: Record<string, unknown>) => apiFetch<{ data: RoomTypeInfo; applied: number }>(`/api/admin/room-types/${encodeURIComponent(id)}`, { method: 'PATCH', body: j(body) });
 export const deleteRoomType = (id: string) => apiFetch(`/api/admin/room-types/${encodeURIComponent(id)}`, { method: 'DELETE' });
+
+/** เลขห้องที่ใช้ประเภทนี้ — ดึงตอนกดดูเท่านั้น ไม่โหลดมารอไว้ทุกแบบ */
+export const listRoomCodesByType = (project: string, type: string) =>
+  apiFetch<{ data: { Room: string; Building: string; Floor: string; Status: string }[]; total: number }>(
+    `/api/admin/rooms/list?${new URLSearchParams({ project, type, limit: '500', sort: 'room', order: 'asc' })}`,
+  ).then((r) => ({ rooms: r.data ?? [], total: r.total ?? 0 }));
 
 export const previewImport = (rows: Record<string, unknown>[], project?: string) => apiFetch<ImportPreview>('/api/admin/projects/import-preview', { method: 'POST', body: j({ rows, project }) });
 export const importRooms = (rows: Record<string, unknown>[], mode: 'upsert' | 'update' | 'replace') => apiFetch<{ created: number; updated: number; deleted: number; skipped: number; total: number; prefixed?: number; prefixes?: Record<string, Record<string, string>> }>('/api/admin/rooms/import', { method: 'POST', body: j({ rooms: rows, mode }) });

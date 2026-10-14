@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildingResolver, bookingStatusFromUnified, countUnits, generateUnitCodes, normalizeSettings, sanitizeShapes, suggestProjectCode, unifiedStatus } from "./projects";
+import { buildingResolver, bookingStatusFromUnified, countUnits, generateUnitCodes, normalizeSettings, sanitizeShapes, suggestProjectCode, summarizeTypeUsage, unifiedStatus } from "./projects";
 
 describe("unified status", () => {
   it("maps booking statuses to the shared codes", () => {
@@ -95,5 +95,61 @@ describe("building resolver", () => {
   it("keeps unknown buildings and other projects untouched", () => {
     expect(resolve("MARINA CONDOMINIUM", "B")).toBe("B");
     expect(resolve("Other", "A")).toBe("A");
+  });
+});
+
+describe("summarizeTypeUsage", () => {
+  const room = (over: Partial<Parameters<typeof summarizeTypeUsage>[0][number]>) =>
+    ({ status: "Available", note: "", type: "Studio", building: "A", ...over }) as Parameters<typeof summarizeTypeUsage>[0][number];
+
+  const rooms = [
+    room({ type: "Studio", building: "A" }),
+    room({ type: "Studio", building: "B" }),
+    room({ type: "Studio", building: "A", status: "Booked" }),
+    room({ type: "2 Bedroom", building: "A", status: "Booked" }),
+    room({ type: "Lobby", building: "A" }),
+    room({ type: "", building: "A" }),
+  ];
+
+  it("นับห้องต่อแบบ แยกจำนวนที่ยังว่าง และรวมรายชื่อตึก", () => {
+    const { usage } = summarizeTypeUsage(rooms);
+    expect(usage.get("studio")).toEqual({ name: "Studio", units: 3, available: 2, buildings: ["A", "B"] });
+    expect(usage.get("2 bedroom")).toEqual({ name: "2 Bedroom", units: 1, available: 0, buildings: ["A"] });
+  });
+
+  it("ไม่นับล็อบบี้และห้องที่ยังไม่ตั้งประเภท", () => {
+    const { usage } = summarizeTypeUsage(rooms);
+    expect(usage.has("lobby")).toBe(false);
+    expect(usage.size).toBe(2);
+  });
+
+  it("บอกประเภทที่ห้องใช้อยู่แต่ยังไม่มีแม่แบบ — เรียงตามจำนวนห้องมากไปน้อย", () => {
+    // นี่คือสาเหตุที่หน้า Room Types ขึ้นว่าง: ห้องมีประเภทครบ แต่ตาราง RoomType ไม่มีแถว
+    const { untemplated } = summarizeTypeUsage(rooms, []);
+    expect(untemplated.map((t) => t.name)).toEqual(["Studio", "2 Bedroom"]);
+  });
+
+  it("แบบที่มีแม่แบบแล้วไม่ขึ้นในรายการที่ยังขาด (เทียบชื่อไม่สนตัวพิมพ์/ช่องว่าง)", () => {
+    const { untemplated } = summarizeTypeUsage(rooms, [" studio ", "STUDIO"]);
+    expect(untemplated.map((t) => t.name)).toEqual(["2 Bedroom"]);
+  });
+
+  it("แม่แบบที่ยังไม่มีห้องใช้ ไม่โผล่ใน usage (การ์ดจะขึ้น 0 ห้อง)", () => {
+    const { usage } = summarizeTypeUsage(rooms, ["Penthouse"]);
+    expect(usage.has("penthouse")).toBe(false);
+  });
+
+  it("ตึกว่างไม่ถูกใส่ในรายการตึก", () => {
+    const { usage } = summarizeTypeUsage([room({ type: "Studio", building: "  " })]);
+    expect(usage.get("studio")?.buildings).toEqual([]);
+  });
+
+  it("โน้ต NO ACTIVE / BLOCKED ไม่นับเป็นว่าง", () => {
+    const { usage } = summarizeTypeUsage([
+      room({ type: "Studio", note: "NO ACTIVE" }),
+      room({ type: "Studio", note: "BLOCKED" }),
+      room({ type: "Studio" }),
+    ]);
+    expect(usage.get("studio")).toMatchObject({ units: 3, available: 1 });
   });
 });

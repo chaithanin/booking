@@ -7,7 +7,7 @@ import { inspectDataUri, persistAsset } from "../lib/storage";
 import { canonicalProjectName, disambiguateRoomCodes, normalizeImportRow, normalizeStatus } from "../lib/rooms";
 import {
   DEFAULT_PROJECT_SETTINGS, PROJECT_TYPES, bookingStatusFromUnified, buildingResolver, countUnits, defaultFloorPrefix, floorLabel, generateUnitCodes,
-  normalizeSettings, sanitizeShapes, suggestProjectCode, unifiedStatus, type PlanShape,
+  normalizeSettings, sanitizeShapes, suggestProjectCode, summarizeTypeUsage, unifiedStatus, type PlanShape,
 } from "../lib/projects";
 
 /**
@@ -294,6 +294,7 @@ projectsRouter.get("/api/admin/projects/:id", view, async (req, res) => {
   ]);
   const latestByFloor = new Map<string, (typeof plans)[number]>();
   for (const pl of plans) if (pl.floorId && !latestByFloor.has(pl.floorId)) latestByFloor.set(pl.floorId, pl);
+  const typeUsage = summarizeTypeUsage(rooms, p.roomTypes.map((t) => t.name));
   const perFloor = new Map<string, typeof rooms>();
   for (const r of rooms) {
     const k = `${r.building.trim().toLowerCase()}::${r.floor.trim()}`;
@@ -314,7 +315,17 @@ projectsRouter.get("/api/admin/projects/:id", view, async (req, res) => {
           return { id: f.id, number: f.number, label: f.label, prefix: f.prefix, unitsCount: f.unitsCount, sortOrder: f.sortOrder, units: countUnits(list), plan: plan ? { id: plan.id, version: plan.version, fileUrl: plan.fileUrl, mime: plan.mime, width: plan.width, height: plan.height, shapesCount: Array.isArray(plan.shapes) ? (plan.shapes as unknown[]).length : 0, updatedAt: plan.updatedAt.toISOString() } : null };
         }),
       })),
-      roomTypes: p.roomTypes.map((t) => ({ id: t.id, name: t.name, sqm: t.sqm, bedrooms: t.bedrooms, bathrooms: t.bathrooms, standardPrice: t.standardPrice, imageUrl: t.imageUrl, description: t.description, sortOrder: t.sortOrder })),
+      // แบบห้อง (RoomType) กับประเภทที่ห้องจริงใช้ (Room.type) เป็นสองชุดที่ไม่มีอะไรเชื่อมกันอัตโนมัติ
+      // จึงบอกมาด้วยว่าแต่ละแบบมีห้องใช้อยู่จริงกี่ห้อง และประเภทไหนที่ห้องใช้แต่ยังไม่มีแม่แบบเลย
+      roomTypes: p.roomTypes.map((t) => {
+        const u = typeUsage.usage.get(t.name.trim().toLowerCase());
+        return {
+          id: t.id, name: t.name, sqm: t.sqm, bedrooms: t.bedrooms, bathrooms: t.bathrooms, standardPrice: t.standardPrice,
+          imageUrl: t.imageUrl, description: t.description, sortOrder: t.sortOrder,
+          units: u?.units ?? 0, available: u?.available ?? 0, buildings: u?.buildings ?? [],
+        };
+      }),
+      typesWithoutTemplate: typeUsage.untemplated,
     },
   });
 });

@@ -51,14 +51,20 @@ const withVersion = (path: string) => `${path}?v=${APP_CACHE_BUSTER}`;
 let uploadedPlans = new Map<string, string>();
 
 /**
- * แบบห้องแต่ละไทป์ที่อัปโหลดเอง — เก็บใน `Building.planUrl` ของแต่ละตึก
+ * แบบห้องแต่ละไทป์ที่อัปโหลดเอง **รายชั้น** — เก็บใน `Floor.layoutUrl`
  *
- * เป็นของทั้งตึก ไม่แยกตามชั้น เพราะเอกสารจริงหัวกระดาษเขียนว่า "BUILDING C — ROOM LAYOUT PLAN"
- * ไม่มีเลขชั้นกำกับ อัปครั้งเดียวจึงใช้ได้ทุกชั้นของตึกนั้น
- *
- * คีย์: ตัวอักษรตึก เช่น "C"
+ * ทุกตึกแต่ละชั้นใช้คนละแผ่น (ยืนยันจากผู้ดูแลระบบ) จึงเก็บรายชั้นเป็นหลัก
+ * คีย์: "<ตัวอักษรตึก>::<เลขชั้น>" เช่น "C::3"
  */
 let uploadedLayouts = new Map<string, string>();
+
+/**
+ * แบบห้องแต่ละไทป์ที่อัปไว้ **รายตึก** — เก็บใน `Building.planUrl` (ของเดิมก่อนแยกรายชั้น)
+ *
+ * ยังอ่านอยู่เพื่อไม่ให้รูปที่อัปไว้แล้วหายไป และใช้เป็นค่าตั้งต้นของชั้นที่ยังไม่ได้อัปแยก
+ * คีย์: ตัวอักษรตึก เช่น "C"
+ */
+let uploadedBuildingLayouts = new Map<string, string>();
 
 /** คีย์ของแปลนที่อัปโหลดเอง */
 const planKey = (building: LoveitBuilding, floor: number) => `${building}::${floor}`;
@@ -70,25 +76,30 @@ const planKey = (building: LoveitBuilding, floor: number) => `${building}::${flo
 export interface UploadedLoveitPlans {
   /** ผังชั้น — คีย์ "<ตึก>::<ชั้น>" */
   floors: Map<string, string>;
-  /** แบบห้องแต่ละไทป์ — คีย์ "<ตึก>" */
+  /** แบบห้องแต่ละไทป์ รายชั้น — คีย์ "<ตึก>::<ชั้น>" */
   layouts: Map<string, string>;
+  /** แบบห้องแต่ละไทป์ รายตึก (ของเดิม) — คีย์ "<ตึก>" */
+  buildingLayouts: Map<string, string>;
 }
 
 export function indexUploadedPlans(data: {
-  buildings?: { id: string; name: string; planUrl?: string; floors?: { id: string; label: string }[] }[];
+  buildings?: { id: string; name: string; planUrl?: string; floors?: { id: string; label: string; layoutUrl?: string }[] }[];
   plans?: { floorId: string | null; fileUrl: string }[];
 } | null | undefined): UploadedLoveitPlans {
   const floors = new Map<string, string>();
   const layouts = new Map<string, string>();
+  const buildingLayouts = new Map<string, string>();
   const floorInfo = new Map<string, { building: LoveitBuilding; floor: number }>();
 
   for (const b of data?.buildings ?? []) {
     const letter = loveitBuilding(b.name);
     if (!letter) continue;
-    if (b.planUrl) layouts.set(letter, b.planUrl);
+    if (b.planUrl) buildingLayouts.set(letter, b.planUrl);
     for (const f of b.floors ?? []) {
       const n = parseInt(String(f.label), 10);
-      if (!isNaN(n)) floorInfo.set(f.id, { building: letter, floor: n });
+      if (isNaN(n)) continue;
+      floorInfo.set(f.id, { building: letter, floor: n });
+      if (f.layoutUrl) layouts.set(planKey(letter, n), f.layoutUrl);
     }
   }
   for (const p of data?.plans ?? []) {
@@ -96,19 +107,21 @@ export function indexUploadedPlans(data: {
     const info = floorInfo.get(p.floorId);
     if (info) floors.set(planKey(info.building, info.floor), p.fileUrl);
   }
-  return { floors, layouts };
+  return { floors, layouts, buildingLayouts };
 }
 
 /** App เรียกหลังโหลดแปลนสาธารณะเสร็จ */
 export function setUploadedLoveitPlans(index: UploadedLoveitPlans): void {
   uploadedPlans = index.floors;
   uploadedLayouts = index.layouts;
+  uploadedBuildingLayouts = index.buildingLayouts;
 }
 
 /** คืนค่าเป็นค่าว่าง — ใช้ในเทสเพื่อไม่ให้ state ค้างข้ามเคส */
 export function clearUploadedLoveitPlans(): void {
   uploadedPlans = new Map();
   uploadedLayouts = new Map();
+  uploadedBuildingLayouts = new Map();
 }
 
 /**
@@ -144,18 +157,20 @@ export function loveitFloorPlan(building: unknown, floor: unknown): string | und
 
 /**
  * แบบห้องแต่ละไทป์ ("ROOM LAYOUT PLAN") — หัวข้อ Layout Reference ในหน้าเว็บ
- * ตึก B/C/D มีไฟล์เดียวทั้งตึก ส่วนตึก A แยกตามชั้น
+ *
+ * ลำดับที่ใช้: อัปไว้ที่ชั้นนั้น → อัปไว้ที่ตึก (ของเดิม) → ไฟล์ใน public/
+ * ทุกตึกแต่ละชั้นใช้คนละแผ่น จึงอัปแยกรายชั้นได้ ส่วนของรายตึกยังอ่านอยู่เพื่อไม่ให้รูปที่อัปไว้แล้วหาย
  *
  * หมายเหตุ: โฟลเดอร์ `public/BUL-A/` มีแค่ `AF1-1.jpg` ชั้น 2–8 ของตึก A จึงยังโหลดรูปไม่ขึ้น
- * ต้องอัปไฟล์ `AF2-1.jpg` … `AF8-1.jpg` เพิ่ม
+ * ถ้าไม่อัปแยกรายชั้นเอง ต้องอัปไฟล์ `AF2-1.jpg` … `AF8-1.jpg` เพิ่มใน public/
  */
 export function loveitRoomLayoutPlan(building: unknown, floor: unknown): string | undefined {
   const b = loveitBuilding(building);
   if (!b) return undefined;
   const f = parseInt(String(floor), 10);
 
-  // แบบห้องที่อัปโหลดเองชนะไฟล์ใน public/ — เป็นของทั้งตึก อัปครั้งเดียวใช้ได้ทุกชั้น
-  const uploaded = uploadedLayouts.get(b);
+  // แบบห้องที่อัปโหลดเองชนะไฟล์ใน public/ — ของชั้นนั้นมาก่อนของทั้งตึก
+  const uploaded = uploadedLayouts.get(planKey(b, f)) ?? uploadedBuildingLayouts.get(b);
   if (uploaded) return uploaded;
 
   if (b === 'A') return withVersion(`/BUL-A/AF${f === 1 || isNaN(f) ? '1-1' : `${f}-1`}.jpg`);

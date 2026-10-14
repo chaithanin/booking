@@ -16,6 +16,10 @@ afterEach(() => clearUploadedLoveitPlans());
 /** ตัดตัวตัดแคช (`?v=…`) ออกเพื่อเทียบชื่อไฟล์ */
 const file = (url: string | undefined) => (url ?? "").split("?")[0];
 
+/** ดัชนีแปลนแบบย่อ — ใส่เฉพาะส่วนที่เคสนั้นสนใจ */
+const uploaded = (p: { floors?: [string, string][]; layouts?: [string, string][]; buildingLayouts?: [string, string][] }) =>
+  ({ floors: new Map(p.floors ?? []), layouts: new Map(p.layouts ?? []), buildingLayouts: new Map(p.buildingLayouts ?? []) });
+
 describe("loveitBuilding", () => {
   it("อ่านตัวอักษรตึกจากค่าที่หน้าเว็บส่งมาได้ทุกแบบ", () => {
     expect(loveitBuilding("A")).toBe("A");
@@ -114,7 +118,7 @@ describe("แปลนที่อัปโหลดเองในหน้า�
   const data = {
     buildings: [
       { id: "b1", name: "Building A", floors: [{ id: "f3", label: "3" }, { id: "f4", label: "4" }] },
-      { id: "b2", name: "Building C", planUrl: "https://storage.googleapis.com/bk/buildings/c-layout.png", floors: [{ id: "f9", label: "2" }] },
+      { id: "b2", name: "Building C", planUrl: "https://storage.googleapis.com/bk/buildings/c-layout.png", floors: [{ id: "f9", label: "2", layoutUrl: "https://storage.googleapis.com/bk/floor-layouts/c2.png" }] },
       { id: "b3", name: "TOWER", floors: [{ id: "fx", label: "1" }] },
     ],
     plans: [
@@ -152,7 +156,7 @@ describe("แปลนที่อัปโหลดเองในหน้า�
   });
 
   it("ไม่ต่อ ?v= ให้ URL ที่อัปโหลดเอง — ชื่อไฟล์เป็น hash อยู่แล้ว และ data URI จะเสียถ้าต่อท้าย", () => {
-    setUploadedLoveitPlans({ floors: new Map([["A::3", "data:image/png;base64,iVBORw0KGgo="]]), layouts: new Map() });
+    setUploadedLoveitPlans(uploaded({ floors: [["A::3", "data:image/png;base64,iVBORw0KGgo="]] }));
     expect(loveitFloorPlan("A", 3)).toBe("data:image/png;base64,iVBORw0KGgo=");
   });
 
@@ -161,6 +165,7 @@ describe("แปลนที่อัปโหลดเองในหน้า�
       const index = indexUploadedPlans(d);
       expect(index.floors.size).toBe(0);
       expect(index.layouts.size).toBe(0);
+      expect(index.buildingLayouts.size).toBe(0);
     }
   });
 
@@ -172,26 +177,42 @@ describe("แปลนที่อัปโหลดเองในหน้า�
     expect(index.floors.size).toBe(0);
   });
 
-  describe("Layout Reference ที่อัปโหลดเอง (Building.planUrl)", () => {
-    it("ชนะไฟล์ใน public/ และใช้ได้ทุกชั้นของตึกนั้น", () => {
+  describe("Layout Reference ที่อัปโหลดเอง", () => {
+    it("ของชั้นนั้นชนะไฟล์ใน public/", () => {
       expect(file(loveitRoomLayoutPlan("C", 2))).toBe("/CP3.jpg");
       setUploadedLoveitPlans(indexUploadedPlans(data));
-      for (const f of [1, 2, 8, "ALL"]) {
-        expect(loveitRoomLayoutPlan("Building C", f)).toBe("https://storage.googleapis.com/bk/buildings/c-layout.png");
-      }
+      expect(loveitRoomLayoutPlan("Building C", 2)).toBe("https://storage.googleapis.com/bk/floor-layouts/c2.png");
     });
 
-    it("ตึกที่ยังไม่มีคนอัป ยังใช้ไฟล์ใน public/ ตามเดิม", () => {
+    it("ของชั้นนั้นชนะของทั้งตึก — ทุกตึกแต่ละชั้นใช้คนละแผ่น", () => {
+      setUploadedLoveitPlans(uploaded({ layouts: [["C::2", "https://x/c2.png"]], buildingLayouts: [["C", "https://x/c-all.png"]] }));
+      expect(loveitRoomLayoutPlan("C", 2)).toBe("https://x/c2.png");
+      // ชั้นที่ยังไม่ได้อัปแยก ยังใช้ของทั้งตึกที่อัปไว้แต่เดิม ไม่ให้รูปเก่าหายไป
+      expect(loveitRoomLayoutPlan("C", 7)).toBe("https://x/c-all.png");
+    });
+
+    it("ชั้นที่ยังไม่มีใครอัป ยังใช้ไฟล์ใน public/ ตามเดิม", () => {
       setUploadedLoveitPlans(indexUploadedPlans(data));
+      // ตึก C ชั้น 5 ยังไม่ได้อัปแยก แต่ตึกนี้มีของทั้งตึกอยู่ จึงตกไปใช้ของทั้งตึกก่อน public/
+      expect(loveitRoomLayoutPlan("C", 5)).toBe("https://storage.googleapis.com/bk/buildings/c-layout.png");
       expect(file(loveitRoomLayoutPlan("D", 3))).toBe("/DP3.jpg");
       expect(file(loveitRoomLayoutPlan("B", 3))).toBe("/BP3.jpg");
       expect(file(loveitRoomLayoutPlan("A", 1))).toBe("/BUL-A/AF1-1.jpg");
     });
 
-    it("เข้าดัชนีด้วยตัวอักษรตึก ไม่ใช่ชั้น", () => {
+    it("เข้าดัชนีด้วยตึก+ชั้น ส่วนของทั้งตึกเก็บแยกไว้", () => {
       const index = indexUploadedPlans(data);
-      expect(index.layouts.get("C")).toBe("https://storage.googleapis.com/bk/buildings/c-layout.png");
-      expect(index.layouts.size).toBe(1); // ตึก A ไม่ได้ตั้ง planUrl และ TOWER ไม่ใช่ตึกของ LOVEIT
+      expect(index.layouts.get("C::2")).toBe("https://storage.googleapis.com/bk/floor-layouts/c2.png");
+      expect(index.layouts.size).toBe(1);
+      expect(index.buildingLayouts.get("C")).toBe("https://storage.googleapis.com/bk/buildings/c-layout.png");
+      expect(index.buildingLayouts.size).toBe(1); // ตึก A ไม่ได้ตั้ง planUrl และ TOWER ไม่ใช่ตึกของ LOVEIT
+    });
+
+    it("ชั้นที่ label ไม่ใช่ตัวเลขไม่เข้าดัชนี", () => {
+      const index = indexUploadedPlans({
+        buildings: [{ id: "b", name: "A", floors: [{ id: "f", label: "ALL", layoutUrl: "https://x/y.png" }] }],
+      });
+      expect(index.layouts.size).toBe(0);
     });
   });
 });
@@ -210,22 +231,22 @@ describe("loveitMatrixPlan — รูปประจำตึกในหน้�
   });
 
   it("ใช้ผังชั้น 3 ที่อัปโหลดเองก่อน", () => {
-    setUploadedLoveitPlans({ floors: new Map([["C::3", "https://x/c3.png"], ["C::5", "https://x/c5.png"]]), layouts: new Map() });
+    setUploadedLoveitPlans(uploaded({ floors: [["C::3", "https://x/c3.png"], ["C::5", "https://x/c5.png"]] }));
     expect(loveitMatrixPlan("C")).toBe("https://x/c3.png");
   });
 
   it("ไม่มีชั้น 3 ใช้ชั้นที่เลขน้อยที่สุดที่อัปไว้ — ตึก C/D มักอัปชั้นเดียวเพราะใช้ผังเดียวทั้งตึก", () => {
-    setUploadedLoveitPlans({ floors: new Map([["C::5", "https://x/c5.png"], ["C::2", "https://x/c2.png"]]), layouts: new Map() });
+    setUploadedLoveitPlans(uploaded({ floors: [["C::5", "https://x/c5.png"], ["C::2", "https://x/c2.png"]] }));
     expect(loveitMatrixPlan("C")).toBe("https://x/c2.png");
   });
 
   it("แปลนของตึกอื่นไม่หลุดมา", () => {
-    setUploadedLoveitPlans({ floors: new Map([["A::3", "https://x/a3.png"]]), layouts: new Map() });
+    setUploadedLoveitPlans(uploaded({ floors: [["A::3", "https://x/a3.png"]] }));
     expect(file(loveitMatrixPlan("D"))).toBe("/DP1.jpg");
   });
 
   it("Layout Reference ที่อัปไว้ไม่ถูกเอามาใช้ในช่องนี้ — คนละชนิดของแบบ", () => {
-    setUploadedLoveitPlans({ floors: new Map(), layouts: new Map([["C", "https://x/c-layout.png"]]) });
+    setUploadedLoveitPlans(uploaded({ layouts: [["C::3", "https://x/c3-layout.png"]], buildingLayouts: [["C", "https://x/c-layout.png"]] }));
     expect(file(loveitMatrixPlan("C"))).toBe("/CP1.jpg");
   });
 });

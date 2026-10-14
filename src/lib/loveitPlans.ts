@@ -50,6 +50,16 @@ const withVersion = (path: string) => `${path}?v=${APP_CACHE_BUSTER}`;
  */
 let uploadedPlans = new Map<string, string>();
 
+/**
+ * แบบห้องแต่ละไทป์ที่อัปโหลดเอง — เก็บใน `Building.planUrl` ของแต่ละตึก
+ *
+ * เป็นของทั้งตึก ไม่แยกตามชั้น เพราะเอกสารจริงหัวกระดาษเขียนว่า "BUILDING C — ROOM LAYOUT PLAN"
+ * ไม่มีเลขชั้นกำกับ อัปครั้งเดียวจึงใช้ได้ทุกชั้นของตึกนั้น
+ *
+ * คีย์: ตัวอักษรตึก เช่น "C"
+ */
+let uploadedLayouts = new Map<string, string>();
+
 /** คีย์ของแปลนที่อัปโหลดเอง */
 const planKey = (building: LoveitBuilding, floor: number) => `${building}::${floor}`;
 
@@ -57,15 +67,25 @@ const planKey = (building: LoveitBuilding, floor: number) => `${building}::${flo
  * ทำดัชนีแปลนที่อัปโหลดจากผลของ GET /api/floor-plans
  * ข้ามแปลนที่ไม่ได้ผูกกับชั้น และตึกที่ไม่ใช่ A–D ของ LOVEIT
  */
+export interface UploadedLoveitPlans {
+  /** ผังชั้น — คีย์ "<ตึก>::<ชั้น>" */
+  floors: Map<string, string>;
+  /** แบบห้องแต่ละไทป์ — คีย์ "<ตึก>" */
+  layouts: Map<string, string>;
+}
+
 export function indexUploadedPlans(data: {
-  buildings?: { id: string; name: string; floors?: { id: string; label: string }[] }[];
+  buildings?: { id: string; name: string; planUrl?: string; floors?: { id: string; label: string }[] }[];
   plans?: { floorId: string | null; fileUrl: string }[];
-} | null | undefined): Map<string, string> {
-  const out = new Map<string, string>();
+} | null | undefined): UploadedLoveitPlans {
+  const floors = new Map<string, string>();
+  const layouts = new Map<string, string>();
   const floorInfo = new Map<string, { building: LoveitBuilding; floor: number }>();
+
   for (const b of data?.buildings ?? []) {
     const letter = loveitBuilding(b.name);
     if (!letter) continue;
+    if (b.planUrl) layouts.set(letter, b.planUrl);
     for (const f of b.floors ?? []) {
       const n = parseInt(String(f.label), 10);
       if (!isNaN(n)) floorInfo.set(f.id, { building: letter, floor: n });
@@ -74,19 +94,21 @@ export function indexUploadedPlans(data: {
   for (const p of data?.plans ?? []) {
     if (!p.floorId || !p.fileUrl) continue;
     const info = floorInfo.get(p.floorId);
-    if (info) out.set(planKey(info.building, info.floor), p.fileUrl);
+    if (info) floors.set(planKey(info.building, info.floor), p.fileUrl);
   }
-  return out;
+  return { floors, layouts };
 }
 
 /** App เรียกหลังโหลดแปลนสาธารณะเสร็จ */
-export function setUploadedLoveitPlans(index: Map<string, string>): void {
-  uploadedPlans = index;
+export function setUploadedLoveitPlans(index: UploadedLoveitPlans): void {
+  uploadedPlans = index.floors;
+  uploadedLayouts = index.layouts;
 }
 
 /** คืนค่าเป็นค่าว่าง — ใช้ในเทสเพื่อไม่ให้ state ค้างข้ามเคส */
 export function clearUploadedLoveitPlans(): void {
   uploadedPlans = new Map();
+  uploadedLayouts = new Map();
 }
 
 /**
@@ -132,6 +154,10 @@ export function loveitRoomLayoutPlan(building: unknown, floor: unknown): string 
   if (!b) return undefined;
   const f = parseInt(String(floor), 10);
 
+  // แบบห้องที่อัปโหลดเองชนะไฟล์ใน public/ — เป็นของทั้งตึก อัปครั้งเดียวใช้ได้ทุกชั้น
+  const uploaded = uploadedLayouts.get(b);
+  if (uploaded) return uploaded;
+
   if (b === 'A') return withVersion(`/BUL-A/AF${f === 1 || isNaN(f) ? '1-1' : `${f}-1`}.jpg`);
   if (b === 'B') return withVersion('/BP3.jpg');
   if (b === 'C') return withVersion('/CP3.jpg');
@@ -139,19 +165,38 @@ export function loveitRoomLayoutPlan(building: unknown, floor: unknown): string 
 }
 
 /**
- * รูปที่หน้า Matrix / Report ใช้ — **ยังไม่สม่ำเสมอ ตั้งใจคงพฤติกรรมเดิมไว้ก่อน**
+ * แปลนที่อัปโหลดเองของตึกนี้ ชั้นที่เลขน้อยที่สุด — ใช้เป็นตัวแทนตึกเมื่อหาชั้นที่ต้องการไม่เจอ
  *
- * ตึก A โชว์**ผังชั้น** (`PA38.jpg`) แต่ตึก C และ D โชว์**แบบห้องแต่ละไทป์** (`CP3`/`DP3`)
- * คือคนละชนิดของแบบในช่องเดียวกัน ซึ่งน่าจะไม่ได้ตั้งใจ
+ * ตึก C และ D มีแปลนไฟล์เดียวใช้ทุกชั้นมาแต่เดิม คนอัปจึงมักอัปไว้ชั้นเดียว
+ * ถ้าไปหาเฉพาะชั้น 3 ตรงๆ จะไม่เจอแล้วกลับไปใช้ไฟล์เก่าใน public/ ทั้งที่อัปรูปใหม่ไว้แล้ว
+ */
+function lowestUploadedFloorPlan(b: LoveitBuilding): string | undefined {
+  let best: { floor: number; url: string } | undefined;
+  for (const [key, url] of uploadedPlans) {
+    const [letter, floor] = key.split('::');
+    if (letter !== b) continue;
+    const n = parseInt(floor, 10);
+    if (isNaN(n)) continue;
+    if (!best || n < best.floor) best = { floor: n, url };
+  }
+  return best?.url;
+}
+
+/**
+ * รูปที่หน้า Matrix / Report ใช้ — **ผังชั้นของทุกตึก**
  *
- * ยังไม่แก้ในรอบนี้เพราะเป็นการเปลี่ยนสิ่งที่ผู้ใช้เห็นในรายงาน ต้องให้ผู้ดูแลระบบตัดสินก่อน
- * ว่าช่องนี้ควรเป็นผังชั้นหรือแบบห้อง — เปลี่ยนได้ที่ฟังก์ชันเดียวนี้เมื่อตัดสินใจแล้ว
- * (ตึก A ใช้แบบห้องไม่ได้ทันที เพราะไฟล์ `BUL-A/AF2-1.jpg` ขึ้นไปยังไม่มี)
+ * เดิมตึก A กับ B โชว์ผังชั้น แต่ตึก C กับ D โชว์แบบห้องแต่ละไทป์ (`CP3`/`DP3`)
+ * คือคนละชนิดของแบบในช่องเดียวกัน ทำให้พออัปผังชั้นใหม่ของตึก C/D แล้วรูปไม่เปลี่ยน
+ * ตอนนี้ใช้ผังชั้นเหมือนกันหมดทั้งสี่ตึกตามที่ผู้ดูแลระบบสั่ง
+ *
+ * ยึดชั้น 3 เป็นชั้นมาตรฐาน (ชั้น 1–2 มีล็อบบี้/ร้านค้า ไม่แทนทั้งตึก)
+ * ถ้าไม่มีใครอัปชั้น 3 ไว้ ใช้ชั้นที่เลขน้อยที่สุดที่อัปไว้แทน แล้วค่อยตกไปที่ไฟล์ใน public/
  */
 export function loveitMatrixPlan(building: unknown): string | undefined {
   const b = loveitBuilding(building);
   if (!b) return undefined;
-  if (b === 'A') return loveitFloorPlan('A', 3);
-  if (b === 'B') return loveitFloorPlan('B', 3);
-  return loveitRoomLayoutPlan(b, 0);
+  const uploaded = uploadedPlans.get(planKey(b, 3)) ?? lowestUploadedFloorPlan(b);
+  if (uploaded) return uploaded;
+  // ตึก C/D มีผังชั้นไฟล์เดียวใช้ทุกชั้น ส่วน A/B ชั้น 3 คือชั้น 3–8
+  return loveitFloorPlan(b, 3);
 }

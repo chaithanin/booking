@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bedroomsFromTypeName, buildingResolver, bookingStatusFromUnified, compareUnitCodes, copyPlanShapes, countUnits, generateUnitCodes, modeOf, normalizeSettings, planRoomTypesFromRooms, sanitizeShapes, suggestProjectCode, summarizeTypeUsage, unifiedStatus } from "./projects";
+import { bedroomsFromTypeName, buildingResolver, summarizeTypeByFloor, bookingStatusFromUnified, compareUnitCodes, copyPlanShapes, countUnits, generateUnitCodes, modeOf, normalizeSettings, planRoomTypesFromRooms, sanitizeShapes, suggestProjectCode, summarizeTypeUsage, unifiedStatus } from "./projects";
 
 describe("unified status", () => {
   it("maps booking statuses to the shared codes", () => {
@@ -345,5 +345,46 @@ describe("planRoomTypesFromRooms แยกตามตึก", () => {
       [], { perBuilding: true },
     ).types;
     expect(types.map((t) => t.buildings[0])).toEqual(["A", "B", "C"]);
+  });
+});
+
+describe("summarizeTypeByFloor", () => {
+  const room = (over: Partial<{ building: string; floor: string; type: string; status: string; note: string }> = {}) =>
+    ({ building: "A", floor: "3", type: "Studio", status: "Available", note: "", ...over });
+
+  it("นับห้องของแต่ละ ตึก+ชั้น+แบบ พร้อมจำนวนที่ยังว่าง", () => {
+    const cells = summarizeTypeByFloor([
+      room(), room(), room({ status: "Booked" }),
+      room({ floor: "4" }),
+    ]);
+    expect(cells).toEqual([
+      { building: "A", floor: "3", type: "Studio", units: 3, available: 2 },
+      { building: "A", floor: "4", type: "Studio", units: 1, available: 1 },
+    ]);
+  });
+
+  it("เรียงชั้นแบบเลข ไม่ใช่แบบข้อความ — ชั้น 2 ต้องมาก่อนชั้น 10", () => {
+    const cells = summarizeTypeByFloor([room({ floor: "10" }), room({ floor: "2" }), room({ floor: "1" })]);
+    expect(cells.map((c) => c.floor)).toEqual(["1", "2", "10"]);
+  });
+
+  it("เรียงตึกก่อนชั้น", () => {
+    const cells = summarizeTypeByFloor([room({ building: "C", floor: "1" }), room({ building: "A", floor: "8" })]);
+    expect(cells.map((c) => [c.building, c.floor])).toEqual([["A", "8"], ["C", "1"]]);
+  });
+
+  it("ไม่นับล็อบบี้และห้องที่ยังไม่ตั้งประเภท", () => {
+    expect(summarizeTypeByFloor([room({ type: "Lobby" }), room({ type: "" }), room({ type: "robby" })])).toEqual([]);
+  });
+
+  it("ชื่อแบบที่ต่างแค่ตัวพิมพ์ถือเป็นแบบเดียว และใช้ชื่อที่เจอครั้งแรก", () => {
+    const cells = summarizeTypeByFloor([room({ type: "Studio" }), room({ type: "STUDIO" })]);
+    expect(cells).toHaveLength(1);
+    expect(cells[0]).toMatchObject({ type: "Studio", units: 2 });
+  });
+
+  it("ชั้นที่ไม่ใช่ตัวเลข (เช่น ALL) ไปอยู่ท้ายสุด ไม่ทำให้ลำดับพัง", () => {
+    const cells = summarizeTypeByFloor([room({ floor: "ALL" }), room({ floor: "2" })]);
+    expect(cells.map((c) => c.floor)).toEqual(["2", "ALL"]);
   });
 });

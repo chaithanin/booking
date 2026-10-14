@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { BedDouble, Plus, Pencil, Trash2, DoorOpen, ChevronDown, ChevronRight, AlertTriangle, Wand2 } from 'lucide-react';
-import { createRoomType, deleteRoomType, generateRoomTypes, listRoomCodesByType, updateRoomType, type PlannedRoomType, type ProjectDetail, type RoomTypeInfo, type RoomTypePlan, type TypeUsage } from '../../services/projects';
+import { BedDouble, Plus, Pencil, Trash2, DoorOpen, ChevronDown, ChevronRight, AlertTriangle, Wand2, Table2 } from 'lucide-react';
+import { createRoomType, deleteRoomType, generateRoomTypes, listRoomCodesByType, updateRoomType, type PlannedRoomType, type ProjectDetail, type RoomTypeInfo, type RoomTypePlan, type TypeFloorCell, type TypeUsage } from '../../services/projects';
 import { LOGO_ACCEPT, makeThumbnail, readAsDataUrl } from '../../lib/image';
 import { Field, FileDrop, Modal, btnGhost, btnPrimary, inputCls, useToast, Toast } from './ui';
 import { cn, formatCurrency } from '../../lib/utils';
@@ -85,6 +85,7 @@ export const RoomTypesPanel: React.FC<{ project: ProjectDetail; canManage: boole
         ))}
         {!project.roomTypes.length && <div className="sm:col-span-2 xl:col-span-3 rounded-2xl border-2 border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">No room types yet. Example: 1 Bedroom · 35 SQM · 1 bath · standard price.</div>}
       </div>
+      <TypeFloorMatrix cells={project.typeMatrix ?? []} />
       {edit && <RoomTypeModal projectId={project.id} type={edit === 'new' ? undefined : edit} onClose={() => setEdit(null)} onDone={(m) => { ok(m); setEdit(null); onChanged(); }} onError={err} />}
       {plan && <GeneratePlanModal projectId={project.id} plan={plan} onClose={() => setPlan(null)} onDone={(m) => { ok(m); setPlan(null); onChanged(); }} onError={err} />}
     </div>
@@ -301,5 +302,99 @@ const GeneratePlanModal: React.FC<{ projectId: string; plan: RoomTypePlan; onClo
         </p>
       </div>
     </Modal>
+  );
+};
+
+/**
+ * ตารางสรุป ตึก × ชั้น × แบบห้อง
+ *
+ * คิดจากช่อง Type ของห้องจริง ไม่ใช่จากแม่แบบในตาราง Room Types — สองชุดนี้ไม่ได้ผูกกันด้วย id
+ * มีแค่ชื่อที่บังเอิญตรงกัน แบบที่เพิ่งสร้างใหม่จึงยังไม่มีห้องไหนนับเข้ามาจนกว่าจะไปตั้ง Type ของห้อง
+ *
+ * ทำตารางแยกต่อตึก เพราะแต่ละตึกใช้แบบห้องคนละชุด ถ้ารวมเป็นตารางเดียวจะมีคอลัมน์ว่างเต็มไปหมด
+ */
+const TypeFloorMatrix: React.FC<{ cells: TypeFloorCell[] }> = ({ cells }) => {
+  const [open, setOpen] = useState(false);
+
+  const buildings = React.useMemo(() => {
+    const byBuilding = new Map<string, TypeFloorCell[]>();
+    for (const c of cells) {
+      const list = byBuilding.get(c.building);
+      if (list) list.push(c); else byBuilding.set(c.building, [c]);
+    }
+    return [...byBuilding.entries()].map(([building, list]) => {
+      // คอลัมน์ = เฉพาะแบบที่ตึกนี้มีจริง เรียงตามจำนวนห้องมากไปน้อย
+      const totals = new Map<string, number>();
+      for (const c of list) totals.set(c.type, (totals.get(c.type) ?? 0) + c.units);
+      const types = [...totals.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([t]) => t);
+      const floors: { floor: string; byType: Map<string, TypeFloorCell>; units: number; available: number }[] = [];
+      for (const c of list) {
+        let row = floors.find((f) => f.floor === c.floor);
+        if (!row) { row = { floor: c.floor, byType: new Map(), units: 0, available: 0 }; floors.push(row); }
+        row.byType.set(c.type, c);
+        row.units += c.units;
+        row.available += c.available;
+      }
+      return { building, types, floors, units: floors.reduce((s, f) => s + f.units, 0), totals };
+    });
+  }, [cells]);
+
+  if (!cells.length) return null;
+  return (
+    <div className="rounded-2xl border border-slate-200 bg-white">
+      <button onClick={() => setOpen(!open)} className="w-full flex items-center gap-2 px-4 py-3 text-left">
+        {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+        <Table2 size={14} className="text-[#8a6d1d]" />
+        <span className="text-xs font-black uppercase tracking-wide text-slate-700">Units by building · floor · type</span>
+        <span className="text-[11px] text-slate-400 font-normal">
+          {buildings.length} building{buildings.length === 1 ? '' : 's'} · {buildings.reduce((s, b) => s + b.floors.length, 0)} floors
+        </span>
+      </button>
+      {open && (
+        <div className="px-4 pb-4 space-y-4">
+          <p className="text-[11px] text-slate-500">
+            Counted from the <b>Type</b> each unit carries, not from the templates above — the two are matched by name only.
+            Each cell shows <b>units</b> and <span className="text-emerald-700 font-bold">available</span> in that building, floor and type.
+          </p>
+          {buildings.map((b) => (
+            <div key={b.building} className="overflow-x-auto">
+              <div className="text-xs font-black text-slate-900 mb-1">
+                {b.building || '(no building)'} <span className="font-normal text-slate-400">· {b.units} units · {b.types.length} type{b.types.length === 1 ? '' : 's'}</span>
+              </div>
+              <table className="w-full text-[11px] border border-slate-200 rounded-lg overflow-hidden">
+                <thead className="bg-slate-50">
+                  <tr className="text-slate-500 uppercase tracking-wide">
+                    <th className="px-2.5 py-1.5 text-left font-black">Floor</th>
+                    {b.types.map((t) => <th key={t} className="px-2.5 py-1.5 text-right font-black">{t}</th>)}
+                    <th className="px-2.5 py-1.5 text-right font-black">Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {b.floors.map((f) => (
+                    <tr key={f.floor} className="border-t border-slate-100">
+                      <td className="px-2.5 py-1.5 font-bold text-slate-800">{f.floor || '—'}</td>
+                      {b.types.map((t) => {
+                        const c = f.byType.get(t);
+                        return (
+                          <td key={t} className="px-2.5 py-1.5 text-right tabular-nums">
+                            {c ? <>{c.units}{c.available > 0 && <span className="text-emerald-700 font-bold"> ({c.available})</span>}</> : <span className="text-slate-300">—</span>}
+                          </td>
+                        );
+                      })}
+                      <td className="px-2.5 py-1.5 text-right tabular-nums font-bold">{f.units}{f.available > 0 && <span className="text-emerald-700"> ({f.available})</span>}</td>
+                    </tr>
+                  ))}
+                  <tr className="border-t border-slate-200 bg-slate-50 font-bold">
+                    <td className="px-2.5 py-1.5 text-slate-700">All floors</td>
+                    {b.types.map((t) => <td key={t} className="px-2.5 py-1.5 text-right tabular-nums">{b.totals.get(t) ?? 0}</td>)}
+                    <td className="px-2.5 py-1.5 text-right tabular-nums">{b.units}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
   );
 };

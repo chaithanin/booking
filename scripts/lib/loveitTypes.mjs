@@ -41,10 +41,16 @@ const priceOf = (r) => (Number(r?.PriceTC) > 0 ? Number(r.PriceTC) : Number(r?.P
  * แบบที่ขนาดเท่ากันในตึกเดียวกัน (เช่น C TYPE 007/008/009 ขนาด 50 เท่ากัน) จะได้ราคาเดียวกัน
  * และตัวเลขจำนวนห้องเป็นของทั้งกลุ่มขนาดนั้น ไม่ใช่ของแบบเดียว — บอกไว้ในผลว่า `sharedWith`
  *
+ * ขนาดห้องในระบบของตึก C/D เพี้ยนจากรายการจริง 1–2 ตร.ม. (อาการเดียวกับที่เคยเจอกับห้อง A115)
+ * จึงยอมให้คลาดได้ตาม `tolerance` เฉพาะตอน**หาราคา** ส่วนขนาดที่บันทึกยังใช้ของรายการจริงเสมอ
+ * ถ้าไม่เจอขนาดตรงเป๊ะ จะใช้ขนาดที่ใกล้ที่สุดในตึกนั้นที่ยังอยู่ในพิสัย แล้วบอกไว้ใน `matchedSize`
+ *
  * @param {Array} rows   รายการแบบห้อง { building, type, sqm, bedrooms }
  * @param {Array} rooms  ห้องจริงรูปแบบ ClientRoom ({ Building, SizeValue, PriceTC, ... })
+ * @param {object} opts  { tolerance } ความคลาดของขนาดที่ยอมรับได้ตอนหาราคา (ตร.ม.) ค่าเริ่มต้น 0 = ต้องตรงเป๊ะ
  */
-export function planLoveitTypes(rows, rooms = []) {
+export function planLoveitTypes(rows, rooms = [], opts = {}) {
+  const tolerance = Math.max(0, Number(opts.tolerance ?? 0));
   const byKey = new Map();
   for (const r of Array.isArray(rooms) ? rooms : []) {
     const k = `${buildingOf(r)}::${sizeOf(r)}`;
@@ -57,9 +63,27 @@ export function planLoveitTypes(rows, rooms = []) {
     sharedCount.set(k, (sharedCount.get(k) ?? 0) + 1);
   }
 
+  // ขนาดที่มีจริงของแต่ละตึก ใช้หาตัวที่ใกล้ที่สุดเมื่อไม่มีขนาดตรงเป๊ะ
+  const sizesOf = new Map();
+  for (const k of byKey.keys()) {
+    const [b, sz] = k.split("::");
+    if (!sizesOf.has(b)) sizesOf.set(b, []);
+    sizesOf.get(b).push(Number(sz));
+  }
+
   return rows.map((row, i) => {
-    const key = `${String(row.building).trim().toUpperCase()}::${Math.round(Number(row.sqm))}`;
-    const list = byKey.get(key) ?? [];
+    const building = String(row.building).trim().toUpperCase();
+    const want = Math.round(Number(row.sqm));
+    let matchedSize = byKey.has(`${building}::${want}`) ? want : null;
+    if (matchedSize === null && tolerance > 0) {
+      // เสมอกันเลือกขนาดที่น้อยกว่า เพื่อให้ผลเหมือนเดิมทุกครั้งที่รัน
+      const near = (sizesOf.get(building) ?? [])
+        .filter((sz) => Math.abs(sz - want) <= tolerance)
+        .sort((a, b) => Math.abs(a - want) - Math.abs(b - want) || a - b);
+      matchedSize = near.length ? near[0] : null;
+    }
+    const key = `${building}::${matchedSize ?? want}`;
+    const list = matchedSize === null ? [] : (byKey.get(key) ?? []);
     return {
       name: typeName(row),
       building: String(row.building).trim(),
@@ -69,10 +93,12 @@ export function planLoveitTypes(rows, rooms = []) {
       // ฐานข้อมูลห้องไม่มีจำนวนห้องน้ำเลย ไม่เดาจากจำนวนห้องนอน
       bathrooms: 0,
       standardPrice: mode(list.map(priceOf)),
-      /** ห้องจริงในตึกนั้นที่ขนาดตรงกับแบบนี้ */
+      /** ห้องจริงในตึกนั้นที่ขนาดตรงกับแบบนี้ (หรือใกล้เคียงในพิสัยที่ยอมได้) */
       matchedRooms: list.length,
+      /** ขนาดของห้องที่เอามาคิดราคา — ต่างจาก sqm เมื่อจับคู่แบบยอมคลาด · null = ไม่เจอเลย */
+      matchedSize,
       /** แบบอื่นที่ใช้ขนาดเดียวกันในตึกเดียวกัน (ราคาจึงเป็นของทั้งกลุ่ม) */
-      sharedWith: (sharedCount.get(key) ?? 1) - 1,
+      sharedWith: (sharedCount.get(`${building}::${want}`) ?? 1) - 1,
       description: typeDescription(row),
       sortOrder: i,
     };

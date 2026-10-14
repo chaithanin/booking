@@ -421,3 +421,46 @@ export function planRoomTypesFromRooms(
 
   return { types, skipped: { nonSellable, noType } };
 }
+
+/** หนึ่งช่องในตาราง ตึก × ชั้น × แบบห้อง */
+export interface TypeFloorCell {
+  building: string;
+  floor: string;
+  type: string;
+  units: number;
+  available: number;
+}
+
+/**
+ * สรุปว่าแต่ละ ตึก+ชั้น มีห้องแบบไหนกี่ห้อง — ตารางที่หน้า Room Types เอาไปกาง
+ *
+ * ใช้ช่อง Room.type ของห้องจริง (ข้อมูลชุดเดียวกับที่หน้า Matrix ใช้) ไม่ใช่แม่แบบในตาราง RoomType
+ * เพราะแม่แบบกับห้องไม่ได้ผูกกันด้วย id มีแค่ชื่อที่บังเอิญตรงกัน
+ *
+ * ล็อบบี้และห้องที่ยังไม่ตั้งประเภทไม่ถูกนับ (เกณฑ์เดียวกับ countUnits / summarizeTypeUsage)
+ * เรียงตามตึก แล้วชั้นแบบเลข (ชั้น 2 มาก่อนชั้น 10 ซึ่งเรียงแบบข้อความจะสลับกัน)
+ */
+export function summarizeTypeByFloor(
+  rooms: Pick<DbRoom, "status" | "note" | "type" | "building" | "floor">[],
+): TypeFloorCell[] {
+  const cells = new Map<string, TypeFloorCell>();
+  for (const r of rooms) {
+    const type = String(r.type ?? "").trim();
+    if (!type || isNonSellableUnit(r)) continue;
+    const building = String(r.building ?? "").trim();
+    const floor = String(r.floor ?? "").trim();
+    const k = `${building.toLowerCase()}::${floor}::${type.toLowerCase()}`;
+    let cell = cells.get(k);
+    if (!cell) { cell = { building, floor, type, units: 0, available: 0 }; cells.set(k, cell); }
+    cell.units++;
+    if (unifiedStatus(r) === "AVAILABLE") cell.available++;
+  }
+  const floorNum = (s: string) => { const n = parseInt(s, 10); return isNaN(n) ? Number.MAX_SAFE_INTEGER : n; };
+  return [...cells.values()].sort(
+    (a, b) =>
+      a.building.localeCompare(b.building) ||
+      floorNum(a.floor) - floorNum(b.floor) ||
+      a.floor.localeCompare(b.floor) ||
+      a.type.localeCompare(b.type),
+  );
+}

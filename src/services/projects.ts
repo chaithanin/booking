@@ -33,7 +33,9 @@ export interface RoomTypeInfo {
 
 /** ประเภทที่ห้องจริงใช้อยู่ แต่ยังไม่มีแม่แบบในตาราง RoomType */
 export interface TypeUsage { name: string; units: number; available: number; buildings: string[] }
-export interface ProjectDetail extends Omit<ProjectSummary, 'buildingsCount' | 'floorsCount' | 'floorPlansCount'> { buildings: BuildingInfo[]; roomTypes: RoomTypeInfo[]; typesWithoutTemplate: TypeUsage[] }
+/** หนึ่งช่องในตาราง ตึก × ชั้น × แบบห้อง — คิดจากห้องจริง (Room.type) */
+export interface TypeFloorCell { building: string; floor: string; type: string; units: number; available: number }
+export interface ProjectDetail extends Omit<ProjectSummary, 'buildingsCount' | 'floorsCount' | 'floorPlansCount'> { buildings: BuildingInfo[]; roomTypes: RoomTypeInfo[]; typesWithoutTemplate: TypeUsage[]; typeMatrix: TypeFloorCell[] }
 
 export interface FloorPlanDetail {
   id: string; projectId: string; buildingId: string | null; floorId: string | null; version: number; fileUrl: string; sourceUrl: string; mime: string; width: number; height: number; shapes: PlanShape[];

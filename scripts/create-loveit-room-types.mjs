@@ -17,7 +17,11 @@
  * env:
  *   BOOKING_API_URL                  ค่าเริ่มต้น https://booking.chaithanin.com
  *   BOOKING_USER, BOOKING_PASSWORD   บัญชีที่มีสิทธิ์ room.view และ project.manage
+ *   BOOKING_TOKEN                    ใช้โทเค็นที่ล็อกอินไว้แล้วแทนรหัสผ่าน (ถ้าใส่ จะข้ามการล็อกอิน)
+ *                                    เอามาจาก DevTools > Application > Local Storage > app_token
  *   DATA=path.json                   รายการแบบห้อง (ค่าเริ่มต้น scripts/data/loveit-room-types.json)
+ *   SIZE_TOLERANCE=2                 ยอมให้ขนาดคลาดได้กี่ ตร.ม. ตอนหาราคา (ค่าเริ่มต้น 0 = ต้องตรงเป๊ะ)
+ *                                    ขนาดห้องตึก C/D ในระบบเพี้ยนจากรายการจริง 1–2 ตร.ม.
  *   APPLY=1                          สร้างจริง
  *   REPORT=path.json                 เขียนแผนเป็นไฟล์
  */
@@ -31,15 +35,20 @@ const env = (k, d = "") => (process.env[k] ?? d).trim();
 const BOOKING = env("BOOKING_API_URL", "https://booking.chaithanin.com").replace(/\/$/, "");
 const BOOKING_USER = env("BOOKING_USER");
 const BOOKING_PASSWORD = env("BOOKING_PASSWORD");
+const BOOKING_TOKEN = env("BOOKING_TOKEN");
 const DATA = env("DATA", resolve(here, "data/loveit-room-types.json"));
 const APPLY = ["1", "true", "yes"].includes(env("APPLY").toLowerCase());
+const SIZE_TOLERANCE = Number(env("SIZE_TOLERANCE", "0"));
 const REPORT = env("REPORT");
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 const baht = (n) => (n === null || n === undefined ? "—" : Number(n).toLocaleString("en-US"));
 
-const missing = [["BOOKING_USER", BOOKING_USER], ["BOOKING_PASSWORD", BOOKING_PASSWORD]].filter(([, v]) => !v).map(([k]) => k);
-if (missing.length) { console.error(`Missing env: ${missing.join(", ")}`); process.exit(2); }
+// มีโทเค็นแล้วไม่ต้องใช้รหัสผ่าน — สะดวกกว่าเวลาไม่อยากพิมพ์รหัสผ่านบนเครื่องที่ใช้ร่วมกัน
+if (!BOOKING_TOKEN) {
+  const missing = [["BOOKING_USER", BOOKING_USER], ["BOOKING_PASSWORD", BOOKING_PASSWORD]].filter(([, v]) => !v).map(([k]) => k);
+  if (missing.length) { console.error(`Missing env: ${missing.join(", ")} (หรือใส่ BOOKING_TOKEN แทน)`); process.exit(2); }
+}
 
 async function call(path, init = {}, token) {
   const res = await fetch(`${BOOKING}${path}`, {
@@ -63,9 +72,14 @@ try {
   const PROJECT = file.project ?? "Project LOVEIT";
   if (!rows.length) { console.error(`ไม่มีรายการแบบห้องในไฟล์ ${DATA}`); process.exit(1); }
 
-  const login = await call("/api/auth/login", { method: "POST", body: JSON.stringify({ username: BOOKING_USER, password: BOOKING_PASSWORD }) });
-  const token = login?.token;
-  if (!token) throw new Error("Booking login returned no token");
+  let token = BOOKING_TOKEN;
+  if (token) {
+    log("ใช้ BOOKING_TOKEN ที่ให้มา ไม่ได้ล็อกอินใหม่");
+  } else {
+    const login = await call("/api/auth/login", { method: "POST", body: JSON.stringify({ username: BOOKING_USER, password: BOOKING_PASSWORD }) });
+    token = login?.token;
+    if (!token) throw new Error("Booking login returned no token");
+  }
 
   const projects = (await call("/api/admin/projects", {}, token))?.data ?? [];
   const project = projects.find((p) => String(p.name ?? "").trim().toLowerCase() === PROJECT.trim().toLowerCase());
@@ -91,7 +105,25 @@ try {
   const rooms = [...byId.values()];
   log(`โหลดห้องมา ${rooms.length} ห้อง (ใช้หาราคาเท่านั้น ไม่แก้ไขห้อง)`);
 
-  const types = planLoveitTypes(rows, rooms);
+  // ขนาดห้องที่มีอยู่จริงในระบบ แยกตามตึก — ไว้เทียบว่ารายการแบบห้องตรงกับข้อมูลไหม
+  const sizesPerBuilding = new Map();
+  for (const r of rooms) {
+    const b = String(r.Building ?? "").trim().toUpperCase();
+    const size = Math.round(Number(r.SizeValue ?? r.Size ?? 0));
+    if (!b || !(size > 0)) continue;
+    if (!sizesPerBuilding.has(b)) sizesPerBuilding.set(b, new Map());
+    const m = sizesPerBuilding.get(b);
+    m.set(size, (m.get(size) ?? 0) + 1);
+  }
+  console.log("\nขนาดห้องที่มีอยู่จริงในระบบ (ขนาด × จำนวนห้อง)");
+  for (const [b, m] of [...sizesPerBuilding].sort((x, y) => x[0].localeCompare(y[0]))) {
+    console.log(` ตึก ${b}:`, [...m].sort((x, y) => x[0] - y[0]).map(([sz, n]) => `${sz}×${n}`).join("  "));
+  }
+  const noSize = rooms.filter((r) => !(Number(r.SizeValue ?? r.Size ?? 0) > 0)).length;
+  if (noSize) console.log(` (อีก ${noSize} ห้องยังไม่ได้กรอกขนาด)`);
+
+  const types = planLoveitTypes(rows, rooms, { tolerance: SIZE_TOLERANCE });
+  if (SIZE_TOLERANCE > 0) log(`หาราคาแบบยอมขนาดคลาดได้ ±${SIZE_TOLERANCE} ตร.ม. (ขนาดที่บันทึกยังใช้ของรายการจริง)`);
   const perBuilding = new Map();
   for (const t of types) perBuilding.set(t.building, (perBuilding.get(t.building) ?? 0) + 1);
 
@@ -100,17 +132,31 @@ try {
   for (const t of types) {
     const mark = existing.has(t.name.toLowerCase()) ? " (มีแล้ว ข้าม)" : "";
     const shared = t.sharedWith ? ` · ขนาดนี้มี ${t.sharedWith + 1} แบบ` : "";
+    const approx = t.matchedSize !== null && t.matchedSize !== t.sqm ? ` · ราคาจากห้องขนาด ${t.matchedSize}` : "";
     console.log(
       t.name.padEnd(18), String(t.sqm).padStart(7), String(t.bedrooms).padStart(5), "0".padStart(5),
-      baht(t.standardPrice).padStart(13), String(t.matchedRooms).padStart(16), shared + mark,
+      baht(t.standardPrice).padStart(13), String(t.matchedRooms).padStart(16), approx + shared + mark,
     );
   }
   console.log(`\nรวม ${types.length} แบบ · ${[...perBuilding].map(([b, n]) => `${b} ${n}`).join(" · ")}`);
 
+  const approxMatched = types.filter((t) => t.matchedSize !== null && t.matchedSize !== t.sqm);
   const noPrice = types.filter((t) => t.standardPrice === null);
   const noRooms = types.filter((t) => t.matchedRooms === 0);
   console.log("\n⚠ จำนวนห้องน้ำ: ฐานข้อมูลห้องไม่มีข้อมูลนี้ จึงส่ง 0 ทุกแบบ ต้องกรอกเองในหน้า Project Management");
-  if (noRooms.length) console.log(`⚠ ไม่มีห้องจริงที่ขนาดตรงกับ ${noRooms.length} แบบ: ${noRooms.map((t) => `${t.name} (${t.sqm})`).join(" · ")} — ขนาดในรายการอาจไม่ตรงกับที่กรอกไว้ในระบบ`);
+  if (approxMatched.length) {
+    console.log(`⚠ ${approxMatched.length} แบบใช้ราคาจากห้องที่ขนาดไม่ตรงเป๊ะ (ในพิสัย ±${SIZE_TOLERANCE}) — ขนาดที่บันทึกยังเป็นของรายการจริง`);
+    for (const t of approxMatched) console.log(`   ${t.name}: รายการ ${t.sqm} · ใช้ราคาจากห้องขนาด ${t.matchedSize} (${t.matchedRooms} ห้อง)`);
+  }
+  if (noRooms.length) {
+    console.log(`⚠ ไม่มีห้องจริงที่ขนาดตรงกับ ${noRooms.length} แบบ — ขนาดในรายการไม่ตรงกับที่กรอกไว้ในระบบ`);
+    for (const t of noRooms) {
+      // ขนาดที่ใกล้ที่สุดในตึกนั้น ไว้ดูว่าเป็นเรื่องปัดเศษ หรือข้อมูลคนละชุดกันจริงๆ
+      const m = sizesPerBuilding.get(t.building.toUpperCase());
+      const near = m ? [...m.keys()].sort((a, b) => Math.abs(a - t.sqm) - Math.abs(b - t.sqm)).slice(0, 3) : [];
+      console.log(`   ${t.name} ต้องการ ${t.sqm} ตร.ม. · ขนาดที่ใกล้ที่สุดในตึก ${t.building}: ${near.length ? near.join(", ") : "ไม่มีข้อมูลขนาดเลย"}`);
+    }
+  }
   if (noPrice.length) console.log(`⚠ หาราคามาตรฐานไม่ได้ ${noPrice.length} แบบ จึงส่ง 0: ${noPrice.map((t) => t.name).join(" · ")}`);
 
   if (REPORT) {

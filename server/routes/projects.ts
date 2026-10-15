@@ -289,7 +289,8 @@ projectsRouter.get("/api/admin/projects/:id", view, async (req, res) => {
   });
   if (!p) return res.status(404).json({ error: "Project not found" });
   const [rooms, plans] = await Promise.all([
-    prisma.room.findMany({ where: roomsOf(p.name), select: { building: true, floor: true, status: true, note: true, type: true } }),
+    // ดึงขนาด/ราคามาด้วย เพื่อให้หน้า Room Types อ้างอิงค่าจากห้องจริง (ข้อมูลชุดเดียวกับหน้า Matrix)
+    prisma.room.findMany({ where: roomsOf(p.name), select: { building: true, floor: true, status: true, note: true, type: true, sizeValue: true, price: true, priceTC: true, priceFQ: true, priceTQ: true } }),
     prisma.floorPlan.findMany({ where: { projectId: p.id }, orderBy: { version: "desc" }, select: { id: true, buildingId: true, floorId: true, version: true, fileUrl: true, mime: true, width: true, height: true, shapes: true, updatedAt: true } }),
   ]);
   const latestByFloor = new Map<string, (typeof plans)[number]>();
@@ -325,6 +326,8 @@ projectsRouter.get("/api/admin/projects/:id", view, async (req, res) => {
           id: t.id, name: t.name, sqm: t.sqm, bedrooms: t.bedrooms, bathrooms: t.bathrooms, standardPrice: t.standardPrice,
           imageUrl: t.imageUrl, description: t.description, sortOrder: t.sortOrder,
           units: u?.units ?? 0, available: u?.available ?? 0, buildings: u?.buildings ?? [],
+          // ขนาด/ราคาที่ห้องจริงใช้อยู่ — แม่แบบเก็บราคาเดียว ส่วนห้องจริงมีราคาแยกตามโควตา (TC/FQ/TQ)
+          actual: u?.actual ?? null,
         };
       }),
       typesWithoutTemplate: typeUsage.untemplated,

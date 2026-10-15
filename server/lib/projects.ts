@@ -90,12 +90,31 @@ export function countUnits(rooms: Pick<DbRoom, "status" | "note" | "type">[]): U
   return c;
 }
 
-/** สรุปการใช้งานแบบห้องหนึ่งแบบ — มีกี่ห้อง ว่างกี่ห้อง อยู่ตึกไหน */
+/** ห้องหนึ่งห้องเท่าที่ summarizeTypeUsage ต้องใช้ — ช่องขนาด/ราคาไม่ส่งมาก็ได้ (ผู้เรียกบางรายไม่ได้ดึงมา) */
+export type TypeUsageRoom = Pick<DbRoom, "status" | "note" | "type" | "building"> &
+  Partial<Pick<DbRoom, "sizeValue" | "price" | "priceTC" | "priceFQ" | "priceTQ">>;
+
+/** สรุปการใช้งานแบบห้องหนึ่งแบบ — มีกี่ห้อง ว่างกี่ห้อง อยู่ตึกไหน และขนาด/ราคาที่ห้องจริงใช้อยู่ */
 export interface TypeUsage {
   name: string;
   units: number;
   available: number;
   buildings: string[];
+  /**
+   * ขนาดและราคาที่อ่านจากห้องจริง (ข้อมูลชุดเดียวกับหน้า Matrix) ไม่ใช่ค่าที่เก็บไว้ในแม่แบบ
+   * ใช้ค่าที่พบบ่อยที่สุด ไม่ใช่ค่าเฉลี่ย เพราะค่าเฉลี่ยให้เลขที่ไม่มีห้องไหนเป็นจริง
+   * null = ไม่มีห้องไหนกรอกค่านั้นไว้เลย — ไม่แทนด้วย 0 เพราะ 0 แปลว่า "ฟรี" ซึ่งคนละเรื่องกับ "ไม่รู้"
+   */
+  actual: {
+    sqm: number | null;
+    sqmMin: number | null;
+    sqmMax: number | null;
+    /** TC = Thai Company · FQ = Foreign Quota · TQ = Thai Quota · price = ราคาตั้งต้นที่ไม่แยกโควตา */
+    price: number | null;
+    priceTC: number | null;
+    priceFQ: number | null;
+    priceTQ: number | null;
+  };
 }
 
 /**
@@ -109,24 +128,49 @@ export interface TypeUsage {
  * ล็อบบี้ไม่ถูกนับเป็นแบบห้อง เพราะไม่ใช่ห้องขาย (เกณฑ์เดียวกับ countUnits)
  */
 export function summarizeTypeUsage(
-  rooms: Pick<DbRoom, "status" | "note" | "type" | "building">[],
+  rooms: TypeUsageRoom[],
   templateNames: string[] = [],
 ): { usage: Map<string, TypeUsage>; untemplated: TypeUsage[] } {
   const key = (s: unknown) => String(s ?? "").trim().toLowerCase();
   const byType = new Map<string, TypeUsage>();
+  /** ค่าดิบของแต่ละแบบ ไว้หาค่าที่พบบ่อยสุดตอนท้าย */
+  const raw = new Map<string, { sqm: number[]; price: number[]; tc: number[]; fq: number[]; tq: number[] }>();
 
   for (const r of rooms) {
     const name = String(r.type ?? "").trim();
     if (!name || isNonSellableUnit(r)) continue;
     const k = key(name);
     let row = byType.get(k);
-    if (!row) { row = { name, units: 0, available: 0, buildings: [] }; byType.set(k, row); }
+    if (!row) {
+      row = { name, units: 0, available: 0, buildings: [], actual: { sqm: null, sqmMin: null, sqmMax: null, price: null, priceTC: null, priceFQ: null, priceTQ: null } };
+      byType.set(k, row);
+      raw.set(k, { sqm: [], price: [], tc: [], fq: [], tq: [] });
+    }
     row.units++;
     if (unifiedStatus(r) === "AVAILABLE") row.available++;
     const b = String(r.building ?? "").trim();
     if (b && !row.buildings.includes(b)) row.buildings.push(b);
+    const bag = raw.get(k)!;
+    bag.sqm.push(Number(r.sizeValue ?? 0));
+    bag.price.push(Number(r.price ?? 0));
+    bag.tc.push(Number(r.priceTC ?? 0));
+    bag.fq.push(Number(r.priceFQ ?? 0));
+    bag.tq.push(Number(r.priceTQ ?? 0));
   }
-  for (const row of byType.values()) row.buildings.sort((a, b) => a.localeCompare(b));
+  for (const [k, row] of byType) {
+    row.buildings.sort((a, b) => a.localeCompare(b));
+    const bag = raw.get(k)!;
+    const sizes = bag.sqm.filter((n) => Number.isFinite(n) && n > 0).sort((a, b) => a - b);
+    row.actual = {
+      sqm: modeOf(bag.sqm),
+      sqmMin: sizes.length ? sizes[0] : null,
+      sqmMax: sizes.length ? sizes[sizes.length - 1] : null,
+      price: modeOf(bag.price),
+      priceTC: modeOf(bag.tc),
+      priceFQ: modeOf(bag.fq),
+      priceTQ: modeOf(bag.tq),
+    };
+  }
 
   const templated = new Set(templateNames.map(key));
   const untemplated = [...byType.values()]

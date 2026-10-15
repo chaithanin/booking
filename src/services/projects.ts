@@ -29,10 +29,22 @@ export interface RoomTypeInfo {
   units: number;
   available: number;
   buildings: string[];
+  /** ขนาด/ราคาจากห้องจริง — null เมื่อยังไม่มีห้องไหนใช้แบบนี้ */
+  actual?: ActualFromUnits | null;
+}
+
+/**
+ * ขนาด/ราคาที่อ่านจากห้องจริง (ข้อมูลชุดเดียวกับหน้า Matrix) ไม่ใช่ค่าที่เก็บไว้ในแม่แบบ
+ * ใช้ค่าที่พบบ่อยที่สุด · null = ไม่มีห้องไหนกรอกค่านั้นไว้เลย (คนละเรื่องกับ 0 ที่แปลว่าฟรี)
+ * TC = Thai Company · FQ = Foreign Quota · TQ = Thai Quota
+ */
+export interface ActualFromUnits {
+  sqm: number | null; sqmMin: number | null; sqmMax: number | null;
+  price: number | null; priceTC: number | null; priceFQ: number | null; priceTQ: number | null;
 }
 
 /** ประเภทที่ห้องจริงใช้อยู่ แต่ยังไม่มีแม่แบบในตาราง RoomType */
-export interface TypeUsage { name: string; units: number; available: number; buildings: string[] }
+export interface TypeUsage { name: string; units: number; available: number; buildings: string[]; actual?: ActualFromUnits | null }
 /** หนึ่งช่องในตาราง ตึก × ชั้น × แบบห้อง — คิดจากห้องจริง (Room.type) */
 export interface TypeFloorCell { building: string; floor: string; type: string; units: number; available: number }
 export interface ProjectDetail extends Omit<ProjectSummary, 'buildingsCount' | 'floorsCount' | 'floorPlansCount'> { buildings: BuildingInfo[]; roomTypes: RoomTypeInfo[]; typesWithoutTemplate: TypeUsage[]; typeMatrix: TypeFloorCell[] }

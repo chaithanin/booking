@@ -808,16 +808,32 @@ projectsRouter.patch("/api/admin/room-types/:id", manage, async (req, res) => {
     return res.status(400).json({ error: (e as Error).message });
   }
   const row = await prisma.roomType.update({ where: { id: t0.id }, data });
+
+  /**
+   * เปลี่ยนชื่อแบบห้อง = เปลี่ยนป้ายเฉยๆ ต้องตามไปเปลี่ยนที่ห้อง **ทุกห้อง** ที่ใช้แบบนี้
+   *
+   * แม่แบบกับห้องผูกกันด้วยชื่อเท่านั้น ไม่มี id เชื่อม ถ้าไม่ตามไปแก้ ห้องทั้งหมดจะหลุดจากแม่แบบ
+   * และโผล่เป็น "ประเภทที่ยังไม่มีแม่แบบ" แทน ของเดิมแก้ให้เฉพาะห้องว่าง (ตอนติ๊ก applyToRooms)
+   * ห้องที่ขายแล้วจึงค้างชื่อเก่า กลายเป็นแบบห้องแตกเป็นสองก้อนที่ไม่มีใครรู้
+   */
+  const renamed = row.name !== t0.name
+    ? (await prisma.room.updateMany({
+        where: { ...roomsOf(t0.project.name), type: { equals: t0.name, mode: "insensitive" } },
+        data: { type: row.name },
+      })).count
+    : 0;
+
   let applied = 0;
   if (t.applyToRooms) {
-    // ปรับห้องที่ใช้แบบนี้ (ชื่อ type ตรงกัน) ให้ตรงกับ template: ขนาด + ราคามาตรฐาน (เฉพาะห้องว่าง)
+    // ปรับ**ค่า** (ขนาด/ราคา/รูป) ให้ตรงกับแม่แบบ — เฉพาะห้องว่างโดยตั้งใจ
+    // ห้องที่จอง/ขายแล้วต้องคงราคาที่ตกลงกันไว้ การเปลี่ยนชื่อข้างบนไม่กระทบตรงนี้
     const r = await prisma.room.updateMany({
-      where: { ...roomsOf(t0.project.name), type: { equals: t0.name, mode: "insensitive" }, status: "Available" },
-      data: { type: row.name, size: row.sqm ? String(row.sqm) : "", sizeValue: row.sqm, ...(row.standardPrice ? { price: row.standardPrice, priceTC: row.standardPrice, priceFQ: row.standardPrice, priceTQ: row.standardPrice } : {}), ...(row.imageUrl ? { imageUrl: row.imageUrl } : {}) },
+      where: { ...roomsOf(t0.project.name), type: { equals: row.name, mode: "insensitive" }, status: "Available" },
+      data: { size: row.sqm ? String(row.sqm) : "", sizeValue: row.sqm, ...(row.standardPrice ? { price: row.standardPrice, priceTC: row.standardPrice, priceFQ: row.standardPrice, priceTQ: row.standardPrice } : {}), ...(row.imageUrl ? { imageUrl: row.imageUrl } : {}) },
     });
     applied = r.count;
   }
-  res.json({ status: "success", data: row, applied });
+  res.json({ status: "success", data: row, applied, renamed });
 });
 
 projectsRouter.delete("/api/admin/room-types/:id", manage, async (req, res) => {

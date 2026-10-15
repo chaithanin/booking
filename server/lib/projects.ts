@@ -508,3 +508,33 @@ export function summarizeTypeByFloor(
       a.type.localeCompare(b.type),
   );
 }
+
+/**
+ * เปลี่ยนเลขห้องที่ผูกไว้กับกรอบบนแปลน
+ *
+ * `FloorPlan.shapes[].room` เก็บ**เลขห้องเป็นข้อความ** ไม่ได้ผูกด้วย id
+ * เปลี่ยนเลขห้องในหน้า Room Manager แล้วกรอบบนแปลนจึงชี้ไปเลขที่ไม่มีอยู่จริง
+ * หน้าจองจะวาดกรอบนั้นเป็นสีเทา "Unassigned" โดยไม่มีอะไรบอกว่าเกิดอะไรขึ้น
+ *
+ * @param mapping เลขห้องเดิม → เลขห้องใหม่ (เทียบแบบไม่สนตัวพิมพ์ใหญ่เล็ก)
+ * @returns ชุดกรอบที่แก้แล้ว หรือ null เมื่อไม่มีอะไรต้องแก้ — ผู้เรียกจะได้ไม่เขียนทับฐานข้อมูลเปล่าๆ
+ */
+export function renameRoomsInShapes(shapes: PlanShape[], mapping: Map<string, string>): PlanShape[] | null {
+  if (!Array.isArray(shapes) || !mapping.size) return null;
+  let hit = false;
+  const out = shapes.map((s) => {
+    const to = mapping.get(String(s.room ?? "").trim().toUpperCase());
+    if (!to || to === s.room) return s;
+    hit = true;
+    return { ...s, room: to };
+  });
+  return hit ? out : null;
+}
+
+/** คู่เดียว — ใช้ตอนแก้ห้องทีละห้องในหน้า Room Manager */
+export function renameRoomInShapes(shapes: PlanShape[], from: string, to: string): PlanShape[] | null {
+  const a = String(from ?? "").trim().toUpperCase();
+  const b = String(to ?? "").trim().toUpperCase();
+  if (!a || !b || a === b) return null;
+  return renameRoomsInShapes(shapes, new Map([[a, b]]));
+}

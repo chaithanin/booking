@@ -170,7 +170,10 @@ const RoomTypeModal: React.FC<{ projectId: string; type?: RoomTypeInfo | { name:
     setBusy(true);
     try {
       const body = { ...form, ...(image !== (existing?.imageUrl || undefined) ? { image: image ?? '' } : {}) };
-      if (existing) { const r = await updateRoomType(existing.id, body); onDone(`Room type updated${r.applied ? ` · ${r.applied} available units refreshed` : ''}`); }
+      if (existing) {
+        const r = await updateRoomType(existing.id, body);
+        onDone(`Room type updated${r.renamed ? ` · ${r.renamed} units renamed to match` : ''}${r.applied ? ` · ${r.applied} available units refreshed` : ''}`);
+      }
       else { await createRoomType(projectId, body); onDone(`Room type "${form.name}" created`); }
     } catch (e) { onError(e); } finally { setBusy(false); }
   };

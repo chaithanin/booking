@@ -1,9 +1,12 @@
 /* Service worker: ให้เพิ่มหน้าจอมือถือได้ (PWA) และเปิดหน้าเดิมได้ตอนเน็ตหลุด
  * - /api/* ไม่แคชเลย (ข้อมูลห้องต้องสดเสมอ)
- * - ไฟล์ build (/assets/*) และรูปแผนผัง: cache-first (ชื่อไฟล์มี hash / เปลี่ยนไม่บ่อย)
+ * - ไฟล์ build (/assets/*): cache-first ได้ เพราะชื่อไฟล์มี hash อยู่แล้ว เปลี่ยนเนื้อหา = เปลี่ยนชื่อไฟล์
+ * - รูป: stale-while-revalidate — ใช้ของในแคชก่อนให้เร็ว แล้วโหลดตัวใหม่มาทับไว้ใช้รอบหน้า
+ *   ของเดิมเป็น cache-first แบบไม่โหลดซ้ำเลย เปลี่ยนรูปที่ชื่อไฟล์เดิม (เช่น CP3.jpg) แล้ว
+ *   เครื่องที่เคยเปิดจะเห็นรูปเก่าตลอดไป จนกว่าจะล้างแคชเอง
  * - การเปิดหน้า (navigation): network-first ถ้าออฟไลน์ใช้ index.html ที่แคชไว้
  */
-const VERSION = 'v1';
+const VERSION = 'v2';
 const SHELL_CACHE = `ctn-shell-${VERSION}`;
 const ASSET_CACHE = `ctn-assets-${VERSION}`;
 const IMAGE_CACHE = `ctn-images-${VERSION}`;
@@ -60,17 +63,25 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     caches.open(cacheName).then(async (cache) => {
       const cached = await cache.match(req);
-      if (cached) return cached;
-      try {
-        const res = await fetch(req);
-        if (res.ok) {
-          cache.put(req, res.clone());
-          if (isImage) trimCache(IMAGE_CACHE, MAX_IMAGES);
-        }
-        return res;
-      } catch (e) {
-        return cached || Response.error();
-      }
+
+      // ไฟล์ build: ชื่อมี hash อยู่แล้ว ของในแคชถูกเสมอ ไม่ต้องโหลดซ้ำ
+      if (isAsset && cached) return cached;
+
+      const fresh = fetch(req)
+        .then((res) => {
+          if (res.ok) {
+            cache.put(req, res.clone());
+            if (isImage) trimCache(IMAGE_CACHE, MAX_IMAGES);
+          }
+          return res;
+        })
+        .catch(() => cached || Response.error());
+
+      // รูป: ส่งของในแคชไปก่อนให้เร็ว แล้วปล่อยให้ตัวใหม่โหลดมาทับไว้ใช้รอบหน้า
+      // เปลี่ยนรูปหลังบ้านที่ชื่อไฟล์เดิม เครื่องที่เปิดค้างจะเห็นรูปใหม่ตอนเปิดครั้งถัดไป
+      // waitUntil กันเบราว์เซอร์ฆ่า service worker ทิ้งก่อนโหลดตัวใหม่เสร็จ ไม่งั้นแคชไม่ถูกอัปเดตสักที
+      if (cached) { event.waitUntil(fresh.catch(() => undefined)); return cached; }
+      return fresh;
     }),
   );
 });

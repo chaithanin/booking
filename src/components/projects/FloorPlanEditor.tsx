@@ -5,6 +5,7 @@ import type { Room } from '../../types';
 import { ClickableFloorPlan } from './ClickableFloorPlan';
 import { deleteFloorPlan, getFloorPlan, saveFloorPlanShapes, uploadFloorPlan, type FloorPlanDetail, type PlanShape, STATUS_COLORS } from '../../services/projects';
 import { PLAN_ACCEPT, preparePlanFile } from '../../lib/image';
+import { moveShape } from '../../lib/planShapes';
 import { btnDanger, btnDark, btnGhost, btnPrimary, inputCls, useToast, Toast, FileDrop } from './ui';
 
 /**
@@ -67,7 +68,9 @@ export const FloorPlanEditor: React.FC<{ planId: string; onClose: () => void; on
     onPointerDown: (p: { x: number; y: number }, shapeId: string | null) => {
       if (tool === 'select') {
         setActiveId(shapeId);
-        if (shapeId) drag.current = { id: shapeId, last: p };
+        // เก็บสถานะ "ก่อนลาก" ไว้ตั้งแต่ตอนกด ไม่ใช่ตอนปล่อย
+        // ของเดิมเก็บตอนปล่อยซึ่งเป็นตำแหน่งที่ลากไปแล้ว กด undo จึงไม่มีอะไรเกิดขึ้น
+        if (shapeId) { drag.current = { id: shapeId, last: p }; setHistory((h) => [...h.slice(-30), shapes]); }
       } else if (tool === 'rect') {
         setDraft([p, p]);
       } else {
@@ -82,13 +85,13 @@ export const FloorPlanEditor: React.FC<{ planId: string; onClose: () => void; on
         const { id, last } = drag.current;
         const dx = p.x - last.x; const dy = p.y - last.y;
         drag.current = { id, last: p };
-        setShapes((prev) => prev.map((s) => s.id === id ? { ...s, points: s.points.map((q) => ({ x: Math.min(100, Math.max(0, q.x + dx)), y: Math.min(100, Math.max(0, q.y + dy)) })), ...(s.label ? { label: { x: s.label.x + dx, y: s.label.y + dy } } : {}) } : s));
+        setShapes((prev) => prev.map((s) => (s.id === id ? moveShape(s, dx, dy) : s)));
         setDirty(true);
       }
     },
     onPointerUp: (p: { x: number; y: number }) => {
       if (tool === 'rect' && draft.length === 2) { finishRect(draft[0], p); setDraft([]); }
-      if (drag.current) { drag.current = null; setHistory((h) => [...h.slice(-30), shapes]); }
+      if (drag.current) drag.current = null;
     },
     onDoubleClick: (_p: { x: number; y: number }) => { if (tool === 'polygon' && draft.length >= 3) { finishPolygon(draft); setDraft([]); } },
   };
@@ -132,7 +135,7 @@ export const FloorPlanEditor: React.FC<{ planId: string; onClose: () => void; on
     try {
       const prepared = await preparePlanFile(file);
       const r = await uploadFloorPlan(plan.floorId, { file: prepared.file, source: prepared.source, width: prepared.width, height: prepared.height });
-      ok(`Uploaded version ${r.version} (unit areas carried over)`);
+      ok(`Uploaded version ${r.version} (unit areas carried over)${prepared.droppedSource ? ' · PDF ต้นฉบับใหญ่เกินไป เก็บเฉพาะรูปหน้าแรก' : ''}`);
       await load(r.id);
       onChanged?.();
     } catch (e) { err(e); } finally { setUploading(false); }

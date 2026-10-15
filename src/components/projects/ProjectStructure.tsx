@@ -36,7 +36,7 @@ export const ProjectStructure: React.FC<{ project: ProjectDetail; canManage: boo
       const p = await preparePlanFile(file);
       const r = await uploadFloorPlan(floor.id, { file: p.file, source: p.source, width: p.width, height: p.height });
       onChanged();
-      ok(`Floor ${floor.label}: plan v${r.version} uploaded`);
+      ok(`Floor ${floor.label}: plan v${r.version} uploaded${p.droppedSource ? ' · PDF ต้นฉบับใหญ่เกินไป เก็บเฉพาะรูปหน้าแรก' : ''}`);
       setPreview({ planId: r.id, label: floor.label, version: r.version, fileUrl: r.fileUrl });
     } catch (e) { err(e); } finally { setUploadingFloor(null); }
   };

@@ -113,8 +113,8 @@ describe("summarizeTypeUsage", () => {
 
   it("นับห้องต่อแบบ แยกจำนวนที่ยังว่าง และรวมรายชื่อตึก", () => {
     const { usage } = summarizeTypeUsage(rooms);
-    expect(usage.get("studio")).toEqual({ name: "Studio", units: 3, available: 2, buildings: ["A", "B"] });
-    expect(usage.get("2 bedroom")).toEqual({ name: "2 Bedroom", units: 1, available: 0, buildings: ["A"] });
+    expect(usage.get("studio")).toMatchObject({ name: "Studio", units: 3, available: 2, buildings: ["A", "B"] });
+    expect(usage.get("2 bedroom")).toMatchObject({ name: "2 Bedroom", units: 1, available: 0, buildings: ["A"] });
   });
 
   it("ไม่นับล็อบบี้และห้องที่ยังไม่ตั้งประเภท", () => {
@@ -386,5 +386,47 @@ describe("summarizeTypeByFloor", () => {
   it("ชั้นที่ไม่ใช่ตัวเลข (เช่น ALL) ไปอยู่ท้ายสุด ไม่ทำให้ลำดับพัง", () => {
     const cells = summarizeTypeByFloor([room({ floor: "ALL" }), room({ floor: "2" })]);
     expect(cells.map((c) => c.floor)).toEqual(["2", "ALL"]);
+  });
+});
+
+describe("summarizeTypeUsage — ขนาด/ราคาจากห้องจริง", () => {
+  const room = (over: Record<string, unknown> = {}) =>
+    ({ status: "Available", note: "", type: "Studio", building: "A", sizeValue: 26, price: 0, priceTC: 2_400_000, priceFQ: 2_600_000, priceTQ: 2_500_000, ...over }) as never;
+
+  it("ใช้ค่าที่พบบ่อยสุดของแต่ละโควตา แยกกันคนละช่อง", () => {
+    const { usage } = summarizeTypeUsage([
+      room(), room(),
+      room({ priceTC: 9_000_000, priceFQ: 9_000_000, priceTQ: 9_000_000 }),
+    ]);
+    expect(usage.get("studio")?.actual).toMatchObject({
+      sqm: 26, priceTC: 2_400_000, priceFQ: 2_600_000, priceTQ: 2_500_000,
+    });
+  });
+
+  it("บอกช่วงขนาดที่พบจริง ไว้เตือนว่าชื่อเดียวกันแต่ขนาดไม่เท่ากัน", () => {
+    const { usage } = summarizeTypeUsage([room({ sizeValue: 26 }), room({ sizeValue: 26 }), room({ sizeValue: 30 })]);
+    expect(usage.get("studio")?.actual).toMatchObject({ sqm: 26, sqmMin: 26, sqmMax: 30 });
+  });
+
+  it("ไม่มีห้องไหนกรอกค่านั้นเลยคืน null ไม่ใช่ 0 — 0 แปลว่าฟรี ซึ่งคนละเรื่องกับไม่รู้", () => {
+    const { usage } = summarizeTypeUsage([room({ priceFQ: 0, priceTQ: 0, sizeValue: 0 })]);
+    expect(usage.get("studio")?.actual).toMatchObject({ sqm: null, sqmMin: null, sqmMax: null, priceFQ: null, priceTQ: null });
+  });
+
+  it("แยกตามแบบ ไม่ปนกัน", () => {
+    const { usage } = summarizeTypeUsage([room(), room({ type: "2 Bedroom", sizeValue: 52, priceTC: 5_000_000 })]);
+    expect(usage.get("studio")?.actual.sqm).toBe(26);
+    expect(usage.get("2 bedroom")?.actual).toMatchObject({ sqm: 52, priceTC: 5_000_000 });
+  });
+
+  it("ล็อบบี้ไม่ถูกนับเข้าไปในราคา", () => {
+    const { usage } = summarizeTypeUsage([room(), room({ type: "Lobby", priceTC: 1 })]);
+    expect(usage.has("lobby")).toBe(false);
+    expect(usage.get("studio")?.actual.priceTC).toBe(2_400_000);
+  });
+
+  it("ผู้เรียกที่ไม่ได้ดึงช่องขนาด/ราคามา ก็ยังทำงานได้ แค่ได้ null", () => {
+    const { usage } = summarizeTypeUsage([{ status: "Available", note: "", type: "Studio", building: "A" }]);
+    expect(usage.get("studio")?.actual).toEqual({ sqm: null, sqmMin: null, sqmMax: null, price: null, priceTC: null, priceFQ: null, priceTQ: null });
   });
 });

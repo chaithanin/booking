@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { BedDouble, Plus, Pencil, Trash2, DoorOpen, ChevronDown, ChevronRight, AlertTriangle, Wand2, Table2 } from 'lucide-react';
-import { createRoomType, deleteRoomType, generateRoomTypes, listRoomCodesByType, updateRoomType, type PlannedRoomType, type ProjectDetail, type RoomTypeInfo, type RoomTypePlan, type TypeFloorCell, type TypeUsage } from '../../services/projects';
+import { createRoomType, deleteRoomType, generateRoomTypes, listRoomCodesByType, updateRoomType, type ActualFromUnits, type PlannedRoomType, type ProjectDetail, type RoomTypeInfo, type RoomTypePlan, type TypeFloorCell, type TypeUsage } from '../../services/projects';
 import { LOGO_ACCEPT, makeThumbnail, readAsDataUrl } from '../../lib/image';
 import { Field, FileDrop, Modal, btnGhost, btnPrimary, inputCls, useToast, Toast } from './ui';
 import { cn, formatCurrency } from '../../lib/utils';
@@ -78,6 +78,7 @@ export const RoomTypesPanel: React.FC<{ project: ProjectDetail; canManage: boole
                 <div className="font-bold text-[#8a6d1d]">{t.standardPrice ? `${formatCurrency(t.standardPrice)} THB` : 'no standard price'}</div>
                 {t.description && <div className="text-slate-400 truncate">{t.description}</div>}
               </div>
+              <ActualFromMatrix actual={t.actual} templateSqm={t.sqm} templatePrice={t.standardPrice} />
               <UnitUsage project={project.name} type={t} />
               {canManage && <div className="flex gap-1 mt-2"><button onClick={() => setEdit(t)} className={btnGhost}><Pencil size={12} /> Edit</button><button onClick={() => remove(t)} className={cn(btnGhost, 'text-rose-600 border-rose-200')}><Trash2 size={12} /></button></div>}
             </div>
@@ -395,6 +396,51 @@ const TypeFloorMatrix: React.FC<{ cells: TypeFloorCell[] }> = ({ cells }) => {
           ))}
         </div>
       )}
+    </div>
+  );
+};
+
+/** ราคาแยกตามโควตาที่ห้องจริงใช้ — ป้ายและสีเดียวกับหน้ารายละเอียดห้องที่ลูกค้าเห็น */
+const QUOTA_PRICES = [
+  { key: 'priceTC' as const, label: 'TC', title: 'Thai Company', color: 'text-sky-700' },
+  { key: 'priceFQ' as const, label: 'FQ', title: 'Foreign Quota', color: 'text-amber-600' },
+  { key: 'priceTQ' as const, label: 'TQ', title: 'Thai Quota', color: 'text-purple-600' },
+];
+
+/**
+ * ขนาดและราคาที่อ่านจาก **ห้องจริง** (ข้อมูลชุดเดียวกับหน้า Matrix) ไม่ใช่ค่าที่เก็บไว้ในแม่แบบ
+ *
+ * แม่แบบเก็บราคาเดียว (standardPrice) แต่ห้องจริงมีราคาแยกตามโควตา TC / FQ / TQ
+ * ที่ลูกค้าเห็นตอนจองจริงคือราคาของห้อง ไม่ใช่ของแม่แบบ ตรงนี้จึงโชว์ทั้งสามค่าไว้เทียบ
+ * ใช้ค่าที่พบบ่อยที่สุดในกลุ่ม ไม่ใช่ค่าเฉลี่ย — ค่าเฉลี่ยให้เลขที่ไม่มีห้องไหนเป็นจริง
+ * ขีด (—) แปลว่าไม่มีห้องไหนกรอกค่านั้นไว้เลย คนละเรื่องกับ 0 ที่แปลว่าฟรี
+ */
+const ActualFromMatrix: React.FC<{ actual?: ActualFromUnits | null; templateSqm: number; templatePrice: number }> = ({ actual, templateSqm, templatePrice }) => {
+  if (!actual) return null;
+  const range = actual.sqmMin !== null && actual.sqmMax !== null && actual.sqmMin !== actual.sqmMax ? `${actual.sqmMin}–${actual.sqmMax}` : null;
+  // เตือนเมื่อค่าที่ตั้งไว้ในแม่แบบไม่ตรงกับห้องจริง — ลูกค้าเห็นของห้องจริง
+  const sqmDiffers = actual.sqm !== null && templateSqm > 0 && Math.abs(actual.sqm - templateSqm) > 0.5;
+  const priceDiffers = actual.priceTC !== null && templatePrice > 0 && actual.priceTC !== templatePrice;
+  return (
+    <div className="mt-1.5 rounded-lg bg-slate-50 border border-slate-200 px-2 py-1.5">
+      <div className="text-[9px] font-black uppercase tracking-wide text-slate-400">From units (matrix)</div>
+      <div className="text-[11px] text-slate-700 mt-0.5">
+        {actual.sqm !== null ? <><b>{actual.sqm}</b> SQM</> : <span className="text-slate-400">no size on any unit</span>}
+        {range && <span className="text-slate-400"> · range {range}</span>}
+        {sqmDiffers && <span className="text-rose-600 font-bold"> · template says {templateSqm}</span>}
+      </div>
+      <div className="flex flex-wrap gap-x-3 gap-y-0.5 mt-0.5 text-[11px] tabular-nums">
+        {QUOTA_PRICES.map((q) => (
+          <span key={q.key} title={q.title}>
+            <span className={cn('font-black', q.color)}>{q.label}</span>{' '}
+            {actual[q.key] !== null ? formatCurrency(actual[q.key] as number) : <span className="text-slate-300">—</span>}
+          </span>
+        ))}
+        {actual.price !== null && actual.priceTC === null && (
+          <span title="ราคาตั้งต้นที่ไม่แยกโควตา"><span className="font-black text-slate-500">BASE</span> {formatCurrency(actual.price)}</span>
+        )}
+      </div>
+      {priceDiffers && <div className="text-[10px] text-rose-600 font-bold mt-0.5">template price {formatCurrency(templatePrice)} differs from units</div>}
     </div>
   );
 };

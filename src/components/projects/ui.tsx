@@ -65,16 +65,30 @@ export const StatusPill: React.FC<{ active: boolean; small?: boolean }> = ({ act
 );
 
 /** ช่องอัปโหลดไฟล์แบบลาก-วาง แสดงตัวอย่าง */
-export const FileDrop: React.FC<{ accept: string; label: string; hint?: string; preview?: string; onFile: (file: File) => void; busy?: boolean; onClear?: () => void; previewClass?: string }> = ({ accept, label, hint, preview, onFile, busy, onClear, previewClass }) => {
+/**
+ * ช่องเลือกไฟล์แบบลากวาง
+ *
+ * `onFile` เป็น async ได้ และ **ต้องจับ error ให้ด้วย** — ของเดิมผู้เรียกส่ง async มาเฉยๆ
+ * พอเตรียมไฟล์ไม่สำเร็จ (ไฟล์ใหญ่เกิน / ชนิดไม่รองรับ / PDF พัง) จะกลายเป็น unhandled rejection
+ * หน้าจอเงียบสนิท ผู้ใช้เห็นแค่ "กดแล้วไม่มีอะไรเกิดขึ้น" ตอนนี้โชว์ข้อความใต้ช่องแทน
+ */
+export const FileDrop: React.FC<{ accept: string; label: string; hint?: string; preview?: string; onFile: (file: File) => void | Promise<void>; busy?: boolean; onClear?: () => void; previewClass?: string }> = ({ accept, label, hint, preview, onFile, busy, onClear, previewClass }) => {
   const [drag, setDrag] = useState(false);
+  const [failed, setFailed] = useState('');
+  const [working, setWorking] = useState(false);
   const id = React.useId();
+  const pick = async (f: File) => {
+    setFailed('');
+    setWorking(true);
+    try { await onFile(f); } catch (e) { setFailed(e instanceof Error ? e.message : 'ใช้ไฟล์นี้ไม่ได้'); } finally { setWorking(false); }
+  };
   return (
     <div>
       <div
         className={cn('relative rounded-xl border-2 border-dashed p-3 text-center transition', drag ? 'border-[#c9a84c] bg-amber-50' : 'border-slate-300 bg-slate-50 hover:border-slate-400')}
         onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
         onDragLeave={() => setDrag(false)}
-        onDrop={(e) => { e.preventDefault(); setDrag(false); const f = e.dataTransfer.files?.[0]; if (f) onFile(f); }}
+        onDrop={(e) => { e.preventDefault(); setDrag(false); const f = e.dataTransfer.files?.[0]; if (f) pick(f); }}
       >
         {preview ? (
           <div className="flex items-center gap-3">
@@ -89,13 +103,14 @@ export const FileDrop: React.FC<{ accept: string; label: string; hint?: string; 
           </div>
         ) : (
           <label htmlFor={id} className="cursor-pointer block py-3">
-            <div className="text-xs font-black text-slate-700">{busy ? 'Processing…' : label}</div>
+            <div className="text-xs font-black text-slate-700">{busy || working ? 'Processing…' : label}</div>
             {hint && <div className="text-[10px] text-slate-400 mt-1">{hint}</div>}
           </label>
         )}
-        <input id={id} type="file" accept={accept} className="hidden" disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; if (f) onFile(f); e.target.value = ''; }} />
+        <input id={id} type="file" accept={accept} className="hidden" disabled={busy || working} onChange={(e) => { const f = e.target.files?.[0]; if (f) pick(f); e.target.value = ''; }} />
         {preview && <label htmlFor={id} className="absolute inset-0 cursor-pointer" aria-label="Replace file" />}
       </div>
+      {failed && <p className="mt-1 text-[11px] font-bold text-rose-600">{failed}</p>}
     </div>
   );
 };

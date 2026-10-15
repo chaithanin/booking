@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { ASSET_MIMES } from "../../server/lib/storage";
-import { LOGO_ACCEPT, LOGO_MIMES, PLAN_ACCEPT, PLAN_MIMES } from "./image";
+import { ASSET_MIMES, MAX_ASSET_BYTES } from "../../server/lib/storage";
+import { LOGO_ACCEPT, LOGO_MIMES, MAX_UPLOAD_BYTES, PLAN_ACCEPT, PLAN_MIMES, formatBytes } from "./image";
 
 /**
  * หน้าเว็บกับเซิร์ฟเวอร์ต้องรับชนิดไฟล์ชุดเดียวกัน
@@ -35,5 +35,21 @@ describe("ชนิดไฟล์ที่อัปโหลดได้", () =
     expect(PLAN_ACCEPT.split(",")).toEqual(PLAN_MIMES);
     expect(LOGO_ACCEPT.split(",")).toEqual(LOGO_MIMES);
     expect(PLAN_ACCEPT).not.toContain("svg");
+  });
+});
+
+describe("ขนาดไฟล์ที่อัปโหลดได้", () => {
+  it("ลิมิตฝั่งหน้าเว็บต้องเท่ากับของเซิร์ฟเวอร์ ไม่งั้นจะปล่อยไฟล์ที่เซิร์ฟเวอร์ตีกลับขึ้นไป", () => {
+    expect(MAX_UPLOAD_BYTES).toBe(MAX_ASSET_BYTES);
+  });
+
+  it("ลิมิตต้องน้อยกว่าลิมิต body ของ /api/admin (25 MB) หลังคิด base64 ที่โตขึ้น ~1.37 เท่า", () => {
+    // ถ้าไม่เผื่อตรงนี้ ไฟล์ที่ \"ผ่าน\" ลิมิตจะไปเด้ง 413 request entity too large แทน
+    expect(Math.ceil((MAX_UPLOAD_BYTES * 4) / 3)).toBeLessThan(25 * 1024 * 1024);
+  });
+
+  it("บอกขนาดไฟล์ให้คนอ่านรู้เรื่อง", () => {
+    expect(formatBytes(15 * 1024 * 1024)).toBe("15.0 MB");
+    expect(formatBytes(512 * 1024)).toBe("512 KB");
   });
 });

@@ -538,3 +538,63 @@ export function renameRoomInShapes(shapes: PlanShape[], from: string, to: string
   if (!a || !b || a === b) return null;
   return renameRoomsInShapes(shapes, new Map([[a, b]]));
 }
+
+/**
+ * แบบห้องที่เกิดจากการ **รวมห้องติดกัน** (เช่น TYPE 007 + TYPE 008 = ยูนิตเดียว ~100 ตร.ม.)
+ *
+ * เก็บเป็นรายชื่อแบบที่เอามารวม คั่นด้วย " + " ไม่ใช่ id เพราะแบบห้องอ้างอิงกันด้วยชื่ออยู่แล้ว
+ * ทั้งระบบ (Room.type ก็ผูกด้วยชื่อ) และผู้ดูแลระบบอ่านออกทันทีเวลาเปิดดูในฐานข้อมูล
+ *
+ * **ไม่ใช่ความสัมพันธ์บังคับ** — ยูนิตจริงยังเป็นสองห้องแยกกันจนกว่าจะขายรวมแล้วไปเปลี่ยน
+ * Type ของห้องเอง แบบรวมจึงเริ่มต้นด้วยจำนวนห้องที่ใช้ = 0 ซึ่งถูกต้องแล้ว
+ */
+export const MAX_COMBINE_PARTS = 4;
+
+/** แยกรายชื่อแบบที่เอามารวม — ตัดช่องว่าง ตัดชื่อซ้ำ ตัดค่าว่าง */
+export function parseCombines(raw: unknown): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const part of String(raw ?? "").split("+")) {
+    const name = part.trim();
+    if (!name) continue;
+    const k = name.toLowerCase();
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(name);
+    if (out.length >= MAX_COMBINE_PARTS) break;
+  }
+  return out;
+}
+
+/** เก็บกลับเป็นข้อความรูปแบบเดียวกันเสมอ ไม่ว่าผู้ใช้จะพิมพ์มาแบบไหน */
+export const formatCombines = (names: string[]): string => names.join(" + ");
+
+/**
+ * ตรวจรายชื่อแบบที่เอามารวม เทียบกับแบบที่มีจริงในโครงการ
+ *
+ * - ต้องมีอย่างน้อย 2 แบบ ไม่งั้นไม่เรียกว่า "รวม"
+ * - ห้ามรวมตัวเอง ไม่งั้นจะได้ขนาดเป็นสองเท่าของตัวเองแบบวนไม่จบ
+ * - ชื่อที่ไม่มีอยู่จริงในโครงการถูกคืนไว้ใน `unknown` ให้ผู้เรียกตัดสินว่าจะตีกลับหรือเตือน
+ */
+export function checkCombines(
+  names: string[],
+  existingTypeNames: string[],
+  selfName = "",
+): { ok: boolean; unknown: string[]; error?: string } {
+  const key = (s: string) => s.trim().toLowerCase();
+  const have = new Set(existingTypeNames.map(key));
+  const unknown = names.filter((n) => !have.has(key(n)));
+  if (!names.length) return { ok: true, unknown: [] };
+  if (names.length < 2) return { ok: false, unknown, error: "A combined type needs at least 2 room types" };
+  if (selfName && names.some((n) => key(n) === key(selfName))) return { ok: false, unknown, error: "A combined type cannot include itself" };
+  if (unknown.length) return { ok: false, unknown, error: `Unknown room type(s): ${unknown.join(", ")}` };
+  return { ok: true, unknown: [] };
+}
+
+/** รวมขนาดและราคาของแบบที่เอามารวม — ใช้เติมค่าตั้งต้นให้ผู้ดูแลระบบ แก้ทับได้ */
+export function combinedTotals(parts: { sqm?: number | null; standardPrice?: number | null }[]): { sqm: number; standardPrice: number } {
+  const sum = (pick: (p: { sqm?: number | null; standardPrice?: number | null }) => number | null | undefined) =>
+    parts.reduce((t, p) => t + (Number(pick(p)) > 0 ? Number(pick(p)) : 0), 0);
+  // ปัดทศนิยมสองตำแหน่ง กัน 38.1 + 44.2 กลายเป็น 82.30000000000001
+  return { sqm: Math.round(sum((p) => p.sqm) * 100) / 100, standardPrice: sum((p) => p.standardPrice) };
+}

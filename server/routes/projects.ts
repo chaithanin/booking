@@ -7,7 +7,7 @@ import { inspectDataUri, persistAsset } from "../lib/storage";
 import { canonicalProjectName, disambiguateRoomCodes, normalizeImportRow, normalizeStatus } from "../lib/rooms";
 import {
   DEFAULT_PROJECT_SETTINGS, PROJECT_TYPES, bookingStatusFromUnified, buildingResolver, countUnits, defaultFloorPrefix, floorLabel, generateUnitCodes,
-  copyPlanShapes, isNonSellableUnit, normalizeSettings, planRoomTypesFromRooms, sanitizeShapes, suggestProjectCode, summarizeTypeByFloor, summarizeTypeUsage, unifiedStatus, type PlanShape,
+  checkCombines, copyPlanShapes, formatCombines, isNonSellableUnit, normalizeSettings, parseCombines, planRoomTypesFromRooms, sanitizeShapes, suggestProjectCode, summarizeTypeByFloor, summarizeTypeUsage, unifiedStatus, type PlanShape,
 } from "../lib/projects";
 
 /**
@@ -92,6 +92,8 @@ const roomTypeBody = z.object({
   standardPrice: z.coerce.number().min(0).default(0),
   description: str(2000).default(""),
   image: asset,
+  /** แบบห้องที่เอามารวมกัน คั่นด้วย "+" เช่น "TYPE 007 + TYPE 008" — ว่าง = แบบเดี่ยว */
+  combinesTypes: str(400).optional(),
   sortOrder: z.coerce.number().int().optional(),
 });
 
@@ -324,7 +326,7 @@ projectsRouter.get("/api/admin/projects/:id", view, async (req, res) => {
         const u = typeUsage.usage.get(t.name.trim().toLowerCase());
         return {
           id: t.id, name: t.name, sqm: t.sqm, bedrooms: t.bedrooms, bathrooms: t.bathrooms, standardPrice: t.standardPrice,
-          imageUrl: t.imageUrl, description: t.description, sortOrder: t.sortOrder,
+          imageUrl: t.imageUrl, description: t.description, combinesTypes: t.combinesTypes, sortOrder: t.sortOrder,
           units: u?.units ?? 0, available: u?.available ?? 0, buildings: u?.buildings ?? [],
           // ขนาด/ราคาที่ห้องจริงใช้อยู่ — แม่แบบเก็บราคาเดียว ส่วนห้องจริงมีราคาแยกตามโควตา (TC/FQ/TQ)
           actual: u?.actual ?? null,
@@ -741,10 +743,16 @@ projectsRouter.post("/api/admin/projects/:id/room-types", manage, async (req, re
   const t = parsed.data;
   const dup = await prisma.roomType.findFirst({ where: { projectId: p.id, name: { equals: t.name, mode: "insensitive" } } });
   if (dup) return res.status(409).json({ error: `Room type "${dup.name}" already exists` });
+  const combines = parseCombines(t.combinesTypes);
+  if (combines.length) {
+    const names = (await prisma.roomType.findMany({ where: { projectId: p.id }, select: { name: true } })).map((r) => r.name);
+    const check = checkCombines(combines, names, t.name);
+    if (!check.ok) return res.status(400).json({ error: check.error });
+  }
   try {
     const imageUrl = (await storeAsset("room-types", `${p.code}_${t.name}`, t.image)) ?? "";
     const count = await prisma.roomType.count({ where: { projectId: p.id } });
-    const row = await prisma.roomType.create({ data: { projectId: p.id, name: t.name, sqm: t.sqm, bedrooms: t.bedrooms, bathrooms: t.bathrooms, standardPrice: t.standardPrice, description: t.description, imageUrl, sortOrder: t.sortOrder ?? count } });
+    const row = await prisma.roomType.create({ data: { projectId: p.id, name: t.name, sqm: t.sqm, bedrooms: t.bedrooms, bathrooms: t.bathrooms, standardPrice: t.standardPrice, description: t.description, combinesTypes: formatCombines(combines), imageUrl, sortOrder: t.sortOrder ?? count } });
     res.status(201).json({ status: "success", data: row });
   } catch (e) {
     res.status(400).json({ error: (e as Error).message });
@@ -801,6 +809,15 @@ projectsRouter.patch("/api/admin/room-types/:id", manage, async (req, res) => {
   const t = parsed.data;
   const data: Prisma.RoomTypeUpdateInput = {};
   for (const k of ["name", "sqm", "bedrooms", "bathrooms", "standardPrice", "description", "sortOrder"] as const) if (t[k] !== undefined) (data as Record<string, unknown>)[k] = t[k];
+  if (t.combinesTypes !== undefined) {
+    const combines = parseCombines(t.combinesTypes);
+    if (combines.length) {
+      const names = (await prisma.roomType.findMany({ where: { projectId: t0.projectId }, select: { name: true } })).map((r) => r.name);
+      const check = checkCombines(combines, names, t.name ?? t0.name);
+      if (!check.ok) return res.status(400).json({ error: check.error });
+    }
+    data.combinesTypes = formatCombines(combines);
+  }
   try {
     const image = await storeAsset("room-types", `${t0.project.code}_${t.name || t0.name}`, t.image);
     if (image !== undefined) data.imageUrl = image;

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { BedDouble, Plus, Pencil, Trash2, DoorOpen, ChevronDown, ChevronRight, AlertTriangle, Wand2, Table2 } from 'lucide-react';
+import { BedDouble, Plus, Pencil, Trash2, DoorOpen, ChevronDown, ChevronRight, AlertTriangle, Wand2, Table2, Combine, X } from 'lucide-react';
 import { createRoomType, deleteRoomType, generateRoomTypes, listRoomCodesByType, updateRoomType, type ActualFromUnits, type PlannedRoomType, type ProjectDetail, type RoomTypeInfo, type RoomTypePlan, type TypeFloorCell, type TypeUsage } from '../../services/projects';
 import { LOGO_ACCEPT, makeThumbnail, readAsDataUrl } from '../../lib/image';
 import { Field, FileDrop, Modal, btnGhost, btnPrimary, inputCls, useToast, Toast } from './ui';
@@ -73,6 +73,11 @@ export const RoomTypesPanel: React.FC<{ project: ProjectDetail; canManage: boole
             {t.imageUrl ? <img src={t.imageUrl} alt="" className="w-20 h-20 rounded-xl object-cover border" /> : <div className="w-20 h-20 rounded-xl bg-slate-50 border flex items-center justify-center text-slate-300"><BedDouble size={26} /></div>}
             <div className="min-w-0 flex-1">
               <div className="font-display font-black text-slate-900 truncate">{t.name}</div>
+              {t.combinesTypes && (
+                <div className="mt-0.5 inline-flex items-center gap-1 rounded-md bg-[#f6efdc] border border-[#c9a84c] px-1.5 py-0.5 text-[10px] font-black text-[#6b5312]" title="ห้องติดกันที่ขายรวมเป็นยูนิตเดียว">
+                  <Combine size={10} /> {t.combinesTypes}
+                </div>
+              )}
               <div className="text-[11px] text-slate-500 space-y-0.5 mt-1">
                 <div>{t.sqm ? `${t.sqm} SQM` : 'size not set'} · {t.bedrooms} bed · {t.bathrooms} bath</div>
                 <div className="font-bold text-[#8a6d1d]">{t.standardPrice ? `${formatCurrency(t.standardPrice)} THB` : 'no standard price'}</div>
@@ -87,7 +92,7 @@ export const RoomTypesPanel: React.FC<{ project: ProjectDetail; canManage: boole
         {!project.roomTypes.length && <div className="sm:col-span-2 xl:col-span-3 rounded-2xl border-2 border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">No room types yet. Example: 1 Bedroom · 35 SQM · 1 bath · standard price.</div>}
       </div>
       <TypeFloorMatrix cells={project.typeMatrix ?? []} />
-      {edit && <RoomTypeModal projectId={project.id} type={edit === 'new' ? undefined : edit} onClose={() => setEdit(null)} onDone={(m) => { ok(m); setEdit(null); onChanged(); }} onError={err} />}
+      {edit && <RoomTypeModal projectId={project.id} allTypes={project.roomTypes} type={edit === 'new' ? undefined : edit} onClose={() => setEdit(null)} onDone={(m) => { ok(m); setEdit(null); onChanged(); }} onError={err} />}
       {plan && <GeneratePlanModal projectId={project.id} plan={plan} onClose={() => setPlan(null)} onDone={(m) => { ok(m); setPlan(null); onChanged(); }} onError={err} />}
     </div>
   );
@@ -160,16 +165,34 @@ const UnitUsage: React.FC<{ project: string; type: RoomTypeInfo }> = ({ project,
   );
 };
 
-const RoomTypeModal: React.FC<{ projectId: string; type?: RoomTypeInfo | { name: string }; onClose: () => void; onDone: (m: string) => void; onError: (e: unknown) => void }> = ({ projectId, type, onClose, onDone, onError }) => {
+const RoomTypeModal: React.FC<{ projectId: string; allTypes: RoomTypeInfo[]; type?: RoomTypeInfo | { name: string }; onClose: () => void; onDone: (m: string) => void; onError: (e: unknown) => void }> = ({ projectId, allTypes, type, onClose, onDone, onError }) => {
   // แบบที่มีอยู่แล้วจะมี id — ที่มีแค่ชื่อคือฟอร์มสร้างใหม่ที่เติมชื่อมาจากประเภทที่ห้องใช้อยู่
   const existing = type && 'id' in type ? type : undefined;
   const [form, setForm] = useState({ name: type?.name ?? '', sqm: existing?.sqm ?? 35, bedrooms: existing?.bedrooms ?? 1, bathrooms: existing?.bathrooms ?? 1, standardPrice: existing?.standardPrice ?? 0, description: existing?.description ?? '', applyToRooms: false });
+  /** แบบที่เอามารวมกัน (ห้องติดกันขายรวมเป็นยูนิตเดียว) — ว่าง = แบบเดี่ยว */
+  const [combines, setCombines] = useState<string[]>(existing?.combinesTypes ? existing.combinesTypes.split('+').map((x) => x.trim()).filter(Boolean) : []);
+  const pickable = allTypes.filter((t) => t.name !== form.name && !combines.includes(t.name) && !t.combinesTypes);
+  const addPart = (name: string) => {
+    if (!name || combines.includes(name) || combines.length >= 4) return;
+    const next = [...combines, name];
+    setCombines(next);
+    // เติมขนาด/ราคารวมให้เป็นค่าตั้งต้น แก้ทับได้
+    const parts = allTypes.filter((t) => next.includes(t.name));
+    setForm((f) => ({
+      ...f,
+      sqm: Math.round(parts.reduce((s, t) => s + (t.sqm || 0), 0) * 100) / 100,
+      standardPrice: parts.reduce((s, t) => s + (t.standardPrice || 0), 0),
+      bedrooms: parts.reduce((s, t) => s + (t.bedrooms || 0), 0),
+      bathrooms: parts.reduce((s, t) => s + (t.bathrooms || 0), 0),
+      name: f.name || `${next.join(' + ')}`,
+    }));
+  };
   const [image, setImage] = useState<string | undefined>(existing?.imageUrl || undefined);
   const [busy, setBusy] = useState(false);
   const submit = async () => {
     setBusy(true);
     try {
-      const body = { ...form, ...(image !== (existing?.imageUrl || undefined) ? { image: image ?? '' } : {}) };
+      const body = { ...form, combinesTypes: combines.join(' + '), ...(image !== (existing?.imageUrl || undefined) ? { image: image ?? '' } : {}) };
       if (existing) {
         const r = await updateRoomType(existing.id, body);
         onDone(`Room type updated${r.renamed ? ` · ${r.renamed} units renamed to match` : ''}${r.applied ? ` · ${r.applied} available units refreshed` : ''}`);
@@ -178,13 +201,37 @@ const RoomTypeModal: React.FC<{ projectId: string; type?: RoomTypeInfo | { name:
     } catch (e) { onError(e); } finally { setBusy(false); }
   };
   return (
-    <Modal title={existing ? `Edit room type · ${existing.name}` : type ? `Add Room Type · ${type.name}` : 'Add Room Type'} onClose={onClose} footer={<><button onClick={onClose} className={btnGhost}>Cancel</button><button onClick={submit} disabled={busy || !form.name.trim()} className={btnPrimary}>{busy ? 'Saving…' : existing ? 'Save' : 'Create'}</button></>}>
+    <Modal title={existing ? `Edit room type · ${existing.name}` : type ? `Add Room Type · ${type.name}` : 'Add Room Type'} onClose={onClose} footer={<><button onClick={onClose} className={btnGhost}>Cancel</button><button onClick={submit} disabled={busy || !form.name.trim() || combines.length === 1} className={btnPrimary}>{busy ? 'Saving…' : existing ? 'Save' : 'Create'}</button></>}>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <Field label="Name" required className="col-span-2"><input className={inputCls} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="1 Bedroom" /></Field>
         <Field label="SQM"><input type="number" step="0.01" min={0} className={inputCls} value={form.sqm} onChange={(e) => setForm({ ...form, sqm: Number(e.target.value) })} /></Field>
         <Field label="Standard price"><input type="number" min={0} step={1000} className={inputCls} value={form.standardPrice} onChange={(e) => setForm({ ...form, standardPrice: Number(e.target.value) })} /></Field>
         <Field label="Bedrooms"><input type="number" min={0} className={inputCls} value={form.bedrooms} onChange={(e) => setForm({ ...form, bedrooms: Number(e.target.value) })} /></Field>
         <Field label="Bathrooms"><input type="number" min={0} className={inputCls} value={form.bathrooms} onChange={(e) => setForm({ ...form, bathrooms: Number(e.target.value) })} /></Field>
+        <Field
+          label="Combined from (adjacent units sold as one)"
+          hint="เลือกแบบห้องที่เอามาต่อกัน เช่น TYPE 007 + TYPE 008 — ขนาด ราคา ห้องนอน ห้องน้ำ จะรวมให้เป็นค่าตั้งต้น แก้ทับได้"
+          className="col-span-2 sm:col-span-4"
+        >
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap gap-1.5">
+              {combines.map((name) => (
+                <span key={name} className="inline-flex items-center gap-1 rounded-lg bg-[#f6efdc] border border-[#c9a84c] px-2 py-1 text-[11px] font-bold text-[#6b5312]">
+                  {name}
+                  <button type="button" onClick={() => setCombines(combines.filter((n) => n !== name))} className="text-[#8a6d1d] hover:text-rose-600"><X size={11} /></button>
+                </span>
+              ))}
+              {!combines.length && <span className="text-[11px] text-slate-400">แบบเดี่ยว — ไม่ได้รวมห้อง</span>}
+            </div>
+            {combines.length < 4 && (
+              <select className={inputCls} value="" onChange={(e) => { addPart(e.target.value); e.currentTarget.value = ''; }}>
+                <option value="">+ เพิ่มแบบที่เอามารวม…</option>
+                {pickable.map((t) => <option key={t.id} value={t.name}>{t.name}{t.sqm ? ` · ${t.sqm} ตร.ม.` : ''}</option>)}
+              </select>
+            )}
+            {combines.length === 1 && <p className="text-[11px] font-bold text-rose-600">ต้องเลือกอย่างน้อย 2 แบบ ไม่งั้นไม่นับว่าเป็นการรวมห้อง</p>}
+          </div>
+        </Field>
         <Field label="Description" className="col-span-2 sm:col-span-4"><input className={inputCls} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></Field>
         <Field label="Unit plan image" className="col-span-2 sm:col-span-4"><FileDrop accept={LOGO_ACCEPT} label="Upload unit plan / photo" hint="PNG · JPG · WebP" preview={image} onFile={async (f) => setImage(await makeThumbnail(await readAsDataUrl(f), 1600, f.type === 'image/jpeg' ? 'image/jpeg' : 'image/png'))} onClear={() => setImage(undefined)} /></Field>
         {/* applyToRooms รองรับแค่ตอนแก้ (PATCH) ตอนสร้างใหม่ (POST) ส่งไปก็ไม่มีผล จึงไม่โชว์ให้เข้าใจผิด */}

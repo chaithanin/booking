@@ -25,6 +25,8 @@ export interface FloorInfo { id: string; number: number; label: string; prefix: 
 export interface BuildingInfo { id: string; name: string; code: string; type: string; floorsCount: number; unitsPerFloor: number; imageUrl: string; planUrl: string; status: string; sortOrder: number; units: UnitCounts; floors: FloorInfo[] }
 export interface RoomTypeInfo {
   id: string; name: string; sqm: number; bedrooms: number; bathrooms: number; standardPrice: number; imageUrl: string; description: string; sortOrder: number;
+  /** แบบที่เอามารวมกัน คั่นด้วย " + " เช่น "TYPE 007 + TYPE 008" · ว่าง = แบบเดี่ยว */
+  combinesTypes: string;
   /** ห้องจริงที่ใช้แบบนี้อยู่ — คิดจาก Room.type ไม่ใช่ค่าที่เก็บไว้ในแม่แบบ */
   units: number;
   available: number;

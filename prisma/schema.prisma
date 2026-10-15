@@ -328,6 +328,8 @@ model RoomType {
   projectId     String
   project       Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
   name          String
+  /// แบบห้องที่เอามารวมกัน คั่นด้วย " + " เช่น "TYPE 007 + TYPE 008" — ว่าง = เป็นแบบเดี่ยว
+  combinesTypes String   @default("")
   sqm           Float    @default(0)
   bedrooms      Int      @default(0)
   bathrooms     Int      @default(0)

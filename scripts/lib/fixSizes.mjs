@@ -16,6 +16,25 @@ const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 export const suffixOf = (code) => String(code ?? "").trim().slice(-2).toUpperCase();
 
 /**
+ * ชั้นของห้องจากรหัส — A115 = ตึก A ชั้น 1 ตำแหน่ง 15
+ * แผนที่ตำแหน่งอ่านมาจากผังชั้น 3 ซึ่งใช้ได้กับชั้น 3–8 เท่านั้น
+ * ชั้น 1–2 ผังไม่เหมือนกัน ตำแหน่งเดียวกันอาจเป็นห้องคนละแบบ จึงต้องแยกออกมาเตือน
+ * @returns {number|null} null เมื่ออ่านชั้นจากรหัสไม่ได้
+ */
+export function floorOf(code) {
+  const m = /^[A-Za-z]*(\d+)\d{2}$/.exec(String(code ?? "").trim());
+  const n = m ? Number(m[1]) : NaN;
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+/** ชั้นที่แผนที่ตำแหน่ง (อ่านจากผังชั้น 3) ยังไม่ครอบคลุม */
+export const PLAN_FROM_FLOOR = 3;
+export const offPlanFloor = (code) => {
+  const f = floorOf(code);
+  return f !== null && f < PLAN_FROM_FLOOR;
+};
+
+/**
  * ขนาดที่ถูกต้องของห้องหนึ่งห้อง
  * @returns { sqm, reason, from } — sqm เป็น null เมื่อยังตัดสินไม่ได้
  */
@@ -58,7 +77,9 @@ export function planSizeFix(rooms, types, opts = {}) {
     if (got.sqm === got.from) { out.same.push(r); continue; }
     // ผังสั่งให้เปลี่ยนขนาดกระโดดมาก = น่าจะกรอกผังผิด มากกว่าที่ขนาดเดิมจะเพี้ยนขนาดนั้น
     const bigJump = Math.abs(got.sqm - got.from) > Math.max(0, Number(opts.bigJump ?? 5));
-    out.change.push({ room: r, from: got.from, to: got.sqm, reason: got.reason, byPlan: !!got.byPlan, bigJump });
+    // แผนที่ตำแหน่งอ่านจากผังชั้น 3 ชั้น 1–2 ผังไม่เหมือนกัน จึงยังเชื่อไม่ได้เต็มร้อย
+    const offPlan = !!got.byPlan && offPlanFloor(r?.Room);
+    out.change.push({ room: r, from: got.from, to: got.sqm, reason: got.reason, byPlan: !!got.byPlan, bigJump, offPlan });
   }
   return out;
 }

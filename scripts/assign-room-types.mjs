@@ -17,7 +17,7 @@
  *   BOOKING_API_URL · BOOKING_TOKEN (หรือ BOOKING_USER/BOOKING_PASSWORD)
  *   DATA=path.json                   รายการแบบห้อง (ค่าเริ่มต้น scripts/data/loveit-room-types.json)
  *   SIZE_TOLERANCE=2                 ยอมให้ขนาดคลาดได้กี่ ตร.ม. (ตึก C/D ในระบบเพี้ยน 1–2)
- *   ONLY_BUILDING=C                  ทำทีละตึกก็ได้
+ *   ONLY_BUILDING=C หรือ "C,D"        ทำเฉพาะตึกที่ระบุ
  *   SUFFIX_MAP=path.json             แผนที่ "เลขท้ายห้อง → TYPE" ที่กรอกจากผังชั้น (ชนะกติกาขนาด)
  *                                    ค่าเริ่มต้น scripts/data/loveit-unit-suffix-types.json ถ้ามีไฟล์อยู่
  *   WRITE_TEMPLATE=path.json         เขียนไฟล์เปล่าของแผนที่ข้างบน ให้เอาไปกรอกต่อ
@@ -28,6 +28,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import { planAssignment, suffixQuestions } from "./lib/assignTypes.mjs";
+import { credentialProblem } from "./lib/bookingAuth.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const env = (k, d = "") => (process.env[k] ?? d).trim();
@@ -37,7 +38,7 @@ const BOOKING_USER = env("BOOKING_USER");
 const BOOKING_PASSWORD = env("BOOKING_PASSWORD");
 const DATA = env("DATA", resolve(here, "data/loveit-room-types.json"));
 const TOLERANCE = Number(env("SIZE_TOLERANCE", "0"));
-const ONLY_BUILDING = env("ONLY_BUILDING").toUpperCase();
+const ONLY_BUILDING = env("ONLY_BUILDING").toUpperCase().split(/[,\s]+/).filter(Boolean);
 const APPLY = ["1", "true", "yes"].includes(env("APPLY").toLowerCase());
 const CONFIRM = env("CONFIRM");
 const MAX_CHANGES = Number(env("MAX_CHANGES", "800"));
@@ -46,8 +47,9 @@ const WRITE_TEMPLATE = env("WRITE_TEMPLATE");
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 
-if (!BOOKING_TOKEN && !(BOOKING_USER && BOOKING_PASSWORD)) {
-  console.error("ต้องมี BOOKING_TOKEN หรือ BOOKING_USER + BOOKING_PASSWORD");
+const credProblem = credentialProblem({ token: BOOKING_TOKEN, user: BOOKING_USER, password: BOOKING_PASSWORD });
+if (credProblem) {
+  console.error(credProblem);
   process.exit(2);
 }
 
@@ -70,7 +72,7 @@ async function call(path, init = {}, token) {
 try {
   const file = JSON.parse(readFileSync(DATA, "utf8"));
   const PROJECT = file.project ?? "Project LOVEIT";
-  const types = (file.types ?? []).filter((t) => !ONLY_BUILDING || String(t.building).toUpperCase() === ONLY_BUILDING);
+  const types = (file.types ?? []).filter((t) => !ONLY_BUILDING.length || ONLY_BUILDING.includes(String(t.building).toUpperCase()));
   if (!types.length) { console.error(`ไม่มีแบบห้องในไฟล์ ${DATA}`); process.exit(1); }
 
   let token = BOOKING_TOKEN;
@@ -90,8 +92,8 @@ try {
     if (page >= (res?.pages ?? 1) || batch.length === 0) break;
   }
   let rooms = [...byId.values()];
-  if (ONLY_BUILDING) rooms = rooms.filter((r) => String(r.Building ?? "").trim().toUpperCase() === ONLY_BUILDING);
-  log(`โครงการ ${PROJECT} — ห้อง ${rooms.length} ห้อง · แบบห้อง ${types.length} แบบ${ONLY_BUILDING ? ` (เฉพาะตึก ${ONLY_BUILDING})` : ""}`);
+  if (ONLY_BUILDING.length) rooms = rooms.filter((r) => ONLY_BUILDING.includes(String(r.Building ?? "").trim().toUpperCase()));
+  log(`โครงการ ${PROJECT} — ห้อง ${rooms.length} ห้อง · แบบห้อง ${types.length} แบบ${ONLY_BUILDING.length ? ` (เฉพาะตึก ${ONLY_BUILDING.join(", ")})` : ""}`);
   if (TOLERANCE > 0) log(`ยอมให้ขนาดคลาดได้ ±${TOLERANCE} ตร.ม.`);
 
   let suffixMap = null;

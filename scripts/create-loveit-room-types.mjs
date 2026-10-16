@@ -29,6 +29,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import { planLoveitTypes, toRoomTypeBody } from "./lib/loveitTypes.mjs";
+import { credentialProblem } from "./lib/bookingAuth.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const env = (k, d = "") => (process.env[k] ?? d).trim();
@@ -45,9 +46,10 @@ const log = (...a) => console.log(new Date().toISOString(), ...a);
 const baht = (n) => (n === null || n === undefined ? "—" : Number(n).toLocaleString("en-US"));
 
 // มีโทเค็นแล้วไม่ต้องใช้รหัสผ่าน — สะดวกกว่าเวลาไม่อยากพิมพ์รหัสผ่านบนเครื่องที่ใช้ร่วมกัน
-if (!BOOKING_TOKEN) {
-  const missing = [["BOOKING_USER", BOOKING_USER], ["BOOKING_PASSWORD", BOOKING_PASSWORD]].filter(([, v]) => !v).map(([k]) => k);
-  if (missing.length) { console.error(`Missing env: ${missing.join(", ")} (หรือใส่ BOOKING_TOKEN แทน)`); process.exit(2); }
+const credProblem = credentialProblem({ token: BOOKING_TOKEN, user: BOOKING_USER, password: BOOKING_PASSWORD });
+if (credProblem) {
+  console.error(credProblem);
+  process.exit(2);
 }
 
 async function call(path, init = {}, token) {

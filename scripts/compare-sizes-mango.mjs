@@ -20,6 +20,7 @@
  *   MANGO_BASE_URL, MANGO_MAINCODE   ค่าเริ่มต้น production.re / MG1
  *   BOOKING_TOKEN                    หรือ BOOKING_USER + BOOKING_PASSWORD
  *   PROJECTS="Project LOVEIT"        จำกัดโครงการ (คั่นด้วยจุลภาค) ไม่ใส่ = ทุกโครงการ
+ *   ROOMS="A819,A820"                พิมพ์ห้องที่ระบุออกมาบนจอด้วย ไม่ต้องเปิดไฟล์ Excel
  *   OUT=/tmp/compare-sizes.xlsx      ที่เก็บไฟล์ Excel
  */
 import { fileURLToPath } from "node:url";
@@ -28,6 +29,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { createMangoClient } from "./lib/mangoClient.mjs";
 import { analyzeUnits, indexMapStatuses, mangoRowsToBooking, mapDataRows } from "./lib/mangoProbe.mjs";
 import { writeXlsx } from "./lib/xlsx.mjs";
+import { credentialProblem, mangoCredentialProblem } from "./lib/bookingAuth.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const env = (k, d = "") => (process.env[k] ?? d).trim();
@@ -35,6 +37,7 @@ const BOOKING = env("BOOKING_API_URL", "https://booking.chaithanin.com").replace
 const BOOKING_TOKEN = env("BOOKING_TOKEN");
 const BOOKING_USER = env("BOOKING_USER");
 const BOOKING_PASSWORD = env("BOOKING_PASSWORD");
+const ROOMS = env("ROOMS").split(/[,\s]+/).filter(Boolean);
 const MANGO_USER = env("MANGO_USER");
 const MANGO_PASS = env("MANGO_PASS");
 const PROJECTS = env("PROJECTS") ? env("PROJECTS").split(",").map((s) => s.trim()).filter(Boolean) : null;
@@ -44,10 +47,11 @@ const log = (...a) => console.log(new Date().toISOString(), ...a);
 const num = (v) => { const n = parseFloat(String(v ?? "").replace(/[^0-9.\-]/g, "")); return isNaN(n) || n <= 0 ? null : n; };
 const round = (n) => (n === null ? null : Math.round(n * 100) / 100);
 
-const missing = [["MANGO_USER", MANGO_USER], ["MANGO_PASS", MANGO_PASS]].filter(([, v]) => !v).map(([k]) => k);
-if (missing.length) { console.error(`Missing env: ${missing.join(", ")}`); process.exit(2); }
-if (!BOOKING_TOKEN && !(BOOKING_USER && BOOKING_PASSWORD)) {
-  console.error("ต้องมี BOOKING_TOKEN หรือ BOOKING_USER + BOOKING_PASSWORD");
+const mangoProblem = mangoCredentialProblem({ user: MANGO_USER, password: MANGO_PASS });
+if (mangoProblem) { console.error(mangoProblem); process.exit(2); }
+const credProblem = credentialProblem({ token: BOOKING_TOKEN, user: BOOKING_USER, password: BOOKING_PASSWORD });
+if (credProblem) {
+  console.error(credProblem);
   process.exit(2);
 }
 
@@ -193,6 +197,27 @@ try {
     ["Mango ชุดธุรกรรม", filled(6)],
     ["แผ่น ROOM LAYOUT", filled(7)],
   ];
+
+  // ดูห้องที่สงสัยเป็นรายตัวบนจอ ไม่ต้องเปิดไฟล์ Excel — เช่น ROOMS="A819,A820"
+  if (ROOMS.length) {
+    // ขอ "A719" ต้องได้ตึก A ตึกเดียว — ทุกตึกใช้เลขห้องชุดเดียวกัน ถ้าตัดตัวอักษรทิ้งจะได้มาทั้ง 4 ตึก
+    // ใส่มาเป็นเลขล้วน ("719") ค่อยถือว่าถามทุกตึก
+    const exact = (v) => String(v ?? "").trim().toUpperCase().replace(/\s+/g, "");
+    const matches = (row, asked) => {
+      const a = exact(asked);
+      if (/^[A-Z]/.test(a)) return exact(row[3]) === a || `${exact(row[1])}${comparable(row[3])}` === a;
+      return comparable(row[3]) === comparable(a);
+    };
+    const picked = all.filter((row) => ROOMS.some((c) => matches(row, c)));
+    console.log(`\nห้องที่ขอดูเป็นรายตัว (${picked.length} ห้อง จาก ${ROOMS.length} รหัสที่ระบุ)`);
+    console.log(["ห้อง", "Booking", "ผังโครงการ", "ชุดธุรกรรม", "แผ่น"].map((h, i) => h.padStart(i ? 12 : 8)).join(""), "  แบบห้อง · ต่างกันตรงไหน");
+    for (const row of picked) {
+      const cells = [row[3], row[4], row[5], row[6], row[7]].map((v, i) => String(v ?? "—").padStart(i ? 12 : 8)).join("");
+      console.log(cells, ` ${row[8] || "—"}${row[9] ? " · " + row[9] : ""}`);
+    }
+    const missing = ROOMS.filter((c) => !picked.some((row) => matches(row, c)));
+    if (missing.length) console.log(`   ไม่พบในระบบจอง: ${missing.join(", ")}`);
+  }
 
   writeXlsx(OUT, [
     { name: "ต่างกัน", rows: [header, ...diffRows] },

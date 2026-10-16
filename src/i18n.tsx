@@ -69,6 +69,7 @@ const TH: Record<string, string> = {
   'Size': 'ขนาด',
   'View': 'วิว',
   'Price & Quota': 'ราคาและโควตา',
+  'sqm': 'ตร.ม.',
   'Booking Fee': 'ค่าจอง',
   'Quota Fee Info': 'ค่าจองตามโควตา',
   'Copy link to this unit': 'คัดลอกลิงก์ห้องนี้',

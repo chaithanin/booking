@@ -52,6 +52,19 @@ export const FloorPlan: React.FC<FloorPlanProps> = ({
     : undefined;
   const minPlanWidth = planWidth;
 
+  /**
+   * จอใหญ่: ต้องจำกัด**ความกว้าง**ด้วย ไม่ใช่แค่ความสูง
+   *
+   * เดิมตั้งแค่ max-h-[80vh] w-auto แผนผังที่กว้างกว่าสูงจึงได้ความกว้าง = 80vh × สัดส่วน
+   * ซึ่งเกินกรอบที่ตั้ง overflow-hidden ไว้ ขอบขวาเลยถูกตัดหายไปเงียบๆ ไม่มีแถบเลื่อนให้รู้
+   * เห็นชัดบนจอทีวีแนวนอนของสำนักงานขาย ที่กรอบกว้างกว่าสูงมาก
+   *
+   * ใช้ความกว้างที่วัดได้จริงเป็น px ไม่ใช้ max-w-full เพราะกล่องแม่เป็น inline-block
+   * ที่ย่อตามรูป เปอร์เซ็นต์จึงอ้างกับความกว้างที่ยังไม่รู้ค่า เบราว์เซอร์คำนวณไม่ตรงกัน
+   * (ลบ 32 = ระยะขอบ p-4 ของกรอบ ซึ่ง clientWidth นับรวมมาด้วย)
+   */
+  const fitWidth = !isSmall && containerWidth ? Math.max(1, containerWidth - 32) : undefined;
+
   return (
     <div className="relative w-full h-full bg-transparent flex flex-col">
       <div ref={containerRef} className="flex-1 relative overflow-auto lg:overflow-hidden flex items-start lg:items-center justify-start lg:justify-center p-2 sm:p-4">
@@ -95,8 +108,8 @@ export const FloorPlan: React.FC<FloorPlanProps> = ({
             }}
             alt="Floor Plan" 
             onLoad={(e) => { const img = e.currentTarget; if (img.naturalWidth && img.naturalHeight) setAspect(img.naturalWidth / img.naturalHeight); }}
-            className={cn("block", minPlanWidth ? "h-auto max-h-none max-w-none" : "max-h-[80vh] w-auto")}
-            style={minPlanWidth ? { width: `${minPlanWidth}px` } : undefined}
+            className={cn("block", minPlanWidth ? "h-auto max-h-none max-w-none" : "max-h-[80vh] w-auto h-auto")}
+            style={minPlanWidth ? { width: `${minPlanWidth}px` } : fitWidth ? { maxWidth: `${fitWidth}px` } : undefined}
             referrerPolicy="no-referrer"
           />
           

@@ -23,7 +23,11 @@
     "test:watch": "vitest",
     "rooms:normalize-types": "node scripts/normalize-room-types.mjs",
     "rooms:create-types": "node scripts/create-room-types.mjs",
-    "rooms:create-loveit-types": "node scripts/create-loveit-room-types.mjs"
+    "rooms:create-loveit-types": "node scripts/create-loveit-room-types.mjs",
+    "rooms:delete": "node scripts/delete-rooms.mjs",
+    "rooms:assign-types": "node scripts/assign-room-types.mjs",
+    "rooms:fix-sizes": "node scripts/fix-room-sizes.mjs",
+    "rooms:compare-sizes": "node scripts/compare-sizes-mango.mjs"
   },
   "prisma": {
     "seed": "node prisma/seed.mjs"

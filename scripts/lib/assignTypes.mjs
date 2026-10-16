@@ -13,6 +13,12 @@
  */
 
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+
+/**
+ * เลขท้ายห้อง = ตำแหน่งบนชั้น เช่น A203 → "03" · ชั้น 3–7 ผังเหมือนกัน
+ * ตำแหน่งเดียวกันทุกชั้นจึงเป็นแบบเดียวกัน ใช้แยกแบบที่ขนาดเท่ากันได้
+ */
+export const suffixOf = (room) => String(room?.Room ?? room?.room ?? "").trim().slice(-2).toUpperCase();
 const buildingOf = (r) => String(r?.Building ?? r?.building ?? "").trim().toUpperCase();
 const sizeOf = (r) => Math.round(num(r?.SizeValue ?? r?.sizeValue ?? r?.Size));
 const typeOf = (r) => String(r?.Type ?? r?.type ?? "").trim();
@@ -36,8 +42,20 @@ export function bedroomsOfRoom(room) {
  *
  * @returns { type, candidates, reason } — type เป็น null เมื่อยังชี้ชัดไม่ได้
  */
-export function matchRoomToType(room, types, tolerance = 0) {
+export function matchRoomToType(room, types, tolerance = 0, suffixMap = null) {
   const b = buildingOf(room);
+
+  /**
+   * แผนที่ "เลขท้ายห้อง → TYPE" ที่ผู้ดูแลระบบกรอกจากผังชั้น ชนะทุกกติกา
+   * เพราะเป็นข้อมูลจากผังจริง ส่วนขนาดเป็นแค่การอนุมาน
+   */
+  const fromSuffix = suffixMap?.[b]?.[suffixOf(room)];
+  if (fromSuffix) {
+    const hit = types.find((t) => String(t.building).trim().toUpperCase() === b && String(t.type).trim().toLowerCase() === String(fromSuffix).trim().toLowerCase());
+    if (hit) return { type: hit, candidates: [hit], reason: "", bySuffix: true };
+    return { type: null, candidates: [], reason: `ผังระบุ "${fromSuffix}" แต่ไม่มีแบบนี้ในตึก ${b}` };
+  }
+
   const size = sizeOf(room);
   const inBuilding = types.filter((t) => String(t.building).trim().toUpperCase() === b);
   if (!inBuilding.length) return { type: null, candidates: [], reason: "ไม่มีแบบห้องของตึกนี้" };
@@ -64,6 +82,7 @@ export function matchRoomToType(room, types, tolerance = 0) {
  */
 export function planAssignment(rooms, types, opts = {}) {
   const tolerance = Math.max(0, Number(opts.tolerance ?? 0));
+  const suffixMap = opts.suffixMap ?? null;
   const nameOf = (t) => `${t.building} · ${t.type}`;
   const out = { assign: [], ambiguous: [], unmatched: [], unchanged: [], skipped: [] };
 
@@ -72,7 +91,7 @@ export function planAssignment(rooms, types, opts = {}) {
     // ล็อบบี้ไม่ใช่ห้องขาย ไม่ต้องจับคู่
     if (/^(lobby|robby)$/i.test(current)) { out.skipped.push(r); continue; }
 
-    const m = matchRoomToType(r, types, tolerance);
+    const m = matchRoomToType(r, types, tolerance, suffixMap);
     if (!m.type) {
       // ห้องที่เคยผูกไว้แล้วและชื่อตรงกับหนึ่งในตัวเลือก ถือว่าเรียบร้อยแล้ว ไม่ต้องรายงานว่าชี้ชัดไม่ได้
       // (รันซ้ำรอบสองห้องจะชื่อ "A · TYPE 001" ซึ่งอ่านจำนวนห้องนอนไม่ออก เลยกลับมาเป็นหลายตัวเลือกอีก)
@@ -85,4 +104,28 @@ export function planAssignment(rooms, types, opts = {}) {
     out.assign.push({ room: r, from: current, to: target, sqm: m.type.sqm });
   }
   return out;
+}
+
+/**
+ * สรุปห้องที่ยังชี้ชัดไม่ได้ ออกมาเป็น "ตึก → เลขท้าย → แบบที่เป็นไปได้"
+ *
+ * ผู้ดูแลระบบเปิดผังชั้นครั้งเดียวแล้วกรอกว่าเลขท้ายไหนเป็นแบบไหน ก็จบทั้งโครงการ
+ * เพราะชั้น 3–7 ผังเหมือนกัน ตำแหน่งเดียวกันทุกชั้นจึงเป็นแบบเดียวกัน
+ */
+export function suffixQuestions(ambiguous) {
+  const byBuilding = new Map();
+  for (const a of ambiguous) {
+    const b = buildingOf(a.room);
+    const sfx = suffixOf(a.room);
+    if (!byBuilding.has(b)) byBuilding.set(b, new Map());
+    const m = byBuilding.get(b);
+    if (!m.has(sfx)) m.set(sfx, { suffix: sfx, rooms: [], candidates: a.candidateNames ?? [] });
+    m.get(sfx).rooms.push(String(a.room.Room));
+  }
+  return [...byBuilding.entries()]
+    .sort((x, y) => x[0].localeCompare(y[0]))
+    .map(([building, m]) => ({
+      building,
+      rows: [...m.values()].sort((x, y) => x.suffix.localeCompare(y.suffix)),
+    }));
 }

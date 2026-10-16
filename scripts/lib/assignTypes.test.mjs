@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bedroomsOfRoom, matchRoomToType, planAssignment } from "./assignTypes.mjs";
+import { bedroomsOfRoom, matchRoomToType, planAssignment, suffixOf, suffixQuestions } from "./assignTypes.mjs";
 
 const types = [
   { building: "A", type: "TYPE 001", sqm: 26, bedrooms: 0 },
@@ -92,5 +92,45 @@ describe("planAssignment", () => {
     const p = planAssignment([room({ Type: "a · type 009", SizeValue: 51 })], types);
     expect(p.assign).toHaveLength(0);
     expect(p.unchanged).toHaveLength(1);
+  });
+});
+
+describe("แผนที่เลขท้ายห้อง → TYPE (กรอกจากผังชั้น)", () => {
+  const map = { A: { "01": "TYPE 002", "02": "TYPE 001" } };
+
+  it("อ่านเลขท้ายห้องได้", () => {
+    expect(suffixOf({ Room: "A203" })).toBe("03");
+    expect(suffixOf({ Room: "0101" })).toBe("01");
+  });
+
+  it("ผังชนะกติกาขนาด — ขนาดเท่ากันสองแบบ ผังชี้ตัวไหนเอาตัวนั้น", () => {
+    const a = matchRoomToType(room({ Room: "A101", SizeValue: 26, Type: "Studio" }), types, 0, map);
+    const b = matchRoomToType(room({ Room: "A102", SizeValue: 26, Type: "Studio" }), types, 0, map);
+    expect(a.type?.type).toBe("TYPE 002");
+    expect(b.type?.type).toBe("TYPE 001");
+  });
+
+  it("ตำแหน่งที่ยังไม่ได้กรอก ยังใช้กติกาขนาดตามเดิม", () => {
+    const m = matchRoomToType(room({ Room: "A105", SizeValue: 37, Type: "1 Bedroom" }), types, 0, map);
+    expect(m.type?.type).toBe("TYPE 005");
+  });
+
+  it("ผังระบุแบบที่ไม่มีอยู่จริง ต้องไม่เงียบ — บอกเหตุผลและไม่จับคู่", () => {
+    const m = matchRoomToType(room({ Room: "A101", SizeValue: 26 }), types, 0, { A: { "01": "TYPE 999" } });
+    expect(m.type).toBeNull();
+    expect(m.reason).toMatch(/TYPE 999/);
+  });
+
+  it("สรุปคำถามเป็น ตึก → เลขท้าย → แบบที่เป็นไปได้ พร้อมจำนวนห้อง", () => {
+    const p = planAssignment([
+      room({ id: "1", Room: "A101", SizeValue: 26, Type: "Studio" }),
+      room({ id: "2", Room: "A201", SizeValue: 26, Type: "Studio" }),
+      room({ id: "3", Room: "A102", SizeValue: 26, Type: "Studio" }),
+    ], types);
+    const q = suffixQuestions(p.ambiguous);
+    expect(q).toHaveLength(1);
+    expect(q[0].building).toBe("A");
+    expect(q[0].rows.map((r) => [r.suffix, r.rooms.length])).toEqual([["01", 2], ["02", 1]]);
+    expect(q[0].rows[0].candidates).toEqual(["A · TYPE 001", "A · TYPE 002"]);
   });
 });

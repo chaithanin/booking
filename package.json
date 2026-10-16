@@ -29,7 +29,8 @@
     "rooms:fix-sizes": "node scripts/fix-room-sizes.mjs",
     "rooms:compare-sizes": "node scripts/compare-sizes-mango.mjs",
     "rooms:set-type-field": "node scripts/set-room-type-field.mjs",
-    "rooms:delete-types": "node scripts/delete-room-types.mjs"
+    "rooms:delete-types": "node scripts/delete-room-types.mjs",
+    "rooms:check": "node scripts/check-loveit.mjs"
   },
   "prisma": {
     "seed": "node prisma/seed.mjs"

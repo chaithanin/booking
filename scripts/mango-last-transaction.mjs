@@ -20,6 +20,7 @@
 import { writeFileSync } from "node:fs";
 import { createMangoClient } from "./lib/mangoClient.mjs";
 import { indexLastTransaction, lastTransactionRows, maskRow } from "./lib/mangoProbe.mjs";
+import { mangoCredentialProblem } from "./lib/bookingAuth.mjs";
 
 const env = (k, d = "") => (process.env[k] ?? d).trim();
 const USER = env("MANGO_USER");
@@ -29,7 +30,8 @@ const OUT = env("OUT", "mango-last-transaction.json");
 const SAMPLES = Math.max(0, Number(env("SAMPLES", "5")) || 0);
 const RAW = ["1", "true", "yes"].includes(env("RAW").toLowerCase());
 
-if (!USER || !PASS) { console.error("ต้องมี MANGO_USER / MANGO_PASS (ใส่ผ่าน environment variable ห้ามฝังในโค้ด)"); process.exit(2); }
+const mangoProblem = mangoCredentialProblem({ user: USER, password: PASS });
+if (mangoProblem) { console.error(mangoProblem); process.exit(2); }
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 

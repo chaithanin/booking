@@ -54,3 +54,20 @@ export function credentialProblem({ token, user, password } = {}) {
   if (fake.length) return `${fake.join(" และ ")} ยังเป็นค่าตัวอย่าง ไม่ใช่ค่าจริง — การล็อกอินผิดซ้ำๆ จะถูกระบบจำกัดจำนวนครั้ง`;
   return null;
 }
+
+/**
+ * บัญชี Mango — แยกฟังก์ชันไว้เพราะข้อความต่างกัน และ Mango ไม่มีโทเค็นให้ใช้แทน
+ * @returns null = ใช้ได้ · string = ข้อความบอกปัญหา
+ */
+export function mangoCredentialProblem({ user, password } = {}) {
+  const u = String(user ?? "").trim();
+  const p = String(password ?? "").trim();
+  const missing = [!u && "MANGO_USER", !p && "MANGO_PASS"].filter(Boolean);
+  if (missing.length) return `ต้องมี ${missing.join(" / ")} (ใส่ผ่าน environment variable ห้ามฝังในโค้ด)`;
+  const fake = [isPlaceholder(u) && `MANGO_USER ("${u}")`, isPlaceholder(p) && "MANGO_PASS"].filter(Boolean);
+  if (fake.length) {
+    return `${fake.join(" และ ")} ยังเป็นค่าตัวอย่าง ไม่ใช่ค่าจริง\n` +
+      "บัญชีที่ใช้ได้อยู่ใน Secret Manager: gcloud secrets versions access latest --secret=mango-sync-user";
+  }
+  return null;
+}

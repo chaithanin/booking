@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { credentialProblem, isPlaceholder, looksLikeJwt } from "./bookingAuth.mjs";
+import { credentialProblem, isPlaceholder, looksLikeJwt, mangoCredentialProblem } from "./bookingAuth.mjs";
 
 const JWT = "eyJhbGciOiJIUzI1NiJ9.eyJ1aWQiOiJhZG1pbiJ9.s1gn4tur3-_xyz";
 
@@ -71,5 +71,26 @@ describe("credentialProblem", () => {
 
   it("มีโทเค็นแล้วไม่สนใจ user/password", () => {
     expect(credentialProblem({ token: JWT, user: "<user>", password: "<password>" })).toBeNull();
+  });
+});
+
+describe("mangoCredentialProblem", () => {
+  it("บัญชีจริงผ่าน", () => {
+    expect(mangoCredentialProblem({ user: "mango_sync", password: "Xx9!kQ2mPz" })).toBeNull();
+  });
+
+  it("ค่าตัวอย่างถูกจับก่อนยิงไป Mango", () => {
+    const msg = mangoCredentialProblem({ user: "<ผู้ใช้ Mango>", password: "<รหัส Mango>" });
+    expect(msg).toMatch(/ค่าตัวอย่าง/);
+    expect(msg).toMatch(/mango-sync-user/); // บอกที่เก็บบัญชีจริงไว้ด้วย
+  });
+
+  it("ขาดตัวใดตัวหนึ่งบอกชื่อตัวแปรที่ขาด", () => {
+    expect(mangoCredentialProblem({ user: "mango_sync" })).toMatch(/MANGO_PASS/);
+    expect(mangoCredentialProblem({})).toMatch(/MANGO_USER \/ MANGO_PASS/);
+  });
+
+  it("ไม่เผยรหัสผ่านในข้อความ", () => {
+    expect(mangoCredentialProblem({ user: "<u>", password: "Xx9!kQ2mPz" })).not.toContain("Xx9!kQ2mPz");
   });
 });

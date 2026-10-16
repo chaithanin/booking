@@ -29,7 +29,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { createMangoClient } from "./lib/mangoClient.mjs";
 import { analyzeUnits, indexMapStatuses, mangoRowsToBooking, mapDataRows } from "./lib/mangoProbe.mjs";
 import { writeXlsx } from "./lib/xlsx.mjs";
-import { credentialProblem } from "./lib/bookingAuth.mjs";
+import { credentialProblem, mangoCredentialProblem } from "./lib/bookingAuth.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const env = (k, d = "") => (process.env[k] ?? d).trim();
@@ -47,8 +47,8 @@ const log = (...a) => console.log(new Date().toISOString(), ...a);
 const num = (v) => { const n = parseFloat(String(v ?? "").replace(/[^0-9.\-]/g, "")); return isNaN(n) || n <= 0 ? null : n; };
 const round = (n) => (n === null ? null : Math.round(n * 100) / 100);
 
-const missing = [["MANGO_USER", MANGO_USER], ["MANGO_PASS", MANGO_PASS]].filter(([, v]) => !v).map(([k]) => k);
-if (missing.length) { console.error(`Missing env: ${missing.join(", ")}`); process.exit(2); }
+const mangoProblem = mangoCredentialProblem({ user: MANGO_USER, password: MANGO_PASS });
+if (mangoProblem) { console.error(mangoProblem); process.exit(2); }
 const credProblem = credentialProblem({ token: BOOKING_TOKEN, user: BOOKING_USER, password: BOOKING_PASSWORD });
 if (credProblem) {
   console.error(credProblem);

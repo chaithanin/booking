@@ -26,6 +26,7 @@
  *   MAX_DELETE=50                    เพดานกันเลือกพลาด (0 = ไม่จำกัด)
  */
 import { planDeletion, parsePattern } from "./lib/deleteRooms.mjs";
+import { credentialProblem } from "./lib/bookingAuth.mjs";
 
 const env = (k, d = "") => (process.env[k] ?? d).trim();
 const BOOKING = env("BOOKING_API_URL", "https://booking.chaithanin.com").replace(/\/$/, "");
@@ -44,8 +45,9 @@ const baht = (n) => Number(n || 0).toLocaleString("en-US");
 
 if (!PROJECT) { console.error("ต้องระบุ PROJECT เช่น PROJECT=\"Project LOVEIT\""); process.exit(2); }
 if (!CODES.length && !PATTERN_RAW) { console.error("ต้องระบุ CODES หรือ PATTERN อย่างน้อยหนึ่งอย่าง"); process.exit(2); }
-if (!BOOKING_TOKEN && !(BOOKING_USER && BOOKING_PASSWORD)) {
-  console.error("ต้องมี BOOKING_TOKEN หรือ BOOKING_USER + BOOKING_PASSWORD");
+const credProblem = credentialProblem({ token: BOOKING_TOKEN, user: BOOKING_USER, password: BOOKING_PASSWORD });
+if (credProblem) {
+  console.error(credProblem);
   process.exit(2);
 }
 const pattern = PATTERN_RAW ? parsePattern(PATTERN_RAW) : null;

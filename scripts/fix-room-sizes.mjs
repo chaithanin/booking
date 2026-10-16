@@ -23,6 +23,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import { planSizeFix, suffixOf, toCsv } from "./lib/fixSizes.mjs";
+import { credentialProblem } from "./lib/bookingAuth.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const env = (k, d = "") => (process.env[k] ?? d).trim();
@@ -38,8 +39,9 @@ const OUT = env("OUT");
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 
-if (!BOOKING_TOKEN && !(BOOKING_USER && BOOKING_PASSWORD)) {
-  console.error("ต้องมี BOOKING_TOKEN หรือ BOOKING_USER + BOOKING_PASSWORD");
+const credProblem = credentialProblem({ token: BOOKING_TOKEN, user: BOOKING_USER, password: BOOKING_PASSWORD });
+if (credProblem) {
+  console.error(credProblem);
   process.exit(2);
 }
 

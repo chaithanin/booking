@@ -28,6 +28,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { createMangoClient } from "./lib/mangoClient.mjs";
 import { analyzeUnits, indexMapStatuses, mangoRowsToBooking, mapDataRows } from "./lib/mangoProbe.mjs";
 import { writeXlsx } from "./lib/xlsx.mjs";
+import { credentialProblem } from "./lib/bookingAuth.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const env = (k, d = "") => (process.env[k] ?? d).trim();
@@ -46,8 +47,9 @@ const round = (n) => (n === null ? null : Math.round(n * 100) / 100);
 
 const missing = [["MANGO_USER", MANGO_USER], ["MANGO_PASS", MANGO_PASS]].filter(([, v]) => !v).map(([k]) => k);
 if (missing.length) { console.error(`Missing env: ${missing.join(", ")}`); process.exit(2); }
-if (!BOOKING_TOKEN && !(BOOKING_USER && BOOKING_PASSWORD)) {
-  console.error("ต้องมี BOOKING_TOKEN หรือ BOOKING_USER + BOOKING_PASSWORD");
+const credProblem = credentialProblem({ token: BOOKING_TOKEN, user: BOOKING_USER, password: BOOKING_PASSWORD });
+if (credProblem) {
+  console.error(credProblem);
   process.exit(2);
 }
 

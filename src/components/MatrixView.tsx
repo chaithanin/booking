@@ -1,10 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import { Room } from '../types';
-import { formatCurrency, formatDisplayPrice, cn, getStatusColor, getRoomPrice, formatRoomType, APP_CACHE_BUSTER, compareRoomCodes } from '../lib/utils';
+import { formatCurrency, formatDisplayPrice, cn, getStatusColor, getRoomPrice, formatRoomType, compareRoomCodes } from '../lib/utils';
 import { useT } from '../i18n';
 import { LayoutGrid, Building2, Layers, Printer } from 'lucide-react';
 import { MatrixReport } from './MatrixReport';
-import { loveitMatrixPlan } from '../lib/loveitPlans';
+import { LoveitPlanPair } from './LoveitPlanPair';
 
 interface MatrixViewProps {
   rooms: Room[];
@@ -251,28 +251,16 @@ export const MatrixView: React.FC<MatrixViewProps> = ({ rooms, onRoomClick, onBu
               </div>
               
               {buildingId === 'A' && isLoveitProject && (
-                <div className="mt-8 flex justify-center items-start gap-4 w-full h-auto p-4 md:h-[600px] mb-8 bg-white border border-slate-200 shadow-sm rounded-xl">
-                  <img src={`/loveall.jpg?v=${APP_CACHE_BUSTER}`} alt="Love It Master Plan" className="h-full object-contain" />
-                  <img src={loveitMatrixPlan('A')} alt="Building A Plan" className="h-full object-contain" />
-                </div>
+                <LoveitPlanPair building="A" className="mt-8 h-[320px] md:h-[600px] p-4 mb-8 bg-white border border-slate-200 shadow-sm rounded-xl" />
               )}
               {buildingId === 'B' && isLoveitProject && (
-                <div className="mt-8 flex justify-center items-start gap-4 w-full h-auto p-4 md:h-[600px] mb-8 bg-white border border-slate-200 shadow-sm rounded-xl">
-                  <img src={`/loveall.jpg?v=${APP_CACHE_BUSTER}`} alt="Love It Master Plan" className="h-full object-contain" />
-                  <img src={loveitMatrixPlan('B')} alt="Building B Plan" className="h-full object-contain" />
-                </div>
+                <LoveitPlanPair building="B" className="mt-8 h-[320px] md:h-[600px] p-4 mb-8 bg-white border border-slate-200 shadow-sm rounded-xl" />
               )}
               {buildingId === 'C' && isLoveitProject && (
-                <div className="mt-8 flex justify-center items-start gap-4 w-full h-auto p-4 md:h-[600px] mb-8 bg-white border border-slate-200 shadow-sm rounded-xl">
-                  <img src={`/loveall.jpg?v=${APP_CACHE_BUSTER}`} alt="Love It Master Plan" className="h-full object-contain" />
-                  <img src={loveitMatrixPlan('C')} alt="Building C Plan" className="h-full object-contain" />
-                </div>
+                <LoveitPlanPair building="C" className="mt-8 h-[320px] md:h-[600px] p-4 mb-8 bg-white border border-slate-200 shadow-sm rounded-xl" />
               )}
               {buildingId === 'D' && isLoveitProject && (
-                <div className="mt-8 flex justify-center items-start gap-4 w-full h-auto p-4 md:h-[600px] mb-8 bg-white border border-slate-200 shadow-sm rounded-xl">
-                  <img src={`/loveall.jpg?v=${APP_CACHE_BUSTER}`} alt="Love It Master Plan" className="h-full object-contain" />
-                  <img src={loveitMatrixPlan('D')} alt="Building D Plan" className="h-full object-contain" />
-                </div>
+                <LoveitPlanPair building="D" className="mt-8 h-[320px] md:h-[600px] p-4 mb-8 bg-white border border-slate-200 shadow-sm rounded-xl" />
               )}
 
             </div>

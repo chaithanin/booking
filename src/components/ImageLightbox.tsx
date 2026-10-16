@@ -1,17 +1,18 @@
 import React from 'react';
-import { X, ZoomIn, ZoomOut } from 'lucide-react';
+import { X, ZoomIn, ZoomOut, Maximize2 } from 'lucide-react';
 import { cn } from '../lib/utils';
+import { MAX_SCALE, MIN_SCALE, clampOffset, clampScale, distance, fitScale, midpoint, zoomAt, zoomPercent, type Point } from '../lib/zoomPan';
 
 /**
- * เปิดรูปแผนผังเต็มจอ
+ * เปิดรูปแผนผังเต็มจอ พร้อมซูมเข้า-ออกและลากเลื่อน
  *
- * แผนผังบนหน้าจองถูกย่อให้พอดีกรอบเสมอ บนจอเล็กจึงอ่านเลขห้องไม่ออก และบนจอใหญ่
- * ก็ยังเล็กกว่าที่ควรเพราะต้องเผื่อส่วนอื่นของหน้า การเปิดเต็มจอให้ดูรายละเอียดได้
- * โดยไม่ต้องเปลี่ยนหน้า
+ * แผนผังบนหน้าจองถูกย่อให้พอดีกรอบเสมอ เลขห้องกับขนาดห้องบนแผ่นจึงอ่านไม่ออก
+ * ต้องซูมถึงจะใช้งานได้จริง โดยเฉพาะจอสัมผัสในสำนักงานขายที่ลูกค้ายืนดูด้วยกัน
  *
- * - กด Esc หรือคลิกพื้นหลัง = ปิด
- * - คลิกที่รูป = สลับระหว่างพอดีจอกับขนาดเต็มแล้วเลื่อนดู (จอเล็กต้องซูมถึงจะอ่านออก)
- * - ล็อกการเลื่อนหน้าหลังไว้ขณะเปิด ไม่งั้นเลื่อนรูปแล้วหน้าข้างหลังเลื่อนตาม
+ * - ล้อเมาส์ / หุบ-กางสองนิ้ว = ซูมที่จุดที่ชี้ ไม่ใช่ซูมที่กลางจอ (ไม่งั้นรูปหนีจากนิ้ว)
+ * - ลาก = เลื่อนดู · ดับเบิลคลิก = สลับพอดีจอ / ขนาดจริง
+ * - ปุ่ม + − และ "พอดีจอ" · แป้น + - 0 · Esc ปิด
+ * - เลื่อนได้เท่าส่วนที่ล้นกรอบ รูปจึงหลุดออกนอกจอไม่ได้
  */
 export interface ImageLightboxProps {
   open: boolean;
@@ -22,13 +23,53 @@ export interface ImageLightboxProps {
   title?: string;
 }
 
+const ZOOM_STEP = 1.3;
+
 export const ImageLightbox: React.FC<ImageLightboxProps> = ({ open, onClose, src, underlaySrc, title }) => {
-  const [zoomed, setZoomed] = React.useState(false);
+  const boxRef = React.useRef<HTMLDivElement>(null);
+  const [box, setBox] = React.useState({ width: 0, height: 0 });
+  const [natural, setNatural] = React.useState({ width: 0, height: 0 });
+  const [scale, setScale] = React.useState(1);
+  const [offset, setOffset] = React.useState<Point>({ x: 0, y: 0 });
+  const [dragging, setDragging] = React.useState(false);
+
+  const fit = React.useMemo(() => fitScale(natural, box), [natural, box]);
+
+  const reset = React.useCallback(() => {
+    setScale(fitScale(natural, box));
+    setOffset({ x: 0, y: 0 });
+  }, [natural, box]);
+
+  // รูปใหม่หรือกรอบเปลี่ยนขนาด → กลับไปพอดีจอ ไม่ค้างอัตราซูมของรูปก่อนหน้า
+  React.useEffect(() => { reset(); }, [reset, src]);
+
+  React.useEffect(() => {
+    const el = boxRef.current;
+    if (!open || !el) return;
+    const measure = () => setBox({ width: el.clientWidth, height: el.clientHeight });
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [open]);
+
+  // ตั้งค่าทั้งสองตัวแยกกัน ไม่เรียก setOffset ซ้อนใน updater ของ setScale
+  // เพราะ React เรียก updater ซ้ำได้ (StrictMode) ผลคือ offset ถูกขยับสองรอบและรูปกระโดด
+  const apply = React.useCallback((next: number, anchor?: Point) => {
+    const s = clampScale(next);
+    const a = anchor ?? { x: box.width / 2, y: box.height / 2 };
+    setOffset((o) => clampOffset(zoomAt(o, scale, s, a, box), natural, s, box));
+    setScale(s);
+  }, [box, natural, scale]);
 
   React.useEffect(() => {
     if (!open) return;
-    setZoomed(false);
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') return onClose();
+      if (e.key === '+' || e.key === '=') { e.preventDefault(); apply(scale * ZOOM_STEP); }
+      if (e.key === '-' || e.key === '_') { e.preventDefault(); apply(scale / ZOOM_STEP); }
+      if (e.key === '0') { e.preventDefault(); reset(); }
+    };
     window.addEventListener('keydown', onKey);
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -36,65 +77,139 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({ open, onClose, src
       window.removeEventListener('keydown', onKey);
       document.body.style.overflow = prev;
     };
-  }, [open, onClose]);
+  }, [open, onClose, apply, reset, scale]);
+
+  // นิ้ว/เมาส์ที่กดอยู่ — เก็บไว้เพื่อแยกว่าลากเลื่อน (หนึ่งจุด) หรือหุบ-กางนิ้ว (สองจุด)
+  const pointers = React.useRef(new Map<number, Point>());
+  const pinch = React.useRef<{ dist: number; scale: number } | null>(null);
+  const localPoint = (e: React.PointerEvent): Point => {
+    const r = boxRef.current?.getBoundingClientRect();
+    return { x: e.clientX - (r?.left ?? 0), y: e.clientY - (r?.top ?? 0) };
+  };
+
+  const onPointerDown = (e: React.PointerEvent) => {
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    pointers.current.set(e.pointerId, localPoint(e));
+    if (pointers.current.size === 2) {
+      const [a, b] = [...pointers.current.values()];
+      pinch.current = { dist: distance(a, b), scale };
+    } else {
+      setDragging(true);
+    }
+  };
+
+  const onPointerMove = (e: React.PointerEvent) => {
+    if (!pointers.current.has(e.pointerId)) return;
+    const prev = pointers.current.get(e.pointerId)!;
+    const now = localPoint(e);
+    pointers.current.set(e.pointerId, now);
+
+    if (pointers.current.size >= 2 && pinch.current) {
+      const [a, b] = [...pointers.current.values()];
+      const d = distance(a, b);
+      if (pinch.current.dist > 0) apply(pinch.current.scale * (d / pinch.current.dist), midpoint(a, b));
+      return;
+    }
+    setOffset((o) => clampOffset({ x: o.x + (now.x - prev.x), y: o.y + (now.y - prev.y) }, natural, scale, box));
+  };
+
+  const endPointer = (e: React.PointerEvent) => {
+    pointers.current.delete(e.pointerId);
+    if (pointers.current.size < 2) pinch.current = null;
+    if (pointers.current.size === 0) setDragging(false);
+  };
+
+  // ล้อเมาส์ซูมที่ตำแหน่งตัวชี้ — ผูกเองเพราะ React ตั้ง wheel เป็น passive จึง preventDefault ไม่ได้
+  React.useEffect(() => {
+    const el = boxRef.current;
+    if (!open || !el) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const r = el.getBoundingClientRect();
+      apply(scale * (e.deltaY < 0 ? ZOOM_STEP : 1 / ZOOM_STEP), { x: e.clientX - r.left, y: e.clientY - r.top });
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [open, apply, scale]);
 
   if (!open || !src) return null;
+
+  const atFit = Math.abs(scale - fit) < 0.001;
 
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-label={title ?? 'Floor plan'}
-      className="fixed inset-0 z-[200] bg-slate-950/90 backdrop-blur-sm flex flex-col"
+      className="fixed inset-0 z-[200] bg-slate-950/95 flex flex-col"
       onClick={onClose}
     >
-      <div className="flex items-center justify-between gap-4 px-4 sm:px-6 py-3 shrink-0">
-        <div className="text-[11px] sm:text-xs font-black uppercase tracking-[0.2em] text-white/70 truncate">
-          {title}
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            onClick={(e) => { e.stopPropagation(); setZoomed((z) => !z); }}
-            className="flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-[10px] font-black uppercase tracking-widest text-white transition-colors hover:bg-white/20"
-          >
-            {zoomed ? <ZoomOut size={14} /> : <ZoomIn size={14} />}
-            {zoomed ? 'พอดีจอ' : 'ขยาย'}
-          </button>
-          <button
-            onClick={(e) => { e.stopPropagation(); onClose(); }}
-            aria-label="ปิด"
-            className="rounded-xl border border-white/20 bg-white/10 p-2 text-white transition-colors hover:bg-white/20"
-          >
-            <X size={16} />
-          </button>
+      <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-3 shrink-0" onClick={(e) => e.stopPropagation()}>
+        <div className="text-[11px] sm:text-xs font-black uppercase tracking-[0.2em] text-white/70 truncate">{title}</div>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <ToolButton onClick={() => apply(scale / ZOOM_STEP)} disabled={scale <= MIN_SCALE} label="ซูมออก"><ZoomOut size={16} /></ToolButton>
+          <span className="min-w-[58px] text-center text-[11px] font-black tabular-nums text-white/80">{zoomPercent(scale)}</span>
+          <ToolButton onClick={() => apply(scale * ZOOM_STEP)} disabled={scale >= MAX_SCALE} label="ซูมเข้า"><ZoomIn size={16} /></ToolButton>
+          <ToolButton onClick={reset} disabled={atFit} label="พอดีจอ"><Maximize2 size={15} /></ToolButton>
+          <ToolButton onClick={onClose} label="ปิด"><X size={16} /></ToolButton>
         </div>
       </div>
 
       <div
-        className={cn('flex-1 min-h-0 px-4 pb-4 sm:px-6 sm:pb-6', zoomed ? 'overflow-auto' : 'overflow-hidden flex items-center justify-center')}
+        ref={boxRef}
         onClick={(e) => e.stopPropagation()}
+        onDoubleClick={(e) => {
+          const r = boxRef.current?.getBoundingClientRect();
+          apply(atFit ? 1 : fit, { x: e.clientX - (r?.left ?? 0), y: e.clientY - (r?.top ?? 0) });
+        }}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={endPointer}
+        onPointerCancel={endPointer}
+        className={cn('relative flex-1 min-h-0 overflow-hidden touch-none select-none', dragging ? 'cursor-grabbing' : 'cursor-grab')}
       >
-        {/* กล่องย่อตามรูป เพื่อให้รูปที่ซ้อนอยู่ทับตรงกันพอดีเหมือนในหน้าจอง */}
-        <div className={cn('relative inline-block', zoomed ? '' : 'max-w-full max-h-full')}>
+        {/* กล่องขนาดเท่ารูปจริง แล้วย่อ/ขยายทั้งกล่อง รูปที่ซ้อนกันจึงทับตรงกันทุกอัตราซูม */}
+        <div
+          className="absolute left-1/2 top-1/2 origin-center"
+          style={{
+            width: natural.width || undefined,
+            height: natural.height || undefined,
+            transform: `translate(-50%, -50%) translate(${offset.x}px, ${offset.y}px) scale(${scale})`,
+            transition: dragging ? undefined : 'transform 120ms ease-out',
+          }}
+        >
           {underlaySrc && (
-            <img
-              src={underlaySrc}
-              alt=""
-              aria-hidden="true"
-              className="absolute inset-0 w-full h-full object-contain pointer-events-none"
-              referrerPolicy="no-referrer"
-            />
+            <img src={underlaySrc} alt="" aria-hidden="true" draggable={false} className="absolute inset-0 w-full h-full object-contain" referrerPolicy="no-referrer" />
           )}
           <img
             src={src}
             alt={title ?? 'Floor plan'}
-            onClick={() => setZoomed((z) => !z)}
-            className={cn('relative block select-none', zoomed ? 'max-w-none w-auto cursor-zoom-out' : 'max-w-full max-h-full w-auto h-auto object-contain cursor-zoom-in')}
-            style={zoomed ? { width: 'min(3000px, 200vw)' } : undefined}
+            draggable={false}
+            onLoad={(e) => {
+              const i = e.currentTarget;
+              if (i.naturalWidth && i.naturalHeight) setNatural({ width: i.naturalWidth, height: i.naturalHeight });
+            }}
+            className="relative block w-full h-full object-contain"
             referrerPolicy="no-referrer"
           />
         </div>
       </div>
+
+      <div className="shrink-0 px-4 sm:px-6 pb-3 text-center text-[10px] font-bold uppercase tracking-widest text-white/35" onClick={(e) => e.stopPropagation()}>
+        ล้อเมาส์หรือสองนิ้วเพื่อซูม · ลากเพื่อเลื่อน · ดับเบิลคลิกสลับขนาด · Esc ปิด
+      </div>
     </div>
   );
 };
+
+const ToolButton: React.FC<{ onClick: () => void; disabled?: boolean; label: string; children: React.ReactNode }> = ({ onClick, disabled, label, children }) => (
+  <button
+    onClick={onClick}
+    disabled={disabled}
+    aria-label={label}
+    title={label}
+    className="rounded-xl border border-white/20 bg-white/10 p-2 text-white transition-colors hover:bg-white/20 disabled:opacity-30 disabled:hover:bg-white/10"
+  >
+    {children}
+  </button>
+);

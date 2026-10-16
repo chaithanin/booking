@@ -1,10 +1,10 @@
 import React, { useMemo, useRef } from 'react';
 import { Room } from '../types';
-import { formatCurrency, formatDisplayPrice, getRoomPrice, formatRoomType, APP_CACHE_BUSTER } from '../lib/utils';
+import { formatCurrency, formatDisplayPrice, getRoomPrice, formatRoomType } from '../lib/utils';
 import { Download, FileText, Printer } from 'lucide-react';
 import jsPDF from 'jspdf';
 import { toCanvas } from 'html-to-image';
-import { loveitMatrixPlan } from '../lib/loveitPlans';
+import { LoveitPlanPair } from './LoveitPlanPair';
 
 interface MatrixReportProps {
   rooms: Room[];
@@ -430,28 +430,16 @@ export const MatrixReport: React.FC<MatrixReportProps> = ({ rooms, onRoomSelect,
           </div>
           
           {bToRender === 'A' && isLoveitProject && (
-            <div className="mt-8 flex justify-center items-start gap-4 w-full h-[250px]">
-              <img src={`/loveall.jpg?v=${APP_CACHE_BUSTER}`} alt="Love It Master Plan" className="h-full object-contain" />
-              <img src={loveitMatrixPlan('A')} alt="Building A Plan" className="h-full object-contain" />
-            </div>
+            <LoveitPlanPair building="A" className="mt-8 h-[250px]" zoomable={false} />
           )}
           {bToRender === 'B' && isLoveitProject && (
-            <div className="mt-8 flex justify-center items-start gap-4 w-full h-[250px]">
-              <img src={`/loveall.jpg?v=${APP_CACHE_BUSTER}`} alt="Love It Master Plan" className="h-full object-contain" />
-              <img src={loveitMatrixPlan('B')} alt="Building B Plan" className="h-full object-contain" />
-            </div>
+            <LoveitPlanPair building="B" className="mt-8 h-[250px]" zoomable={false} />
           )}
           {bToRender === 'C' && isLoveitProject && (
-            <div className="mt-8 flex justify-center items-start gap-4 w-full h-[250px]">
-              <img src={`/loveall.jpg?v=${APP_CACHE_BUSTER}`} alt="Love It Master Plan" className="h-full object-contain" />
-              <img src={loveitMatrixPlan('C')} alt="Building C Plan" className="h-full object-contain" />
-            </div>
+            <LoveitPlanPair building="C" className="mt-8 h-[250px]" zoomable={false} />
           )}
           {bToRender === 'D' && isLoveitProject && (
-            <div className="mt-8 flex justify-center items-start gap-4 w-full h-[250px]">
-              <img src={`/loveall.jpg?v=${APP_CACHE_BUSTER}`} alt="Love It Master Plan" className="h-full object-contain" />
-              <img src={loveitMatrixPlan('D')} alt="Building D Plan" className="h-full object-contain" />
-            </div>
+            <LoveitPlanPair building="D" className="mt-8 h-[250px]" zoomable={false} />
           )}
               </div>
             );

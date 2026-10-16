@@ -81,7 +81,7 @@ try {
   if (ONLY_BUILDING) rooms = rooms.filter((r) => String(r.Building ?? "").trim().toUpperCase() === ONLY_BUILDING);
   log(`ห้อง ${rooms.length} ห้อง${ONLY_BUILDING ? ` (ตึก ${ONLY_BUILDING})` : ""} · ยอมขนาดต่างได้ถึง ${TOLERANCE} ตร.ม.`);
 
-  const plan = planSizeFix(rooms, types, { tolerance: TOLERANCE, suffixMap });
+  const plan = planSizeFix(rooms, types, { tolerance: TOLERANCE, suffixMap, bigJump: Number(env("BIG_JUMP", "5")) });
 
   // สรุปเป็น ตำแหน่งห้อง (เลขท้าย) จะได้ตรวจง่าย — ตำแหน่งเดียวกันทุกชั้นต้องได้ขนาดเท่ากัน
   const bySuffix = new Map();
@@ -94,6 +94,18 @@ try {
   console.log("ตึก/เลขท้าย".padEnd(14), "เดิม".padStart(6), "→", "ใหม่".padStart(6), " ห้อง", "  ที่มา");
   for (const [k, c] of [...bySuffix].sort((a, b) => a[0].localeCompare(b[0]))) {
     console.log(k.padEnd(14), String(c.from).padStart(6), "→", String(c.to).padStart(6), String(c.rooms.length).padStart(5), " ", c.byPlan ? "ผัง" : c.reason);
+  }
+
+  const jumps = plan.change.filter((c) => c.bigJump);
+  if (jumps.length) {
+    const by = new Map();
+    for (const c of jumps) {
+      const k = `${c.room.Building}::${suffixOf(c.room.Room)} ${c.from} → ${c.to}`;
+      if (!by.has(k)) by.set(k, 0);
+      by.set(k, by.get(k) + 1);
+    }
+    console.log(`\n⚠ ขนาดเปลี่ยนกระโดดเกิน ${env("BIG_JUMP", "5")} ตร.ม. ${jumps.length} ห้อง — ตรวจว่ากรอกผังถูกไหม ก่อนนำเข้า`);
+    for (const [k, n] of [...by].sort()) console.log(`   ${k} (${n} ห้อง)`);
   }
 
   if (plan.unsure.length) {

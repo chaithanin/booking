@@ -56,7 +56,9 @@ export function planSizeFix(rooms, types, opts = {}) {
     const got = correctSizeFor(r, types, opts);
     if (got.sqm === null) { out.unsure.push({ room: r, ...got }); continue; }
     if (got.sqm === got.from) { out.same.push(r); continue; }
-    out.change.push({ room: r, from: got.from, to: got.sqm, reason: got.reason, byPlan: !!got.byPlan });
+    // ผังสั่งให้เปลี่ยนขนาดกระโดดมาก = น่าจะกรอกผังผิด มากกว่าที่ขนาดเดิมจะเพี้ยนขนาดนั้น
+    const bigJump = Math.abs(got.sqm - got.from) > Math.max(0, Number(opts.bigJump ?? 5));
+    out.change.push({ room: r, from: got.from, to: got.sqm, reason: got.reason, byPlan: !!got.byPlan, bigJump });
   }
   return out;
 }

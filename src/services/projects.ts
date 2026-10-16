@@ -96,7 +96,7 @@ export const deleteBuilding = (id: string, deleteRooms: boolean) => apiFetch<{ d
 export const addFloors = (buildingId: string, body: Record<string, unknown>) => apiFetch<{ created?: number; skipped?: number; data?: FloorInfo }>(`/api/admin/buildings/${encodeURIComponent(buildingId)}/floors`, { method: 'POST', body: j(body) });
 export const updateFloor = (id: string, body: Record<string, unknown>) => apiFetch<{ data: FloorInfo }>(`/api/admin/floors/${encodeURIComponent(id)}`, { method: 'PATCH', body: j(body) });
 export const deleteFloor = (id: string, deleteRooms: boolean) => apiFetch<{ deletedRooms: number }>(`/api/admin/floors/${encodeURIComponent(id)}`, { method: 'DELETE', body: j({ deleteRooms }) });
-export const generateUnits = (floorId: string, body: Record<string, unknown>) => apiFetch<{ created?: number; skipped: number; codes?: string[]; create?: string[]; dryRun?: boolean }>(`/api/admin/floors/${encodeURIComponent(floorId)}/units`, { method: 'POST', body: j(body) });
+export const generateUnits = (floorId: string, body: Record<string, unknown>) => apiFetch<{ created?: number; skipped: number; codes?: string[]; create?: string[]; dryRun?: boolean; warning?: string | null }>(`/api/admin/floors/${encodeURIComponent(floorId)}/units`, { method: 'POST', body: j(body) });
 
 export const uploadFloorPlan = (floorId: string, body: { file: string; source?: string; width: number; height: number }) => apiFetch<{ data: { id: string; version: number; fileUrl: string; shapes: PlanShape[] } }>(`/api/admin/floors/${encodeURIComponent(floorId)}/plan`, { method: 'POST', body: j(body) }).then((r) => r.data);
 
@@ -144,7 +144,7 @@ export const generateRoomTypes = (projectId: string, apply: boolean, perBuilding
 
 export const createRoomType = (projectId: string, body: Record<string, unknown>) => apiFetch<{ data: RoomTypeInfo }>(`/api/admin/projects/${encodeURIComponent(projectId)}/room-types`, { method: 'POST', body: j(body) });
 /** `renamed` = จำนวนห้องที่ตามไปเปลี่ยนชื่อประเภทให้ · `applied` = จำนวนห้องว่างที่ปรับขนาด/ราคาตามแม่แบบ */
-export const updateRoomType = (id: string, body: Record<string, unknown>) => apiFetch<{ data: RoomTypeInfo; applied: number; renamed: number }>(`/api/admin/room-types/${encodeURIComponent(id)}`, { method: 'PATCH', body: j(body) });
+export const updateRoomType = (id: string, body: Record<string, unknown>) => apiFetch<{ data: RoomTypeInfo; applied: number; renamed: number; imagesApplied: number }>(`/api/admin/room-types/${encodeURIComponent(id)}`, { method: 'PATCH', body: j(body) });
 export const deleteRoomType = (id: string) => apiFetch(`/api/admin/room-types/${encodeURIComponent(id)}`, { method: 'DELETE' });
 
 /** เลขห้องที่ใช้ประเภทนี้ — ดึงตอนกดดูเท่านั้น ไม่โหลดมารอไว้ทุกแบบ */

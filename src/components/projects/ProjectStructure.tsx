@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Building2, ChevronDown, ChevronRight, Layers, LayoutGrid, Plus, Trash2, Upload, Pencil, Map as MapIcon, Wand2, Eye, ImageOff, Copy } from 'lucide-react';
+import { AlertTriangle, Building2, ChevronDown, ChevronRight, Layers, LayoutGrid, Plus, Trash2, Upload, Pencil, Map as MapIcon, Wand2, Eye, ImageOff, Copy } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { addFloors, copyFloorPlanFrom, createBuilding, deleteBuilding, deleteFloor, generateUnits, updateBuilding, updateFloor, uploadFloorLayout, uploadFloorPlan, type BuildingInfo, type FloorInfo, type ProjectDetail } from '../../services/projects';
 import { LOGO_ACCEPT, PLAN_ACCEPT, preparePlanFile, readAsDataUrl, makeThumbnail } from '../../lib/image';
@@ -374,14 +374,14 @@ const UnitsModal: React.FC<{ project: ProjectDetail; building: BuildingInfo; flo
   const [mode, setMode] = useState<'auto' | 'manual'>('auto');
   const [form, setForm] = useState({ prefix: floor.prefix || String(floor.number).padStart(2, '0'), units: floor.unitsCount || building.unitsPerFloor || 12, start: 1, pad: 2, separator: '', roomTypeId: '', quota: '' });
   const [manual, setManual] = useState('');
-  const [preview, setPreview] = useState<{ codes: string[]; create: string[]; skipped: number } | null>(null);
+  const [preview, setPreview] = useState<{ codes: string[]; create: string[]; skipped: number; warning?: string | null } | null>(null);
   const [busy, setBusy] = useState(false);
   const body = () => ({ ...(mode === 'manual' ? { codes: manual.split(/[\s,;]+/).map((s) => s.trim()).filter(Boolean) } : { prefix: form.prefix, units: form.units, start: form.start, pad: form.pad, separator: form.separator }), roomTypeId: form.roomTypeId || undefined, quota: form.quota || undefined });
   const run = async (dryRun: boolean) => {
     setBusy(true);
     try {
       const r = await generateUnits(floor.id, { ...body(), dryRun });
-      if (dryRun) setPreview({ codes: r.codes ?? [], create: r.create ?? [], skipped: r.skipped });
+      if (dryRun) setPreview({ codes: r.codes ?? [], create: r.create ?? [], skipped: r.skipped, warning: r.warning });
       else onDone(`Created ${r.created ?? 0} unit(s) on floor ${floor.label}${r.skipped ? `, ${r.skipped} already existed` : ''}`);
     } catch (e) { onError(e); } finally { setBusy(false); }
   };
@@ -407,6 +407,13 @@ const UnitsModal: React.FC<{ project: ProjectDetail; building: BuildingInfo; flo
         <Field label="Room template" hint="Fills type, size and standard price"><select className={inputCls} value={form.roomTypeId} onChange={(e) => setForm({ ...form, roomTypeId: e.target.value })}><option value="">— none —</option>{project.roomTypes.map((t) => <option key={t.id} value={t.id}>{t.name} · {t.sqm} sqm · {t.standardPrice.toLocaleString()}</option>)}</select></Field>
         <Field label="Quota"><select className={inputCls} value={form.quota} onChange={(e) => setForm({ ...form, quota: e.target.value })}><option value="">— none —</option><option value="TC">TC</option><option value="TQ">TQ</option><option value="FQ">FQ</option></select></Field>
       </div>
+      {/* เตือนเมื่อรหัสที่จะสร้างหน้าตาไม่เหมือนห้องที่ชั้นนี้มีอยู่แล้ว — มักเป็นเพราะตั้ง prefix ผิด */}
+      {preview?.warning && (
+        <div className="mt-3 rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 flex items-start gap-2">
+          <AlertTriangle size={14} className="text-rose-600 shrink-0 mt-0.5" />
+          <span className="text-[11px] font-bold text-rose-800">{preview.warning}</span>
+        </div>
+      )}
       <div className="mt-3 rounded-xl bg-slate-50 border border-slate-200 p-3">
         <div className="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1">Preview {preview ? `· ${preview.create.length} new, ${preview.skipped} already exist` : ''}</div>
         <div className="flex flex-wrap gap-1 max-h-32 overflow-y-auto">

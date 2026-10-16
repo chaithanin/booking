@@ -598,3 +598,32 @@ export function combinedTotals(parts: { sqm?: number | null; standardPrice?: num
   // ปัดทศนิยมสองตำแหน่ง กัน 38.1 + 44.2 กลายเป็น 82.30000000000001
   return { sqm: Math.round(sum((p) => p.sqm) * 100) / 100, standardPrice: sum((p) => p.standardPrice) };
 }
+
+/**
+ * เตือนเมื่อเลขห้องที่กำลังจะสร้าง "หน้าตาไม่เหมือน" เลขห้องที่ชั้นนั้นมีอยู่แล้ว
+ *
+ * เคสจริงที่เจอ: ชั้น 1 ตึก A มีห้อง 101–124 อยู่แล้ว แต่ prefix ของชั้นตั้งไว้เป็น "01"
+ * กดปุ่ม Units ทีเดียวได้ห้องใหม่ 0101–0112 โผล่มาซ้อนในหน้า Matrix ราคา 0 ทั้งแถว
+ * โดยไม่มีอะไรทักท้วง เพราะเลขไม่ซ้ำกับของเดิมจริงๆ ระบบจึงสร้างให้ตามสั่ง
+ *
+ * เทียบด้วย "ความยาว" ของเลข เพราะนั่นคือสิ่งที่ต่างกันชัดที่สุดเวลาตั้ง prefix ผิด
+ * (101 ยาว 3 · 0101 ยาว 4) คืน null เมื่อไม่มีอะไรน่าสงสัย
+ */
+export function unitCodeShapeWarning(existingCodes: string[], newCodes: string[]): string | null {
+  const clean = (list: string[]) => list.map((c) => String(c ?? "").trim().toUpperCase()).filter(Boolean);
+  const have = clean(existingCodes);
+  const want = clean(newCodes);
+  if (!have.length || !want.length) return null;
+
+  const lengths = (list: string[]) => new Set(list.map((c) => c.length));
+  const haveLen = lengths(have);
+  const wantLen = lengths(want);
+  // ของเดิมยาวไม่เท่ากันอยู่แล้ว ก็ไม่มีมาตรฐานให้เทียบ ไม่ต้องเตือน
+  if (haveLen.size !== 1 || wantLen.size !== 1) return null;
+  const a = [...haveLen][0];
+  const b = [...wantLen][0];
+  if (a === b) return null;
+
+  const sample = (list: string[]) => (list.length > 2 ? `${list[0]}–${list[list.length - 1]}` : list.join(", "));
+  return `ชั้นนี้มีห้องอยู่แล้ว ${have.length} ห้อง รหัส ${sample(have)} (ยาว ${a} หลัก) แต่รหัสที่จะสร้างคือ ${sample(want)} (ยาว ${b} หลัก) — มักเกิดจากตั้ง prefix ของชั้นผิด ตรวจก่อนสร้าง`;
+}

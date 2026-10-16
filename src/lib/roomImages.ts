@@ -96,7 +96,18 @@ export const getRoomPreview = (room: Room, extraImages: string[] = []) => {
     if (hardcoded.length > 0) {
       return hardcoded[0];
     }
-    
+
+    /**
+     * รูปของแบบห้องที่ผู้ดูแลอัปไว้ ต้องชนะรูปที่ฝังไว้ในโค้ดด้านล่าง
+     *
+     * ด้านล่างเป็นตารางที่ฝังไว้ตั้งแต่ก่อนมีระบบแบบห้อง และเลือกรูปจาก "เลขท้ายห้อง"
+     * โดยไม่ดู Type ของห้องเลย อัปรูปใหม่กี่ครั้งหน้าจองก็ไม่เปลี่ยน เพราะไฟล์พวกนั้น
+     * เป็นไฟล์นิ่งในโฟลเดอร์ public ที่แก้ได้ด้วยการ deploy เท่านั้น
+     * (รูปจริงของห้องที่ถ่ายมาจริงๆ ยังชนะอยู่ข้างบน เพราะเป็นห้องนั้นจริง ไม่ใช่แบบแปลน)
+     */
+    const typeImage = String((room as any).TypeImageUrl ?? '').trim();
+    if (typeImage) return typeImage;
+
     const projName = String((room as any).Project || '').toUpperCase().trim();
 
     if (projName.includes('MARINA')) {

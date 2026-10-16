@@ -37,6 +37,7 @@ export interface Room {
   SizeValue?: number; // Numeric value for quota calculation
   Direction?: string; // ทิศ (North / South / ...)
   ImageUrl?: string; // รูปห้อง (Project Management)
+  TypeImageUrl?: string; // รูปของแบบห้องที่ห้องนี้ใช้ — เซิร์ฟเวอร์แนบมาให้ ไม่ได้เก็บที่ห้อง
   locked_by?: string;
   lock_expires_at?: number; // Internal addition for 10-min countdown
 }

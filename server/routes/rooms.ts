@@ -4,7 +4,7 @@ import { prisma } from "../db";
 import { optionalAuth, requireAdmin, requireAuth, requireFunction, userHasFunction, type AuthUser, type AuthedRequest } from "../auth";
 import { createHash } from "node:crypto";
 import { buildBookingEvent, enqueueBookingEvent, scheduleDelivery } from "../lib/webhooks";
-import { FQ_LIMIT_PERCENT, HOLD_STATUSES, INACTIVE_NOTE, ROOM_STATUSES, canonicalProjectName, disambiguateRoomCodes, isQuotaControlled, normalizeImportRow, normalizeStatus, parseStatus, pickProvided, planShortRoomCodes, providedFields, toClientRoom } from "../lib/rooms";
+import { FQ_LIMIT_PERCENT, HOLD_STATUSES, INACTIVE_NOTE, ROOM_STATUSES, canonicalProjectName, disambiguateRoomCodes, isQuotaControlled, normalizeImportRow, normalizeStatus, parseStatus, pickProvided, planShortRoomCodes, providedFields, toClientRoom, indexTypeImages, typeImageFor } from "../lib/rooms";
 import { buildingResolver, renameRoomsInShapes, type PlanShape } from "../lib/projects";
 import { scopeRooms, type AgencyScope, type ProjectScope, type UnitVisibility } from "../lib/roomScope";
 
@@ -121,7 +121,22 @@ roomsRouter.get("/api/rooms", optionalAuth, async (req: AuthedRequest, res) => {
   }
   const rooms = await prisma.room.findMany({ orderBy: [{ project: "asc" }, { building: "asc" }, { sortOrder: "asc" }, { room: "asc" }] });
   const isPublic = !req.user;
-  const all = rooms.map((r) => toClientRoom(r, { public: isPublic }));
+
+  /**
+   * แนบรูปของ "แบบห้อง" มาด้วย เพื่อให้อัปรูปที่แม่แบบแล้วหน้าจองเปลี่ยนตามจริง
+   *
+   * ห้องกับแบบห้องผูกกันด้วยชื่อเท่านั้น (Room.type ↔ RoomType.name) และรูปเก็บอยู่ที่แม่แบบ
+   * หน้าจองจึงไม่เคยเห็นรูปนั้น ต้องไปตกที่รูปที่ฝังไว้ในโค้ดซึ่งแก้ได้ด้วยการ deploy เท่านั้น
+   * ส่งมาเป็นช่องแยกต่างหาก ไม่เขียนทับ ImageUrl ของห้อง เพราะรูปที่ตั้งไว้ที่ห้องต้องชนะเสมอ
+   */
+  const typeImages = indexTypeImages(
+    await prisma.roomType.findMany({ where: { imageUrl: { not: "" } }, select: { imageUrl: true, name: true, project: { select: { name: true } } } }),
+  );
+  const all = rooms.map((r) => {
+    const out = toClientRoom(r, { public: isPublic });
+    const img = typeImageFor(r, typeImages);
+    return img ? { ...out, TypeImageUrl: img } : out;
+  });
   // ผู้ที่ล็อกอินเห็นเฉพาะโครงการ/ตึกที่มีสิทธิ์ และเห็นข้อมูลลูกค้าเมื่อมี customer.view
   const data = isPublic ? all : scopeRooms(all, await scopeOptionsFor(req.user!));
   const body = JSON.stringify({ status: "success", data });

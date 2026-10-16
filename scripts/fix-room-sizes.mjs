@@ -5,9 +5,12 @@
  *   BOOKING_TOKEN=… ONLY_BUILDING=C OUT=/tmp/fix-c.csv node scripts/fix-room-sizes.mjs
  *   BOOKING_TOKEN=… ONLY_BUILDING=D OUT=/tmp/fix-d.csv node scripts/fix-room-sizes.mjs
  *
- * **สคริปต์นี้ไม่เขียนอะไรลงระบบเลย** — อ่านห้องมาเทียบกับแผ่น แล้วเขียนเป็นไฟล์ CSV
+ * ค่าเริ่มต้น **ไม่เขียนอะไรลงระบบเลย** — อ่านห้องมาเทียบกับแผ่น แล้วเขียนเป็นไฟล์ CSV
  * เอาไปนำเข้าเองที่หน้า Project Management › Import Units โหมด **Update**
  * (ไฟล์มีแค่คอลัมน์ Project, Room, Size ช่องอื่นของห้องจึงไม่ถูกแตะ)
+ *
+ * ใส่ APPLY=1 เพื่อให้สคริปต์เขียนเองผ่าน PUT /api/admin/rooms/:id — ส่งเฉพาะช่อง Size
+ * ช่องอื่นของห้องเซิร์ฟเวอร์คงค่าเดิมไว้ ใช้เมื่อนำเข้าผ่านหน้าเว็บแล้วไม่ติด
  *
  * ขนาดห้องตึก C/D ในระบบเพี้ยนจากแผ่น 1–4 ตร.ม. ลูกค้าเห็นเลขผิดในหน้าจอง
  * และการผูกห้องเข้ากับแบบห้องก็จับคู่ผิดตาม แก้ขนาดก่อนแล้วค่อยผูกแบบจะแม่นกว่ามาก
@@ -18,6 +21,8 @@
  *   ONLY_BUILDING=C หรือ "C,D"        ทำเฉพาะตึกที่ระบุ (แนะนำ เวลายังไม่มั่นใจบางตึก)
  *   SIZE_TOLERANCE=4                 ขนาดที่ต่างกันเกินนี้ถือว่าชี้ชัดไม่ได้ ไม่แก้
  *   OUT=/tmp/fix.csv                 ที่เก็บไฟล์นำเข้า (ไม่ใส่ = แสดงบนจอเฉยๆ)
+ *   APPLY=1 CONFIRM="ชื่อโครงการ"     เขียนขนาดลงระบบเลย แทนการทำไฟล์
+ *   MAX_CHANGES=300                  เกินนี้หยุดไว้ก่อน
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -36,6 +41,9 @@ const SUFFIX_MAP_PATH = env("SUFFIX_MAP", resolve(here, "data/loveit-unit-suffix
 const ONLY_BUILDING = env("ONLY_BUILDING").toUpperCase().split(/[,\s]+/).filter(Boolean);
 const TOLERANCE = Number(env("SIZE_TOLERANCE", "4"));
 const OUT = env("OUT");
+const APPLY = ["1", "true", "yes"].includes(env("APPLY").toLowerCase());
+const CONFIRM = env("CONFIRM");
+const MAX_CHANGES = Number(env("MAX_CHANGES", "300"));
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 
@@ -156,6 +164,32 @@ try {
   log(`จะแก้ ${plan.change.length} ห้อง · ถูกอยู่แล้ว ${plan.same.length} ห้อง · ชี้ชัดไม่ได้ ${plan.unsure.length} ห้อง`);
   if (!plan.change.length) process.exit(0);
 
+  if (APPLY) {
+    if (CONFIRM.trim().toLowerCase() !== PROJECT.trim().toLowerCase()) {
+      console.error(`ต้องใส่ CONFIRM="${PROJECT}" ให้ตรงชื่อโครงการ จึงจะเขียนจริง`);
+      process.exit(2);
+    }
+    if (MAX_CHANGES > 0 && plan.change.length > MAX_CHANGES) {
+      console.error(`หยุดไว้ก่อน: จะแก้ ${plan.change.length} ห้อง (เกิน MAX_CHANGES=${MAX_CHANGES})`);
+      process.exit(2);
+    }
+    let done = 0;
+    const failed = [];
+    for (const c of plan.change) {
+      try {
+        // ส่งเฉพาะช่อง Size — เซิร์ฟเวอร์อัปเดต sizeValue ให้เอง ช่องอื่นคงค่าเดิม
+        await call(`/api/admin/rooms/${encodeURIComponent(c.room.id)}`, { method: "PUT", body: JSON.stringify({ Size: c.to }) }, token);
+        done++;
+        if (done % 50 === 0) log(`… ${done}/${plan.change.length}`);
+      } catch (e) {
+        failed.push(`${c.room.Room}: ${e.message}`);
+      }
+    }
+    log(`เสร็จ: แก้ขนาด ${done} ห้อง${failed.length ? ` · ล้มเหลว ${failed.length} ห้อง` : ""}`);
+    for (const f of failed.slice(0, 20)) console.error("  ✖", f);
+    process.exit(failed.length ? 1 : 0);
+  }
+
   const csv = toCsv(plan.change, PROJECT);
   if (OUT) {
     writeFileSync(OUT, csv);
@@ -165,6 +199,7 @@ try {
   } else {
     console.log("\n" + csv.split("\n").slice(0, 11).join("\n"));
     console.log(`… (ทั้งหมด ${plan.change.length} แถว) ใส่ OUT=/tmp/fix.csv เพื่อเขียนเป็นไฟล์`);
+    console.log(`หรือให้สคริปต์เขียนเองเลย: APPLY=1 CONFIRM="${PROJECT}"`);
   }
 } catch (e) {
   console.error(`ล้มเหลว: ${e.message}`);

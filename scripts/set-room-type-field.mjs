@@ -3,6 +3,7 @@
  * ตั้งจำนวนห้องน้ำ (หรือห้องนอน) ให้แบบห้องทั้งโครงการ
  *
  *   BOOKING_TOKEN=… VALUE=1 node scripts/set-room-type-field.mjs                       # ดูแผน ไม่เขียน
+ *   BOOKING_TOKEN=… FIELD=standardPrice FROM_ACTUAL=price node scripts/set-room-type-field.mjs
  *   BOOKING_TOKEN=… VALUE=1 APPLY=1 CONFIRM="Project LOVEIT" node scripts/set-room-type-field.mjs
  *
  * แก้ที่ **แบบห้อง** อย่างเดียว ไม่แตะห้องจริงสักห้อง — ไม่ส่ง applyToRooms ไปกับคำขอ
@@ -11,15 +12,18 @@
  * env:
  *   BOOKING_API_URL · BOOKING_TOKEN (หรือ BOOKING_USER/BOOKING_PASSWORD)
  *   PROJECT="Project LOVEIT"         โครงการที่จะแก้
- *   FIELD=bathrooms                  ช่องที่จะแก้ — bathrooms หรือ bedrooms เท่านั้น
+ *   FIELD=bathrooms                  ช่องที่จะแก้ — bathrooms · bedrooms · standardPrice
  *   VALUE=1                          ค่าที่จะใส่ให้ทุกแบบ
+ *   FROM_ACTUAL=price                ดึงจากห้องจริงแทนการระบุเอง (price · priceTC · priceFQ · priceTQ · sqm)
+ *                                    เป็นตัวเลขชุดเดียวกับที่หน้า Matrix แสดง
+ *   ONLY_EMPTY=1                     เติมเฉพาะแบบที่ช่องนั้นยังว่าง ไม่แตะของที่กรอกไว้แล้ว
  *   OVERRIDES=/path/to.json          แก้รายแบบ {"C · TYPE 012": 2} ชนะ VALUE
  *   ONLY_BUILDING=C หรือ "C,D"       ทำเฉพาะตึกที่ระบุ
  *   APPLY=1 CONFIRM="ชื่อโครงการ"     เขียนจริง ต้องพิมพ์ชื่อโครงการให้ตรง
  *   MAX_CHANGES=100                  กันพลาด ถ้าแผนใหญ่เกินนี้จะหยุดไว้ก่อน
  */
 import { existsSync, readFileSync } from "node:fs";
-import { planFieldUpdate } from "./lib/roomTypeFields.mjs";
+import { ACTUAL_SOURCES, planFieldUpdate } from "./lib/roomTypeFields.mjs";
 import { credentialProblem } from "./lib/bookingAuth.mjs";
 
 const env = (k, d = "") => (process.env[k] ?? d).trim();
@@ -30,6 +34,8 @@ const BOOKING_PASSWORD = env("BOOKING_PASSWORD");
 const PROJECT = env("PROJECT", "Project LOVEIT");
 const FIELD = env("FIELD", "bathrooms");
 const VALUE = env("VALUE");
+const FROM_ACTUAL = env("FROM_ACTUAL");
+const ONLY_EMPTY = env("ONLY_EMPTY") === "1";
 const OVERRIDES_PATH = env("OVERRIDES");
 const ONLY_BUILDING = env("ONLY_BUILDING").toUpperCase().split(/[,\s]+/).filter(Boolean);
 const APPLY = env("APPLY") === "1";
@@ -37,15 +43,19 @@ const CONFIRM = env("CONFIRM");
 const MAX_CHANGES = Number(env("MAX_CHANGES", "100"));
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
-const label = FIELD === "bathrooms" ? "ห้องน้ำ" : "ห้องนอน";
+const label = FIELD === "bathrooms" ? "ห้องน้ำ" : FIELD === "bedrooms" ? "ห้องนอน" : FIELD === "sqm" ? "ขนาด" : "ราคามาตรฐาน";
 
 const credProblem = credentialProblem({ token: BOOKING_TOKEN, user: BOOKING_USER, password: BOOKING_PASSWORD });
 if (credProblem) {
   console.error(credProblem);
   process.exit(2);
 }
-if (!VALUE && !OVERRIDES_PATH) {
-  console.error("ต้องมี VALUE (ค่าที่จะใส่ให้ทุกแบบ) หรือ OVERRIDES (ไฟล์ระบุรายแบบ)");
+if (FROM_ACTUAL && !ACTUAL_SOURCES.includes(FROM_ACTUAL)) {
+  console.error(`FROM_ACTUAL ต้องเป็น ${ACTUAL_SOURCES.join(" · ")} ไม่ใช่ "${FROM_ACTUAL}"`);
+  process.exit(2);
+}
+if (!VALUE && !OVERRIDES_PATH && !FROM_ACTUAL) {
+  console.error("ต้องมี VALUE (ค่าที่จะใส่ให้ทุกแบบ) · FROM_ACTUAL (ดึงจากห้องจริง) หรือ OVERRIDES (ไฟล์ระบุรายแบบ)");
   process.exit(2);
 }
 
@@ -85,7 +95,7 @@ try {
   const types = detail.roomTypes ?? [];
   log(`โครงการ ${project.name} — แบบห้อง ${types.length} แบบ · จะตั้ง${label}${ONLY_BUILDING.length ? ` (เฉพาะตึก ${ONLY_BUILDING.join(", ")})` : ""}`);
 
-  const plan = planFieldUpdate(types, FIELD, { value: VALUE === "" ? null : VALUE, overrides, onlyBuilding: ONLY_BUILDING });
+  const plan = planFieldUpdate(types, FIELD, { value: VALUE === "" ? null : VALUE, overrides, onlyBuilding: ONLY_BUILDING, fromActual: FROM_ACTUAL || undefined, onlyEmpty: ONLY_EMPTY });
 
   if (plan.unknownOverrides.length) {
     console.error(`\n⚠ ชื่อแบบห้องในไฟล์ OVERRIDES ที่ไม่มีอยู่จริง ${plan.unknownOverrides.length} ชื่อ — น่าจะพิมพ์ผิด แก้ก่อนแล้วค่อยรันใหม่`);
@@ -93,16 +103,39 @@ try {
     process.exit(1);
   }
 
+  const money = (n) => Number(n ?? 0).toLocaleString("en-US");
+  const isPrice = FIELD === "standardPrice";
+  const w = isPrice ? 11 : 6;
+
   console.log(`\n${label}ที่จะตั้ง`);
-  console.log("แบบห้อง".padEnd(18), "ขนาด".padStart(7), "นอน".padStart(5), "เดิม".padStart(6), "→", "ใหม่".padStart(5));
+  console.log("แบบห้อง".padEnd(18), "ขนาด".padStart(7), "ห้อง".padStart(5), "เดิม".padStart(w), "→", "ใหม่".padStart(w), "  ที่มา");
   for (const c of plan.change) {
+    const fmt = (n) => (isPrice ? money(n) : String(n)).padStart(w);
     console.log(
       String(c.type.name).padEnd(18),
       String(c.type.sqm ?? "—").padStart(7),
-      String(c.type.bedrooms ?? "—").padStart(5),
-      String(c.from).padStart(6), "→", String(c.to).padStart(5),
-      c.byOverride ? " (ระบุรายแบบ)" : "",
+      String(c.type.units ?? "—").padStart(5),
+      fmt(c.from), "→", fmt(c.to),
+      " ", c.byOverride ? "ระบุรายแบบ" : c.fromRooms ? `ห้องจริง (${FROM_ACTUAL})` : "ค่ารวม",
     );
+  }
+
+  // ราคาของแม่แบบมีช่องเดียว แต่ห้องจริงเก็บแยก TC/FQ/TQ — ถ้าสามโควตาไม่เท่ากัน
+  // ตั้งค่าเดียวย่อมไม่ตรงอย่างน้อยหนึ่งโควตา ต้องเห็นก่อนเขียน
+  if (isPrice) {
+    const split = plan.change.filter((c) => {
+      const a = c.type.actual ?? {};
+      const vals = [a.priceTC, a.priceFQ, a.priceTQ].filter((v) => Number(v) > 0);
+      return new Set(vals).size > 1;
+    });
+    if (split.length) {
+      console.log(`\n⚠ แบบที่ห้องจริงตั้งราคาแยกตามโควตา ${split.length} แบบ — แม่แบบเก็บราคาเดียว จะไม่ตรงบางโควตา`);
+      for (const c of split) {
+        const a = c.type.actual ?? {};
+        console.log(`   ${c.type.name} · TC ${money(a.priceTC)} · FQ ${money(a.priceFQ)} · TQ ${money(a.priceTQ)}`);
+      }
+      console.log("   (ราคาที่ลูกค้าเห็นมาจากห้องจริง ไม่ใช่แม่แบบ ค่านี้ใช้เป็นค่าตั้งต้นของห้องใหม่เท่านั้น)");
+    }
   }
 
   // แบบ 2 ห้องนอนที่จะได้ห้องน้ำเดียว — ผิดปกติพอที่ต้องเห็นก่อนเขียน ไม่ใช่รู้ตอนลูกค้าทัก
@@ -112,6 +145,12 @@ try {
       console.log(`\n⚠ แบบ 2 ห้องนอนที่จะได้ห้องน้ำ ${odd[0].to} ห้อง — มี ${odd.length} แบบ ตรวจก่อนว่าถูกจริง`);
       for (const c of odd) console.log(`   ${c.type.name} · ${c.type.sqm} ตร.ม. · ${c.type.bedrooms} นอน`);
     }
+  }
+
+  const kept = plan.skipped.filter((s) => /มีค่าอยู่แล้ว/.test(s.reason));
+  if (kept.length) {
+    console.log(`\nไม่แตะ ${kept.length} แบบ เพราะมีค่าอยู่แล้ว (สั่ง ONLY_EMPTY=1 ไว้)`);
+    for (const k of kept) console.log(`   ${k.type.name} · ปัจจุบัน ${Number(k.type[FIELD] ?? 0).toLocaleString("en-US")}`);
   }
 
   console.log("");

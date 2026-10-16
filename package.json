@@ -25,7 +25,8 @@
     "rooms:create-types": "node scripts/create-room-types.mjs",
     "rooms:create-loveit-types": "node scripts/create-loveit-room-types.mjs",
     "rooms:delete": "node scripts/delete-rooms.mjs",
-    "rooms:assign-types": "node scripts/assign-room-types.mjs"
+    "rooms:assign-types": "node scripts/assign-room-types.mjs",
+    "rooms:fix-sizes": "node scripts/fix-room-sizes.mjs"
   },
   "prisma": {
     "seed": "node prisma/seed.mjs"

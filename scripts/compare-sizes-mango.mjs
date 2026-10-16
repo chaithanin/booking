@@ -200,15 +200,22 @@ try {
 
   // ดูห้องที่สงสัยเป็นรายตัวบนจอ ไม่ต้องเปิดไฟล์ Excel — เช่น ROOMS="A819,A820"
   if (ROOMS.length) {
-    const want = new Set(ROOMS.map((c) => comparable(c)));
-    const picked = all.filter((row) => want.has(comparable(row[3])));
-    console.log(`\nห้องที่ขอดูเป็นรายตัว (${picked.length} จาก ${ROOMS.length} รหัสที่ระบุ)`);
+    // ขอ "A719" ต้องได้ตึก A ตึกเดียว — ทุกตึกใช้เลขห้องชุดเดียวกัน ถ้าตัดตัวอักษรทิ้งจะได้มาทั้ง 4 ตึก
+    // ใส่มาเป็นเลขล้วน ("719") ค่อยถือว่าถามทุกตึก
+    const exact = (v) => String(v ?? "").trim().toUpperCase().replace(/\s+/g, "");
+    const matches = (row, asked) => {
+      const a = exact(asked);
+      if (/^[A-Z]/.test(a)) return exact(row[3]) === a || `${exact(row[1])}${comparable(row[3])}` === a;
+      return comparable(row[3]) === comparable(a);
+    };
+    const picked = all.filter((row) => ROOMS.some((c) => matches(row, c)));
+    console.log(`\nห้องที่ขอดูเป็นรายตัว (${picked.length} ห้อง จาก ${ROOMS.length} รหัสที่ระบุ)`);
     console.log(["ห้อง", "Booking", "ผังโครงการ", "ชุดธุรกรรม", "แผ่น"].map((h, i) => h.padStart(i ? 12 : 8)).join(""), "  แบบห้อง · ต่างกันตรงไหน");
     for (const row of picked) {
       const cells = [row[3], row[4], row[5], row[6], row[7]].map((v, i) => String(v ?? "—").padStart(i ? 12 : 8)).join("");
       console.log(cells, ` ${row[8] || "—"}${row[9] ? " · " + row[9] : ""}`);
     }
-    const missing = ROOMS.filter((c) => !picked.some((row) => comparable(row[3]) === comparable(c)));
+    const missing = ROOMS.filter((c) => !picked.some((row) => matches(row, c)));
     if (missing.length) console.log(`   ไม่พบในระบบจอง: ${missing.join(", ")}`);
   }
 

@@ -5,6 +5,7 @@ import { prisma } from "../db";
 import { optionalAuth, requireFunction, type AuthedRequest } from "../auth";
 import { inspectDataUri, persistAsset } from "../lib/storage";
 import { canonicalProjectName, disambiguateRoomCodes, normalizeImportRow, normalizeStatus } from "../lib/rooms";
+import { onlySent } from "../lib/partialBody";
 import {
   DEFAULT_PROJECT_SETTINGS, PROJECT_TYPES, bookingStatusFromUnified, buildingResolver, countUnits, defaultFloorPrefix, floorLabel, generateUnitCodes,
   checkCombines, copyPlanShapes, formatCombines, unitCodeShapeWarning, isNonSellableUnit, normalizeSettings, parseCombines, planRoomTypesFromRooms, sanitizeShapes, suggestProjectCode, summarizeTypeByFloor, summarizeTypeUsage, unifiedStatus, type PlanShape,
@@ -345,7 +346,7 @@ projectsRouter.patch("/api/admin/projects/:id", manage, async (req: AuthedReques
   if (!p) return res.status(404).json({ error: "Project not found" });
   const parsed = projectBody.partial().extend({ sitePlan: asset, sitePlanShapes: z.unknown().optional() }).safeParse(req.body ?? {});
   if (!parsed.success) return bad(res, parsed.error);
-  const b = parsed.data;
+  const b = onlySent(parsed.data, req.body);
   const data: Prisma.ProjectUpdateInput = {};
   const newName = b.name !== undefined ? canonicalProjectName(b.name).name || b.name : undefined;
   if (newName !== undefined && newName !== p.name) {
@@ -442,7 +443,7 @@ projectsRouter.patch("/api/admin/buildings/:id", manage, async (req: AuthedReque
   if (!b0) return res.status(404).json({ error: "Building not found" });
   const parsed = buildingBody.partial().safeParse(req.body ?? {});
   if (!parsed.success) return bad(res, parsed.error);
-  const b = parsed.data;
+  const b = onlySent(parsed.data, req.body);
   const data: Prisma.BuildingUpdateInput = {};
   if (b.name !== undefined && b.name !== b0.name) {
     const dup = await prisma.building.findFirst({ where: { projectId: b0.projectId, id: { not: b0.id }, name: { equals: b.name, mode: "insensitive" } } });
@@ -519,7 +520,7 @@ projectsRouter.patch("/api/admin/floors/:id", manage, async (req: AuthedRequest,
   if (!f0) return res.status(404).json({ error: "Floor not found" });
   const parsed = floorBody.partial().safeParse(req.body ?? {});
   if (!parsed.success) return bad(res, parsed.error);
-  const f = parsed.data;
+  const f = onlySent(parsed.data, req.body);
   if (f.label !== undefined && f.label !== f0.label) {
     const dup = await prisma.floor.findFirst({ where: { buildingId: f0.buildingId, id: { not: f0.id }, label: f.label } });
     if (dup) return res.status(409).json({ error: `Floor "${f.label}" already exists` });
@@ -817,7 +818,9 @@ projectsRouter.patch("/api/admin/room-types/:id", manage, async (req, res) => {
   if (!t0) return res.status(404).json({ error: "Room type not found" });
   const parsed = roomTypeBody.partial().extend({ applyToRooms: z.boolean().optional() }).safeParse(req.body ?? {});
   if (!parsed.success) return bad(res, parsed.error);
-  const t = parsed.data;
+  // zod 4 เติมค่า default ให้ช่องที่ไม่ได้ส่งมาแม้เรียก .partial() แล้ว — ถ้าไม่กรอง
+  // แก้ราคาอย่างเดียวจะทำให้ขนาด/ห้องนอน/ห้องน้ำกลายเป็น 0 และคำอธิบายหายไป
+  const t = onlySent(parsed.data, req.body);
   const data: Prisma.RoomTypeUpdateInput = {};
   for (const k of ["name", "sqm", "bedrooms", "bathrooms", "standardPrice", "description", "sortOrder"] as const) if (t[k] !== undefined) (data as Record<string, unknown>)[k] = t[k];
   if (t.combinesTypes !== undefined) {

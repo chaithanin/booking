@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { actualPrice, buildingOfType, comparableName, planFieldUpdate } from "./roomTypeFields.mjs";
+import { actualValue, buildingOfType, comparableName, planFieldUpdate } from "./roomTypeFields.mjs";
 
 const types = [
   { id: "1", name: "A · TYPE 001", sqm: 26, bedrooms: 0, bathrooms: 0 },
@@ -85,12 +85,12 @@ describe("ดึงราคาจากห้องจริง (ข้อม�
     { id: "p4", name: "D · TYPE 099", sqm: 30, units: 0, standardPrice: 0, actual: { price: null, priceTC: null, priceFQ: null, priceTQ: null } },
   ];
 
-  it("actualPrice อ่านราคาที่ห้องจริงใช้", () => {
-    expect(actualPrice(priced[1], "priceFQ")).toBe(8200000);
+  it("actualValue อ่านราคาที่ห้องจริงใช้", () => {
+    expect(actualValue(priced[1], "priceFQ")).toBe(8200000);
   });
 
   it("ช่องราคาที่ไม่รู้จักต้องโยนทิ้ง", () => {
-    expect(() => actualPrice(priced[0], "priceXX")).toThrow(/price/);
+    expect(() => actualValue(priced[0], "priceXX")).toThrow(/price/);
   });
 
   it("ตั้งราคาแม่แบบจากห้องจริง เฉพาะแบบที่ยังไม่ตรง", () => {
@@ -134,5 +134,28 @@ describe('"ไม่มีค่า" ต้องไม่กลายเป็�
       const got = planFieldUpdate(t, "bathrooms", { value: v });
       expect(got.change, String(v)).toHaveLength(0);
     }
+  });
+});
+
+describe("ONLY_EMPTY — เติมเฉพาะช่องที่ว่าง", () => {
+  const mixed = [
+    { id: "e1", name: "D · TYPE 009", standardPrice: 0, sqm: 0, units: 8, actual: { price: 8180260, sqm: 76 } },
+    { id: "e2", name: "A · TYPE 001", standardPrice: 2704000, sqm: 26, units: 53, actual: { price: 2578914, sqm: 26 } },
+  ];
+
+  it("ไม่เขียนทับราคาที่กรอกไว้แล้ว แม้ห้องจริงจะต่าง", () => {
+    const got = planFieldUpdate(mixed, "standardPrice", { fromActual: "price", onlyEmpty: true });
+    expect(got.change.map((c) => c.type.id)).toEqual(["e1"]);
+    expect(got.skipped[0].reason).toMatch(/มีค่าอยู่แล้ว/);
+  });
+
+  it("ไม่สั่ง onlyEmpty ก็ยังเขียนทับเหมือนเดิม", () => {
+    const got = planFieldUpdate(mixed, "standardPrice", { fromActual: "price" });
+    expect(got.change.map((c) => c.type.id)).toEqual(["e1", "e2"]);
+  });
+
+  it("ดึงขนาดจากห้องจริงได้ด้วยตัวเดียวกัน", () => {
+    const got = planFieldUpdate(mixed, "sqm", { fromActual: "sqm", onlyEmpty: true });
+    expect(got.change.map((c) => [c.type.id, c.to])).toEqual([["e1", 76]]);
   });
 });

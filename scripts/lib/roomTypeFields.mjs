@@ -29,15 +29,15 @@ const toMoney = (v) => {
 };
 
 /** ช่องที่แก้ได้ และวิธีแปลงค่าของแต่ละช่อง */
-export const EDITABLE_FIELDS = { bathrooms: toInt, bedrooms: toInt, standardPrice: toMoney };
+export const EDITABLE_FIELDS = { bathrooms: toInt, bedrooms: toInt, standardPrice: toMoney, sqm: toMoney };
 
 /**
  * ราคาที่ห้องจริงใช้อยู่ — ตัวเลขชุดเดียวกับที่หน้า Matrix แสดง
  * API ส่งมาในช่อง actual ของแต่ละแบบ (ค่าที่พบบ่อยที่สุดของห้องในแบบนั้น ไม่ใช่ค่าเฉลี่ย)
  */
-export const PRICE_SOURCES = ["price", "priceTC", "priceFQ", "priceTQ"];
-export function actualPrice(type, source = "price") {
-  if (!PRICE_SOURCES.includes(source)) throw new Error(`ดึงราคาได้จาก ${PRICE_SOURCES.join(" · ")} เท่านั้น ไม่ใช่ "${source}"`);
+export const ACTUAL_SOURCES = ["price", "priceTC", "priceFQ", "priceTQ", "sqm"];
+export function actualValue(type, source = "price") {
+  if (!ACTUAL_SOURCES.includes(source)) throw new Error(`ดึงได้จาก ${ACTUAL_SOURCES.join(" · ")} เท่านั้น ไม่ใช่ "${source}"`);
   return toMoney(type?.actual?.[source]);
 }
 
@@ -58,7 +58,8 @@ export function buildingOfType(name) {
  * @param opts.value      ค่าที่จะใส่ให้ทุกแบบ
  * @param opts.overrides  แก้เป็นรายแบบ { "C · TYPE 012": 2 } ชนะค่า value
  * @param opts.onlyBuilding  ทำเฉพาะตึกที่ระบุ (อาร์เรย์)
- * @param opts.fromActual ดึงค่าจากห้องจริงแทนการระบุเอง — ใส่ชื่อช่องราคา เช่น "price"
+ * @param opts.fromActual ดึงค่าจากห้องจริงแทนการระบุเอง — เช่น "price" หรือ "sqm"
+ * @param opts.onlyEmpty  แก้เฉพาะแบบที่ช่องนั้นยังว่าง (เป็น 0) ไม่แตะของที่กรอกไว้แล้ว
  * @returns { change, same, skipped, unknownOverrides }
  */
 export function planFieldUpdate(types, field, opts = {}) {
@@ -80,7 +81,7 @@ export function planFieldUpdate(types, field, opts = {}) {
     if (onlyBuilding.length && !onlyBuilding.includes(buildingOfType(name))) { out.skipped.push({ type: t, reason: "คนละตึก" }); continue; }
 
     // ระบุรายแบบชนะทุกอย่าง · ไม่งั้นดึงจากห้องจริงถ้าสั่งไว้ · ไม่งั้นใช้ค่ารวม
-    const fromRooms = opts.fromActual ? actualPrice(t, opts.fromActual) : null;
+    const fromRooms = opts.fromActual ? actualValue(t, opts.fromActual) : null;
     const want = overrides.has(key) ? overrides.get(key) : (opts.fromActual ? fromRooms : value);
     if (want === null) {
       out.skipped.push({ type: t, reason: opts.fromActual ? "ห้องในแบบนี้ยังไม่มีราคา จึงดึงมาไม่ได้" : "ไม่ได้ระบุค่าที่จะใส่" });
@@ -88,7 +89,10 @@ export function planFieldUpdate(types, field, opts = {}) {
     }
     if (want < 0) { out.skipped.push({ type: t, reason: `ค่าติดลบ (${want})` }); continue; }
 
-    const from = toInt(t?.[field]) ?? 0;
+    const from = cast(t?.[field]) ?? 0;
+    // เติมเฉพาะช่องที่ว่าง — ค่าที่คนกรอกไว้เองอาจเป็นราคาตั้ง ไม่ใช่ราคาที่ห้องขายจริง
+    // เขียนทับโดยไม่ถามจึงเสี่ยงกว่าปล่อยไว้ ให้เลือกเองว่าจะทับไหม
+    if (opts.onlyEmpty && from > 0) { out.skipped.push({ type: t, reason: `มีค่าอยู่แล้ว (${from}) ข้ามเพราะสั่งเติมเฉพาะช่องว่าง` }); continue; }
     if (from === want) { out.same.push(t); continue; }
     out.change.push({ type: t, from, to: want, byOverride: overrides.has(key), fromRooms: !overrides.has(key) && !!opts.fromActual });
   }

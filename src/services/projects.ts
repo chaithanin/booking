@@ -86,6 +86,19 @@ export const createProject = (body: Record<string, unknown>) => apiFetch<{ data:
 export const updateProject = (id: string, body: Record<string, unknown>) => apiFetch<{ data: ProjectSummary }>(`/api/admin/projects/${encodeURIComponent(id)}`, { method: 'PATCH', body: j(body) }).then((r) => r.data);
 export const deleteProject = (id: string, confirm: string, deleteRooms: boolean) => apiFetch<{ deletedRooms: number }>(`/api/admin/projects/${encodeURIComponent(id)}`, { method: 'DELETE', body: j({ confirm, deleteRooms }) });
 export const cloneProject = (id: string, body: { name: string; code: string; copyUnits: boolean; copyFloorPlans: boolean; copyRoomTypes: boolean }) => apiFetch<{ data: ProjectSummary; units: number }>(`/api/admin/projects/${encodeURIComponent(id)}/clone`, { method: 'POST', body: j(body) });
+/** ผลตรวจความครบถ้วนของข้อมูลโครงการ — อ่านอย่างเดียว */
+export interface ProjectCheckItem { key: string; name: string; ok: boolean; detail: string; items: string[] }
+export interface ProblemRoom { room: string; building: string; reason: string }
+export interface ProjectCheckResult {
+  project: string;
+  checks: ProjectCheckItem[];
+  problems: number;
+  problemRooms: ProblemRoom[];
+  counted: { rooms: number; types: number; planTypes: number };
+}
+export const checkProjectData = (id: string) =>
+  apiFetch<{ data: ProjectCheckResult }>(`/api/admin/projects/${encodeURIComponent(id)}/check`).then((r) => r.data);
+
 export const getProjectDashboard = (id: string) => apiFetch<{ data: ProjectDashboard }>(`/api/admin/projects/${encodeURIComponent(id)}/dashboard`).then((r) => r.data);
 export const syncProjectsFromRooms = () => apiFetch<{ projects: number; buildings: number; floors: number }>('/api/admin/projects/sync-from-rooms', { method: 'POST', body: '{}' });
 

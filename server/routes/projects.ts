@@ -6,6 +6,8 @@ import { optionalAuth, requireFunction, type AuthedRequest } from "../auth";
 import { inspectDataUri, persistAsset } from "../lib/storage";
 import { canonicalProjectName, disambiguateRoomCodes, normalizeImportRow, normalizeStatus } from "../lib/rooms";
 import { onlySent } from "../lib/partialBody";
+import { checkProject } from "../lib/projectCheck";
+import { planReferenceFor } from "../lib/loveitPlanData";
 import {
   DEFAULT_PROJECT_SETTINGS, PROJECT_TYPES, bookingStatusFromUnified, buildingResolver, countUnits, defaultFloorPrefix, floorLabel, generateUnitCodes,
   checkCombines, copyPlanShapes, formatCombines, unitCodeShapeWarning, isNonSellableUnit, normalizeSettings, parseCombines, planRoomTypesFromRooms, sanitizeShapes, suggestProjectCode, summarizeTypeByFloor, summarizeTypeUsage, unifiedStatus, type PlanShape,
@@ -286,6 +288,30 @@ projectsRouter.post("/api/admin/projects", manage, async (req: AuthedRequest, re
   } catch (e) {
     res.status(400).json({ error: (e as Error).message });
   }
+});
+
+/**
+ * GET /api/admin/projects/:id/check — ตรวจความครบถ้วนของข้อมูลโครงการ
+ *
+ * อ่านอย่างเดียว ไม่เขียนอะไร · ตรรกะอยู่ที่ lib/projectCheck ที่เดียว
+ * สคริปต์ check-loveit.mjs ก็เรียกปลายทางนี้ จะได้ไม่มีสองชุดที่ค่อยๆ ต่างกันเอง
+ */
+projectsRouter.get("/api/admin/projects/:id/check", view, async (req, res) => {
+  const p = await prisma.project.findUnique({
+    where: { id: String(req.params.id) },
+    include: { roomTypes: { orderBy: [{ sortOrder: "asc" }, { name: "asc" }] } },
+  });
+  if (!p) return res.status(404).json({ error: "Project not found" });
+  const rooms = await prisma.room.findMany({
+    where: roomsOf(p.name),
+    select: { room: true, building: true, floor: true, type: true, status: true, sizeValue: true },
+  });
+  const result = checkProject(
+    rooms.map((r) => ({ Room: r.room, Building: r.building, Floor: r.floor, Type: r.type, Status: r.status, SizeValue: r.sizeValue })),
+    p.roomTypes.map((t) => ({ name: t.name, sqm: t.sqm, bathrooms: t.bathrooms, standardPrice: t.standardPrice })),
+    planReferenceFor(p.name),
+  );
+  res.json({ status: "success", data: { project: p.name, ...result } });
 });
 
 projectsRouter.get("/api/admin/projects/:id", view, async (req, res) => {

@@ -1,9 +1,114 @@
 import React, { useState } from 'react';
-import { BedDouble, Plus, Pencil, Trash2, DoorOpen, ChevronDown, ChevronRight, AlertTriangle, Wand2, Table2, Combine, X } from 'lucide-react';
+import { BedDouble, Plus, Pencil, Trash2, DoorOpen, ChevronDown, ChevronRight, AlertTriangle, Wand2, Table2, Combine, X, Images } from 'lucide-react';
 import { createRoomType, deleteRoomType, generateRoomTypes, listRoomCodesByType, updateRoomType, type ActualFromUnits, type PlannedRoomType, type ProjectDetail, type RoomTypeInfo, type RoomTypePlan, type TypeFloorCell, type TypeUsage } from '../../services/projects';
 import { LOGO_ACCEPT, makeThumbnail, readAsDataUrl } from '../../lib/image';
 import { Field, FileDrop, Modal, btnGhost, btnPrimary, inputCls, useToast, Toast } from './ui';
 import { cn, formatCurrency } from '../../lib/utils';
+import { matchFilesToTypes } from '../../lib/matchTypeImages';
+
+/**
+ * อัปรูปแบบห้องหลายแบบพร้อมกัน โดยจับคู่จากชื่อไฟล์
+ *
+ * LOVEIT มีแบบห้อง 42 แบบ การอัปทีละแบบคือเปิดฟอร์ม เลือกไฟล์ กดบันทึก 42 รอบ
+ * ตั้งชื่อไฟล์ว่า "A-TYPE-001.jpg" แล้วลากมาทั้งโฟลเดอร์จบในครั้งเดียว
+ *
+ * แสดงผลการจับคู่ให้ดูก่อนเสมอ ยังไม่อัปอะไรจนกว่าจะกดยืนยัน — และไฟล์ที่จับคู่ไม่ได้
+ * กับแบบที่มีไฟล์มาให้หลายอัน จะถูกบอกออกมา ไม่เดาแทน
+ */
+const BulkImages: React.FC<{ project: ProjectDetail; onDone: (msg: string) => void; onError: (e: unknown) => void }> = ({ project, onDone, onError }) => {
+  const input = React.useRef<HTMLInputElement>(null);
+  const [files, setFiles] = useState<File[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(0);
+
+  const plan = matchFilesToTypes(files.map((f) => f.name), project.roomTypes.map((t) => t.name));
+  const byName = new Map(project.roomTypes.map((t) => [t.name, t]));
+  const byFile = new Map(files.map((f) => [f.name, f]));
+
+  const run = async () => {
+    setBusy(true);
+    setDone(0);
+    let n = 0;
+    try {
+      for (const m of plan.matched) {
+        const file = byFile.get(m.fileName);
+        const type = byName.get(m.typeName);
+        if (!file || !type) continue;
+        // ย่อก่อนส่งเหมือนตอนอัปทีละแบบ — ไฟล์จากกล้องหรือสแกนใหญ่เกินเพดานของเซิร์ฟเวอร์
+        const image = await makeThumbnail(await readAsDataUrl(file), 1600, file.type === 'image/jpeg' ? 'image/jpeg' : 'image/png');
+        await updateRoomType(type.id, { image });
+        n++;
+        setDone(n);
+      }
+      setFiles([]);
+      if (input.current) input.current.value = '';
+      onDone(`อัปรูปแล้ว ${n} แบบ`);
+    } catch (e) { onError(e); } finally { setBusy(false); }
+  };
+
+  return (
+    <>
+      <input
+        ref={input}
+        type="file"
+        accept={LOGO_ACCEPT}
+        multiple
+        className="hidden"
+        onChange={(e) => setFiles(Array.from(e.target.files ?? []))}
+      />
+      <button onClick={() => input.current?.click()} className={cn(btnGhost, 'shrink-0')} title="ตั้งชื่อไฟล์ตามชื่อแบบห้อง เช่น A-TYPE-001.jpg แล้วเลือกมาทั้งหมดทีเดียว">
+        <Images size={14} /> อัปรูปหลายแบบ
+      </button>
+
+      {files.length > 0 && (
+        <Modal
+          title={`อัปรูปแบบห้อง ${files.length} ไฟล์`}
+          onClose={() => { if (!busy) { setFiles([]); if (input.current) input.current.value = ''; } }}
+          footer={
+            <>
+              <button onClick={() => { setFiles([]); if (input.current) input.current.value = ''; }} disabled={busy} className={btnGhost}>ยกเลิก</button>
+              <button onClick={run} disabled={busy || !plan.matched.length} className={btnPrimary}>
+                {busy ? `กำลังอัป ${done}/${plan.matched.length}…` : `อัป ${plan.matched.length} แบบ`}
+              </button>
+            </>
+          }
+        >
+          <div className="space-y-3">
+            <p className="text-xs text-slate-500">จับคู่จากชื่อไฟล์ — ตัวพิมพ์ ขีด ขีดล่าง และช่องว่างไม่มีผล</p>
+            {plan.matched.length > 0 && (
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3">
+                <div className="text-[11px] font-black text-emerald-900 uppercase tracking-wide mb-1.5">จับคู่ได้ {plan.matched.length} แบบ</div>
+                <div className="max-h-56 overflow-y-auto space-y-0.5">
+                  {plan.matched.map((m) => (
+                    <div key={m.fileName} className="text-[11px] text-slate-700 flex items-baseline gap-1.5">
+                      <span className="truncate max-w-[45%] text-slate-500">{m.fileName}</span>
+                      <span className="text-slate-400">→</span>
+                      <b className="truncate">{m.typeName}</b>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+            {plan.conflicts.length > 0 && (
+              <div className="rounded-xl border border-amber-300 bg-amber-50/60 p-3">
+                <div className="text-[11px] font-black text-amber-900 uppercase tracking-wide mb-1.5">มีหลายไฟล์ชี้แบบเดียวกัน {plan.conflicts.length} แบบ — ข้ามไว้</div>
+                {plan.conflicts.map((c) => (
+                  <div key={c.typeName} className="text-[11px] text-slate-700"><b>{c.typeName}</b> ← {c.files.join(' · ')}</div>
+                ))}
+              </div>
+            )}
+            {plan.unmatched.length > 0 && (
+              <div className="rounded-xl border border-slate-300 bg-slate-50 p-3">
+                <div className="text-[11px] font-black text-slate-700 uppercase tracking-wide mb-1.5">ไม่ตรงกับแบบไหน {plan.unmatched.length} ไฟล์ — ข้ามไว้</div>
+                <div className="text-[11px] text-slate-500 break-words">{plan.unmatched.join(' · ')}</div>
+              </div>
+            )}
+          </div>
+        </Modal>
+      )}
+    </>
+  );
+};
 
 /** Room Template — แบบห้องมาตรฐานของโครงการ (ขนาด ห้องนอน ห้องน้ำ ราคามาตรฐาน รูป) ใช้ตอนสร้างห้อง */
 export const RoomTypesPanel: React.FC<{ project: ProjectDetail; canManage: boolean; onChanged: () => void }> = ({ project, canManage, onChanged }) => {
@@ -30,6 +135,7 @@ export const RoomTypesPanel: React.FC<{ project: ProjectDetail; canManage: boole
       <div className="flex items-center gap-2">
         <p className="text-xs text-slate-500">Templates pre-fill type, size and standard price when generating units. Editing a template can also update its available units.</p>
         {canManage && <button onClick={preview} disabled={generating} className={cn(btnGhost, 'ml-auto shrink-0')} title="สรุปแบบห้องจากประเภทที่ห้องจริงใช้อยู่ แล้วสร้างให้ทีเดียว"><Wand2 size={14} /> {generating ? 'Reading units…' : 'Generate from units'}</button>}
+        {canManage && !!project.roomTypes.length && <BulkImages project={project} onDone={(m) => { ok(m); onChanged(); }} onError={err} />}
         {canManage && <button onClick={() => setEdit('new')} className={cn(btnPrimary, 'shrink-0')}><Plus size={14} /> Add Room Type</button>}
       </div>
 

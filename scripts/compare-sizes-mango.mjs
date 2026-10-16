@@ -180,9 +180,33 @@ try {
     if (row[9].includes("Mango สองชุด")) s.mangoSelf++;
   }
 
+  // นับว่าที่ "ต่างกัน" นั้นต่างเพราะอะไร — ตัวเลขรวมอย่างเดียวบอกไม่ได้ว่าเป็นข้อมูลขาดหรือขนาดไม่ตรงจริง
+  const reasonTally = new Map();
+  for (const row of all) for (const r of String(row[9]).split(" · ").filter(Boolean)) reasonTally.set(r, (reasonTally.get(r) ?? 0) + 1);
+  const reasonRows = [...reasonTally.entries()].sort((a, b) => b[1] - a[1]);
+
+  // มีค่าในแต่ละคอลัมน์กี่ห้อง — ถ้าคอลัมน์ไหนว่างทั้งหมดแปลว่าดึงข้อมูลไม่ได้ ไม่ใช่ว่าตรงกัน
+  const filled = (i) => all.filter((r) => r[i] !== null && r[i] !== "").length;
+  const coverage = [
+    ["Booking", filled(4)],
+    ["Mango ผังโครงการ", filled(5)],
+    ["Mango ชุดธุรกรรม", filled(6)],
+    ["แผ่น ROOM LAYOUT", filled(7)],
+  ];
+
   writeXlsx(OUT, [
     { name: "ต่างกัน", rows: [header, ...diffRows] },
     { name: "ทั้งหมด", rows: [header, ...all] },
+    {
+      name: "สรุปเหตุผล",
+      rows: [
+        ["มีข้อมูลกี่ห้อง (จากทั้งหมด " + all.length + ")"],
+        ...coverage.map(([k, v]) => [k, v]),
+        [],
+        ["ต่างกันเพราะอะไร", "จำนวนห้อง"],
+        ...reasonRows,
+      ],
+    },
     {
       name: "สรุป",
       rows: [
@@ -200,6 +224,11 @@ try {
   for (const s of [...summary.values()].sort((a, b) => a.project.localeCompare(b.project) || a.building.localeCompare(b.building))) {
     console.log(String(s.project).padEnd(28), String(s.building).padEnd(10), String(s.total).padStart(8), String(s.diff).padStart(8), String(s.mangoSelf).padStart(20));
   }
+  console.log("\nมีข้อมูลกี่ห้อง (จากทั้งหมด " + all.length + ")");
+  for (const [k, v] of coverage) console.log(" ", k.padEnd(22), String(v).padStart(6), v === 0 ? "  ← ว่างทั้งหมด แปลว่าดึงข้อมูลไม่ได้ ไม่ใช่ว่าตรงกัน" : "");
+  console.log("\nต่างกันเพราะอะไร");
+  for (const [k, v] of reasonRows) console.log(" ", k.padEnd(34), String(v).padStart(6));
+
   console.log("");
   log(`เขียนไฟล์แล้ว: ${OUT}`);
 } catch (e) {

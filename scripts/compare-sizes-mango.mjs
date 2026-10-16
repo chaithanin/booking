@@ -10,7 +10,7 @@
  *   1. Booking      — ขนาดที่เก็บในระบบจอง (ที่ลูกค้าเห็น)
  *   2. Mango ผังโครงการ  — ช่อง land_space_final ของ mapeditor/mapdata (ตัวที่ซิงก์ใช้)
  *   3. Mango ชุดธุรกรรม  — ช่อง land_space ของ All_Transaction_Data
- *   4. แผ่น ROOM LAYOUT PLAN — เฉพาะ LOVEIT ที่มีรายการแบบห้องในรีโป (ถือเป็นตัวจริง)
+ *   4. แผ่น ROOM LAYOUT PLAN — เฉพาะ LOVEIT ที่มีรายการแบบห้องในรีโป (ถือเป็นตัวจริง)\n *\n * แผ่นแรกของไฟล์คือ "แก้ที่ Mango" — รายการที่เอาไปแก้ได้เลยว่าห้องไหนต้องเป็นเท่าไหร่
  *
  * สองชุดของ Mango ไม่ตรงกันเองอยู่แล้ว เช่น LOVEIT A115 ผังบอก 52 ชุดธุรกรรมบอก 50
  * ไฟล์นี้จึงแยกคอลัมน์ให้เห็นทั้งคู่ ไม่รวบเป็นค่าเดียว
@@ -172,6 +172,48 @@ try {
 
   const diffRows = all.filter((row) => row[9]);
 
+  /**
+   * แผ่น "แก้ที่ Mango" — รายการที่เอาไปแก้ได้เลย ไม่ต้องตีความอีกรอบ
+   *
+   * แผ่น ROOM LAYOUT PLAN เป็นตัวจริง (ระบบจองแก้ให้ตรงแผ่นไปแล้ว) ตรงนี้จึงเทียบ
+   * "Mango ผังโครงการ" กับแผ่น แล้วบอกว่าห้องไหนต้องเป็นเท่าไหร่
+   *
+   * **สคริปต์นี้ไม่เขียนอะไรฝั่ง Mango** ได้แค่ไฟล์ให้คนไปแก้เอง
+   */
+  const fixHeader = ["โครงการ", "ตึก", "ชั้น", "ห้อง", "Mango ตอนนี้", "ควรเป็น (ตามแผ่น)", "ต่าง", "แบบห้องตามแผ่น", "หมายเหตุ"];
+  const fixRows = [];
+  for (const row of all) {
+    const [project, building, floor, room, , mapSize, , planSqm, planType] = row;
+    if (planSqm === null) continue; // ไม่มีแผ่นให้เทียบ ก็ไม่รู้ว่าอะไรถูก
+    if (mapSize === null) {
+      fixRows.push([project, building, floor, room, null, planSqm, null, planType, "Mango ไม่มีห้องนี้"]);
+      continue;
+    }
+    const gap = round(mapSize - planSqm);
+    if (Math.abs(gap) < 0.5) continue;
+    fixRows.push([project, building, floor, room, mapSize, planSqm, gap, planType, ""]);
+  }
+
+  // สรุปให้เห็นว่าแต่ละตึกต้องแก้กี่ห้อง และต่างกันแบบไหนบ้าง — ตัวเลขรวมอย่างเดียวเอาไปวางแผนงานไม่ได้
+  const fixByBuilding = new Map();
+  for (const row of fixRows) {
+    const k = `${row[0]}||${row[1]}`;
+    if (!fixByBuilding.has(k)) fixByBuilding.set(k, { project: row[0], building: row[1], fix: 0, missing: 0 });
+    const f = fixByBuilding.get(k);
+    if (row[8]) f.missing++;
+    else f.fix++;
+  }
+  if (fixRows.length) {
+    console.log(`\nต้องแก้ที่ Mango ${fixRows.length} ห้อง (เทียบกับแผ่น ROOM LAYOUT PLAN)`);
+    console.log("โครงการ".padEnd(26), "ตึก".padEnd(6), "ขนาดไม่ตรง".padStart(12), "Mango ไม่มีห้อง".padStart(16));
+    for (const f of [...fixByBuilding.values()].sort((a, b) => a.project.localeCompare(b.project) || a.building.localeCompare(b.building))) {
+      console.log(String(f.project).padEnd(26), String(f.building).padEnd(6), String(f.fix).padStart(12), String(f.missing).padStart(16));
+    }
+    const missing = fixRows.filter((r) => r[8]);
+    if (missing.length) console.log(`   ห้องที่ Mango ไม่มี: ${missing.map((r) => r[3]).join(", ")}`);
+  }
+
+
   // สรุปต่อโครงการ+ตึก
   const summary = new Map();
   for (const row of all) {
@@ -220,6 +262,7 @@ try {
   }
 
   writeXlsx(OUT, [
+    { name: "แก้ที่ Mango", rows: [fixHeader, ...fixRows] },
     { name: "ต่างกัน", rows: [header, ...diffRows] },
     { name: "ทั้งหมด", rows: [header, ...all] },
     {

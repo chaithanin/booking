@@ -195,7 +195,7 @@ const RoomTypeModal: React.FC<{ projectId: string; allTypes: RoomTypeInfo[]; typ
       const body = { ...form, combinesTypes: combines.join(' + '), ...(image !== (existing?.imageUrl || undefined) ? { image: image ?? '' } : {}) };
       if (existing) {
         const r = await updateRoomType(existing.id, body);
-        onDone(`Room type updated${r.renamed ? ` · ${r.renamed} units renamed to match` : ''}${r.applied ? ` · ${r.applied} available units refreshed` : ''}`);
+        onDone(`Room type updated${r.renamed ? ` · ${r.renamed} units renamed to match` : ''}${r.imagesApplied ? ` · ${r.imagesApplied} units got the new image` : ''}${r.applied ? ` · ${r.applied} available units refreshed` : ''}`);
       }
       else { await createRoomType(projectId, body); onDone(`Room type "${form.name}" created`); }
     } catch (e) { onError(e); } finally { setBusy(false); }

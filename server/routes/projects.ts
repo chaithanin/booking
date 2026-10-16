@@ -7,7 +7,7 @@ import { inspectDataUri, persistAsset } from "../lib/storage";
 import { canonicalProjectName, disambiguateRoomCodes, normalizeImportRow, normalizeStatus } from "../lib/rooms";
 import {
   DEFAULT_PROJECT_SETTINGS, PROJECT_TYPES, bookingStatusFromUnified, buildingResolver, countUnits, defaultFloorPrefix, floorLabel, generateUnitCodes,
-  checkCombines, copyPlanShapes, formatCombines, isNonSellableUnit, normalizeSettings, parseCombines, planRoomTypesFromRooms, sanitizeShapes, suggestProjectCode, summarizeTypeByFloor, summarizeTypeUsage, unifiedStatus, type PlanShape,
+  checkCombines, copyPlanShapes, formatCombines, unitCodeShapeWarning, isNonSellableUnit, normalizeSettings, parseCombines, planRoomTypesFromRooms, sanitizeShapes, suggestProjectCode, summarizeTypeByFloor, summarizeTypeUsage, unifiedStatus, type PlanShape,
 } from "../lib/projects";
 
 /**
@@ -111,6 +111,9 @@ async function storeAsset(prefix: string, key: string, value: string | undefined
 }
 
 const roomsOf = (name: string) => ({ project: { equals: name, mode: "insensitive" as const } });
+
+/** ตึก MAIN เก็บในตาราง Room เป็นค่าว่าง (โครงการที่ไม่มีหลายตึก) */
+const buildingNameOf = (name: string) => (name === "MAIN" ? "" : name);
 
 /** สรุปจำนวนห้องของทุกโครงการจากตาราง Room (ครั้งเดียว ไม่ query ต่อโครงการ) */
 async function unitCountsByProject(): Promise<Map<string, ReturnType<typeof countUnits>>> {
@@ -564,10 +567,18 @@ projectsRouter.post("/api/admin/floors/:id/units", manage, async (req: AuthedReq
   const toCreate = unique.filter((c) => !existing.has(c));
   const roomType = u.roomTypeId ? await prisma.roomType.findFirst({ where: { id: u.roomTypeId, projectId: project.id } }) : null;
   if (u.roomTypeId && !roomType) return res.status(404).json({ error: "Room type not found" });
-  if (u.dryRun) return res.json({ status: "success", dryRun: true, codes: unique, create: toCreate, skipped: unique.length - toCreate.length });
+
+  // เตือนเมื่อรหัสที่จะสร้างหน้าตาไม่เหมือนห้องที่ชั้นนี้มีอยู่แล้ว (มักเป็นเพราะ prefix ของชั้นผิด)
+  const onFloor = (await prisma.room.findMany({
+    where: { ...roomsOf(project.name), building: { equals: buildingNameOf(f.building.name), mode: "insensitive" }, floor: f.label },
+    select: { room: true },
+  })).map((r) => r.room);
+  const warning = unitCodeShapeWarning(onFloor, toCreate);
+
+  if (u.dryRun) return res.json({ status: "success", dryRun: true, codes: unique, create: toCreate, skipped: unique.length - toCreate.length, warning });
   const lastOrder = await prisma.room.aggregate({ where: roomsOf(project.name), _max: { sortOrder: true } });
   let order = (lastOrder._max.sortOrder ?? 0) + 1;
-  const buildingName = f.building.name === "MAIN" ? "" : f.building.name;
+  const buildingName = buildingNameOf(f.building.name);
   await prisma.room.createMany({
     data: toCreate.map((room) => ({
       project: project.name, building: buildingName, floor: f.label, room, status: "Available", quota: u.quota ?? "", sortOrder: order++, updatedBy: who(req),
@@ -576,7 +587,7 @@ projectsRouter.post("/api/admin/floors/:id/units", manage, async (req: AuthedReq
     skipDuplicates: true,
   });
   await prisma.floor.update({ where: { id: f.id }, data: { unitsCount: Math.max(f.unitsCount, unique.length), ...(u.prefix !== undefined ? { prefix: u.prefix } : {}) } });
-  res.status(201).json({ status: "success", created: toCreate.length, skipped: unique.length - toCreate.length, codes: toCreate });
+  res.status(201).json({ status: "success", created: toCreate.length, skipped: unique.length - toCreate.length, codes: toCreate, warning });
 });
 
 // ---------- แปลนชั้น / แปลนตึก ----------
@@ -840,6 +851,29 @@ projectsRouter.patch("/api/admin/room-types/:id", manage, async (req, res) => {
       })).count
     : 0;
 
+  /**
+   * รูปของแบบห้องต้องไปถึงห้องจริง ไม่งั้นอัปแล้วหน้าจองไม่เปลี่ยน
+   *
+   * หน้ารายละเอียดห้องเลือกรูปตามลำดับ: รูปที่ตั้งไว้ที่ห้องเอง → รูปที่ฝังไว้ในโค้ด → แปลนตามประเภท
+   * มันไม่เคยไปอ่านรูปของแม่แบบเลย อัปรูปที่แบบห้องแล้วห้องจึงยังโชว์รูปเดิมของมัน
+   *
+   * แก้ให้เฉพาะห้องที่ยัง**ไม่มีรูปของตัวเอง** หรือที่ใช้รูปเก่าของแม่แบบอยู่
+   * ห้องที่ผู้ดูแลระบบไปตั้งรูปจริงของห้องนั้นไว้เองจะไม่ถูกทับ และอัปรูปแม่แบบซ้ำรอบสองก็ยังตามไปแก้ได้
+   * ไม่จำกัดเฉพาะห้องว่าง เพราะรูปเป็นแค่ภาพประกอบ ไม่ใช่ราคาที่ตกลงกับลูกค้าไว้แล้ว
+   */
+  let imagesApplied = 0;
+  if (row.imageUrl && row.imageUrl !== t0.imageUrl) {
+    const r = await prisma.room.updateMany({
+      where: {
+        ...roomsOf(t0.project.name),
+        type: { equals: row.name, mode: "insensitive" },
+        OR: [{ imageUrl: "" }, ...(t0.imageUrl ? [{ imageUrl: t0.imageUrl }] : [])],
+      },
+      data: { imageUrl: row.imageUrl },
+    });
+    imagesApplied = r.count;
+  }
+
   let applied = 0;
   if (t.applyToRooms) {
     // ปรับ**ค่า** (ขนาด/ราคา/รูป) ให้ตรงกับแม่แบบ — เฉพาะห้องว่างโดยตั้งใจ
@@ -850,7 +884,7 @@ projectsRouter.patch("/api/admin/room-types/:id", manage, async (req, res) => {
     });
     applied = r.count;
   }
-  res.json({ status: "success", data: row, applied, renamed });
+  res.json({ status: "success", data: row, applied, renamed, imagesApplied });
 });
 
 projectsRouter.delete("/api/admin/room-types/:id", manage, async (req, res) => {

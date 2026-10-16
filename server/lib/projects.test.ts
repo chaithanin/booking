@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bedroomsFromTypeName, buildingResolver, checkCombines, combinedTotals, formatCombines, parseCombines, renameRoomInShapes, renameRoomsInShapes, summarizeTypeByFloor, bookingStatusFromUnified, compareUnitCodes, copyPlanShapes, countUnits, generateUnitCodes, modeOf, normalizeSettings, planRoomTypesFromRooms, sanitizeShapes, suggestProjectCode, summarizeTypeUsage, unifiedStatus } from "./projects";
+import { bedroomsFromTypeName, buildingResolver, checkCombines, unitCodeShapeWarning, combinedTotals, formatCombines, parseCombines, renameRoomInShapes, renameRoomsInShapes, summarizeTypeByFloor, bookingStatusFromUnified, compareUnitCodes, copyPlanShapes, countUnits, generateUnitCodes, modeOf, normalizeSettings, planRoomTypesFromRooms, sanitizeShapes, suggestProjectCode, summarizeTypeUsage, unifiedStatus } from "./projects";
 
 describe("unified status", () => {
   it("maps booking statuses to the shared codes", () => {
@@ -521,5 +521,38 @@ describe("แบบห้องที่รวมห้องติดกัน"
   it("แบบที่ยังไม่มีขนาด/ราคา นับเป็น 0 ไม่ทำให้ผลรวมพัง", () => {
     expect(combinedTotals([{ sqm: 38, standardPrice: null }, { sqm: null, standardPrice: 0 }]))
       .toEqual({ sqm: 38, standardPrice: 0 });
+  });
+});
+
+describe("unitCodeShapeWarning — กันสร้างห้องด้วย prefix ผิด", () => {
+  it("เตือนเมื่อความยาวรหัสไม่ตรงกับห้องที่ชั้นนั้นมีอยู่", () => {
+    // เคสจริง: ชั้น 1 ตึก A มี 101–124 อยู่แล้ว แต่ prefix ตั้งเป็น "01" เลยจะสร้าง 0101–0112
+    const have = Array.from({ length: 24 }, (_, i) => String(101 + i));
+    const want = Array.from({ length: 12 }, (_, i) => `01${String(i + 1).padStart(2, "0")}`);
+    const w = unitCodeShapeWarning(have, want);
+    expect(w).toMatch(/0101/);
+    expect(w).toMatch(/101/);
+    expect(w).toMatch(/prefix/);
+  });
+
+  it("ความยาวตรงกันไม่เตือน", () => {
+    expect(unitCodeShapeWarning(["101", "102"], ["103", "104"])).toBeNull();
+  });
+
+  it("ชั้นยังไม่มีห้อง หรือไม่มีอะไรจะสร้าง ก็ไม่เตือน", () => {
+    expect(unitCodeShapeWarning([], ["0101"])).toBeNull();
+    expect(unitCodeShapeWarning(["101"], [])).toBeNull();
+  });
+
+  it("ของเดิมยาวไม่เท่ากันอยู่แล้ว ไม่มีมาตรฐานให้เทียบ จึงไม่เตือน", () => {
+    expect(unitCodeShapeWarning(["101", "A1001"], ["0101"])).toBeNull();
+  });
+
+  it("รหัสที่จะสร้างยาวไม่เท่ากันเอง ก็ไม่เตือน", () => {
+    expect(unitCodeShapeWarning(["101"], ["0101", "10101"])).toBeNull();
+  });
+
+  it("ไม่สนตัวพิมพ์ใหญ่เล็กและช่องว่างหัวท้าย", () => {
+    expect(unitCodeShapeWarning([" a101 "], ["A102"])).toBeNull();
   });
 });

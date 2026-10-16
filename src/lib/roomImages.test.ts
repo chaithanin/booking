@@ -89,3 +89,31 @@ describe('รูปที่ผู้ดูแลเลือกเองใน 
     expect(getRoomPreview({ ...unknown, ImageUrl: '/OLYMPUS/APOLLO.jpg' })).toBe('/OLYMPUS/APOLLO.jpg');
   });
 });
+
+describe('getRoomPreview: รูปของแบบห้องที่อัปไว้', () => {
+  const a805 = (o: Partial<Room> = {}) =>
+    room({ Project: 'Project LOVEIT', Building: 'A', Room: 'A805', Type: 'A · TYPE 001', ...o });
+
+  it('ไม่มีรูปแบบห้อง ยังใช้ตารางที่ฝังไว้ในโค้ดเหมือนเดิม', () => {
+    expect(getRoomPreview(a805())).toBe('/T/TA001.jpg');
+  });
+
+  it('มีรูปแบบห้อง ต้องชนะตารางที่ฝังไว้ — ไม่งั้นอัปรูปแล้วหน้าจองไม่เปลี่ยน', () => {
+    const url = 'https://storage.googleapis.com/x/room-types/LOVEIT_A%20%C2%B7%20TYPE%20001.jpg';
+    expect(getRoomPreview(a805({ TypeImageUrl: url }))).toBe(url);
+  });
+
+  it('รูปที่ตั้งไว้ที่ห้องเองยังชนะรูปของแบบห้อง', () => {
+    const own = 'https://storage.googleapis.com/x/rooms/A805.jpg';
+    expect(getRoomPreview(a805({ ImageUrl: own, TypeImageUrl: 'https://storage.googleapis.com/x/t.jpg' }))).toBe(own);
+  });
+
+  it('รูปถ่ายจริงของห้องนั้นชนะรูปแบบแปลนของแบบห้อง', () => {
+    const r = room({ Project: 'City Garden Tropicana', Building: 'A', Room: 'A608', TypeImageUrl: 'https://storage.googleapis.com/x/t.jpg' });
+    expect(getRoomPreview(r)).toBe('/ROOM2/City Garden Tropicana/608/1.jpg');
+  });
+
+  it('ค่าว่างหรือช่องว่างล้วนไม่ถือว่ามีรูป', () => {
+    for (const v of ['', '   ', undefined]) expect(getRoomPreview(a805({ TypeImageUrl: v })), String(v)).toBe('/T/TA001.jpg');
+  });
+});

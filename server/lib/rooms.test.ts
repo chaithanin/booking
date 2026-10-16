@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Room as DbRoom } from "@prisma/client";
-import { canonicalProjectName, disambiguateRoomCodes, isStaleHold, maskClientRoom, normalizeImportRow, normalizeStatus, parseStatus, pickProvided, planShortRoomCodes, providedFields, toClientRoom } from "./rooms";
+import { canonicalProjectName, disambiguateRoomCodes, isStaleHold, maskClientRoom, normalizeImportRow, normalizeStatus, parseStatus, pickProvided, planShortRoomCodes, providedFields, toClientRoom, indexTypeImages, typeImageFor } from "./rooms";
 
 const dbRoom = (over: Partial<DbRoom> = {}): DbRoom => ({
   id: "r1", project: "Project LOVEIT", building: "A", floor: "1", room: "A101", status: "Booked", size: "26", sizeValue: 26, view: "",
@@ -251,5 +251,40 @@ describe("parseStatus", () => {
     expect(normalizeStatus("x")).toBe("Available");
     expect(normalizeStatus("")).toBe("Available");
     expect(normalizeStatus("SOLD")).toBe("Booked");
+  });
+});
+
+describe("indexTypeImages / typeImageFor", () => {
+  const types = [
+    { name: "A · TYPE 001", imageUrl: "https://x/loveit-a1.jpg", project: { name: "Project LOVEIT" } },
+    { name: "Studio", imageUrl: "https://x/marina-studio.jpg", project: { name: "MARINA" } },
+    { name: "Studio", imageUrl: "https://x/loveit-studio.jpg", project: { name: "Project LOVEIT" } },
+  ];
+
+  it("หารูปของแบบห้องที่ห้องนี้ใช้", () => {
+    const idx = indexTypeImages(types);
+    expect(typeImageFor({ project: "Project LOVEIT", type: "A · TYPE 001" }, idx)).toBe("https://x/loveit-a1.jpg");
+  });
+
+  it("ชื่อแบบซ้ำกันคนละโครงการต้องไม่ข้ามโครงการ", () => {
+    const idx = indexTypeImages(types);
+    expect(typeImageFor({ project: "MARINA", type: "Studio" }, idx)).toBe("https://x/marina-studio.jpg");
+    expect(typeImageFor({ project: "Project LOVEIT", type: "Studio" }, idx)).toBe("https://x/loveit-studio.jpg");
+  });
+
+  it("ตัวพิมพ์และช่องว่างหัวท้ายไม่ทำให้จับคู่พลาด", () => {
+    const idx = indexTypeImages(types);
+    expect(typeImageFor({ project: "  project loveit ", type: " a · TYPE 001 " }, idx)).toBe("https://x/loveit-a1.jpg");
+  });
+
+  it("ไม่มีแบบห้องหรือไม่มีรูป คืนค่าว่าง ไม่ใช่ undefined", () => {
+    const idx = indexTypeImages(types);
+    expect(typeImageFor({ project: "Project LOVEIT", type: "B · TYPE 001" }, idx)).toBe("");
+    expect(typeImageFor({ project: "Project LOVEIT", type: "" }, idx)).toBe("");
+  });
+
+  it("แบบที่ไม่มีรูปไม่ถูกใส่ในดัชนี", () => {
+    const idx = indexTypeImages([{ name: "X", imageUrl: "", project: { name: "P" } }, { name: "Y", imageUrl: "   ", project: { name: "P" } }]);
+    expect(idx.size).toBe(0);
   });
 });

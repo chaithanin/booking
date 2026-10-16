@@ -27,6 +27,8 @@ export interface ClientRoom {
   BookingTime: string;
   Direction: string;
   ImageUrl: string;
+  /** รูปของ "แบบห้อง" ที่ห้องนี้ใช้ — ไม่ได้เก็บที่ห้อง แต่แนบมาให้หน้าจองใช้เป็นรูปสำรอง */
+  TypeImageUrl?: string;
   locked_by?: string;
   lock_expires_at?: number;
 }
@@ -91,6 +93,33 @@ export const PRIVATE_ROOM_FIELDS = ["Customer", "Mobile", "Sale", "Agency", "Boo
 export function maskClientRoom(room: ClientRoom): ClientRoom {
   const { locked_by: _lockedBy, lock_expires_at, ...rest } = room;
   return { ...rest, Customer: "", Mobile: "", Sale: "", Agency: "", BookingID: "", BookingTime: "", Payment: "", ...(lock_expires_at ? { lock_expires_at } : {}) };
+}
+
+/**
+ * ดัชนีรูปของแบบห้อง: "โครงการ::ชื่อแบบ" → url
+ *
+ * ห้องกับแบบห้องผูกกันด้วยชื่อเท่านั้น (Room.type ↔ RoomType.name) ไม่มี id เชื่อม
+ * และคนละโครงการตั้งชื่อแบบซ้ำกันได้ จึงต้องใส่ชื่อโครงการเป็นส่วนหนึ่งของกุญแจ
+ * ไม่งั้นรูปของอีกโครงการจะข้ามมาโผล่ที่นี่
+ */
+export function indexTypeImages(types: { name: string; imageUrl: string; project: { name: string } }[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const t of Array.isArray(types) ? types : []) {
+    const url = String(t?.imageUrl ?? "").trim();
+    const name = String(t?.name ?? "").trim();
+    const project = String(t?.project?.name ?? "").trim();
+    if (!url || !name || !project) continue;
+    out.set(`${project.toLowerCase()}::${name.toLowerCase()}`, url);
+  }
+  return out;
+}
+
+/** รูปของแบบห้องที่ห้องนี้ใช้ — "" เมื่อไม่มี */
+export function typeImageFor(room: { project: string; type: string }, index: Map<string, string>): string {
+  const project = String(room?.project ?? "").trim();
+  const type = String(room?.type ?? "").trim();
+  if (!project || !type) return "";
+  return index.get(`${project.toLowerCase()}::${type.toLowerCase()}`) ?? "";
 }
 
 export function toClientRoom(r: DbRoom, opts: { public?: boolean } = {}): ClientRoom {

@@ -2,7 +2,8 @@ import React from 'react';
 import { Room } from '../types';
 import { cn, formatCurrency, formatDisplayPrice, getRoomPrice } from '../lib/utils';
 import { motion } from 'motion/react';
-import { MapPin, Check, Heart } from 'lucide-react';
+import { MapPin, Check, Heart, Maximize2 } from 'lucide-react';
+import { ImageLightbox } from './ImageLightbox';
 
 interface FloorPlanProps {
   rooms: Room[];
@@ -26,6 +27,7 @@ export const FloorPlan: React.FC<FloorPlanProps> = ({
   projectName
 }) => {
   const [imgError, setImgError] = React.useState(false);
+  const [zoomOpen, setZoomOpen] = React.useState(false);
   // บนมือถือ/แท็บเล็ต แผนผังกว้าง ๆ (เช่น Marina) จะถูกย่อจนอ่านไม่ออก → บังคับความกว้างขั้นต่ำแล้วให้เลื่อนดูแทน
   const [aspect, setAspect] = React.useState<number | null>(null);
   const [isSmall, setIsSmall] = React.useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 1023px)').matches);
@@ -108,7 +110,8 @@ export const FloorPlan: React.FC<FloorPlanProps> = ({
             }}
             alt="Floor Plan" 
             onLoad={(e) => { const img = e.currentTarget; if (img.naturalWidth && img.naturalHeight) setAspect(img.naturalWidth / img.naturalHeight); }}
-            className={cn("block", minPlanWidth ? "h-auto max-h-none max-w-none" : "max-h-[80vh] w-auto h-auto")}
+            onClick={() => setZoomOpen(true)}
+            className={cn("block cursor-zoom-in", minPlanWidth ? "h-auto max-h-none max-w-none" : "max-h-[80vh] w-auto h-auto")}
             style={minPlanWidth ? { width: `${minPlanWidth}px` } : fitWidth ? { maxWidth: `${fitWidth}px` } : undefined}
             referrerPolicy="no-referrer"
           />
@@ -122,8 +125,9 @@ export const FloorPlan: React.FC<FloorPlanProps> = ({
             </div>
           )}
           
-          {/* Dots & Labels Overlay */}
-          <div className="absolute inset-0">
+          {/* Dots & Labels Overlay — ปล่อยคลิกที่ว่างทะลุไปถึงรูป เพื่อให้กดเปิดเต็มจอได้
+              หมุดห้องกับป้ายราคาตั้ง pointer-events-auto ไว้เองแล้ว จึงยังกดได้ตามเดิม */}
+          <div className="absolute inset-0 pointer-events-none">
             <svg className="absolute inset-0 w-full h-full pointer-events-none overflow-visible">
               {rooms.map((room, idx) => {
                 const normalize = (id: string) => id.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
@@ -236,6 +240,24 @@ export const FloorPlan: React.FC<FloorPlanProps> = ({
       <div className="absolute bottom-4 left-4 flex items-center gap-4 bg-white/80 backdrop-blur-md px-4 py-2 rounded-xl border border-slate-200">
         <div className="text-[10px] font-bold text-[#c9a84c] uppercase tracking-widest">{projectName}</div>
       </div>
+
+      {/* บอกให้รู้ว่ากดดูเต็มจอได้ ไม่ต้องเดาเอาเองว่ารูปกดได้ */}
+      <button
+        onClick={() => setZoomOpen(true)}
+        aria-label="ดูแผนผังเต็มจอ"
+        className="absolute bottom-4 right-4 flex items-center gap-2 rounded-xl border border-slate-200 bg-white/80 px-4 py-2 text-[10px] font-bold uppercase tracking-widest text-slate-500 backdrop-blur-md transition-colors hover:text-[#c9a84c]"
+      >
+        <Maximize2 size={13} />
+        {'เต็มจอ'}
+      </button>
+
+      <ImageLightbox
+        open={zoomOpen}
+        onClose={() => setZoomOpen(false)}
+        src={backgroundUrl}
+        underlaySrc={underlayUrl}
+        title={projectName}
+      />
     </div>
   );
 };

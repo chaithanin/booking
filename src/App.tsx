@@ -22,6 +22,7 @@ import { BOOKING_FEE_STANDARD, formatCurrency, formatDisplayPrice, cn, getRoomPr
 import { resolveRoomLink } from "./lib/roomLink";
 import { indexUploadedPlans, loveitBuilding, loveitFloorPlan, loveitRoomLayoutPlan, setUploadedLoveitPlans } from "./lib/loveitPlans";
 import { formatTally, tallyFloor } from "./lib/floorCounts";
+import { ImageLightbox } from "./components/ImageLightbox";
 import { fetchPublicFloorPlans } from "./services/projects";
 import { getMarinaFloorMap, getMarinaPlanUrl, isMarinaRoom } from "./marina";
 import { HARMONIA_FLOORS, HARMONIA_PROJECT_NAME, getHarmoniaFloorMap, getHarmoniaPlanUrl, harmoniaFloor } from "./harmonia";
@@ -1060,6 +1061,8 @@ export default function App() {
   const [selectedFloor, setSelectedFloor] = useState("1");
   /** ช่วงชั้นที่เลือกเมื่ออยู่ในแท็บ Marina ("ALL" หรือ "1-10", "11-20", ...) */
   const [selectedFloorRange, setSelectedFloorRange] = useState("ALL");
+  // รูปแบบห้องด้านล่างหน้าจอง กดแล้วเปิดเต็มจอ — บนจอเล็กย่อจนอ่านขนาดห้องไม่ออก
+  const [layoutZoomSrc, setLayoutZoomSrc] = useState<string | null>(null);
   /** ชั้นที่เลือกดูแผนผังในแท็บ Marina (null = ยังไม่เลือก) */
   const [selectedMarinaFloor, setSelectedMarinaFloor] = useState<number | null>(null);
   const [selectedRooms, setSelectedRooms] = useState<Room[]>([]);
@@ -3183,7 +3186,8 @@ export default function App() {
                                 return loveitRoomLayoutPlan(b, f) ?? "/favicon.jpg";
                               })()}
                               alt="Building Secondary Layout"
-                              className="w-full h-auto block"
+                              onClick={(e) => setLayoutZoomSrc(e.currentTarget.src)}
+                              className="w-full h-auto block cursor-zoom-in"
                               onError={(e) => {
                                 const b = loveitBuilding(selectedBuilding) ?? selectedBuilding.toUpperCase();
                                 if (b === "A")
@@ -3842,6 +3846,13 @@ export default function App() {
           </motion.div>
         )}
       </AnimatePresence>
+
+      <ImageLightbox
+        open={!!layoutZoomSrc}
+        onClose={() => setLayoutZoomSrc(null)}
+        src={layoutZoomSrc ?? undefined}
+        title={`${selectedBuilding} · ${selectedFloor}`}
+      />
 
       <RoomDetailsModal
         room={selectedRoom}

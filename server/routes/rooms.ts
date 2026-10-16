@@ -5,7 +5,7 @@ import { optionalAuth, requireAdmin, requireAuth, requireFunction, userHasFuncti
 import { createHash } from "node:crypto";
 import { buildBookingEvent, enqueueBookingEvent, scheduleDelivery } from "../lib/webhooks";
 import { FQ_LIMIT_PERCENT, HOLD_STATUSES, INACTIVE_NOTE, ROOM_STATUSES, canonicalProjectName, disambiguateRoomCodes, isQuotaControlled, normalizeImportRow, normalizeStatus, parseStatus, pickProvided, planShortRoomCodes, providedFields, toClientRoom } from "../lib/rooms";
-import { buildingResolver } from "../lib/projects";
+import { buildingResolver, renameRoomsInShapes, type PlanShape } from "../lib/projects";
 import { scopeRooms, type AgencyScope, type ProjectScope, type UnitVisibility } from "../lib/roomScope";
 
 export const roomsRouter = Router();
@@ -475,6 +475,34 @@ roomsRouter.post("/api/admin/rooms/import", requireFunction("room.import_export"
   res.json({ status: "success", created, updated, deleted, skipped, prefixed: disambiguated.renamed.length, prefixes: disambiguated.prefixes, total: normalized.length, ...normalizedNames });
 });
 
+/**
+ * ตามไปแก้เลขห้องบนแปลนชั้นให้ด้วยเมื่อเปลี่ยนเลขห้อง
+ *
+ * กรอบห้องบนแปลนผูกกับ **เลขห้องเป็นข้อความ** ไม่ใช่ id ของห้อง ถ้าไม่ตามไปแก้
+ * กรอบจะชี้ไปเลขที่ไม่มีอยู่จริง แล้วหน้าจองวาดเป็นสีเทา "Unassigned" เงียบๆ
+ *
+ * เลขห้องไม่ซ้ำกันภายในโครงการเดียว (unique [project, room]) จึงกวาดทุกแปลนของโครงการนั้นได้เลย
+ * ไม่ต้องไล่หาว่าอยู่ตึกไหนชั้นไหน และเขียนทับเฉพาะแปลนที่มีเลขห้องนั้นอยู่จริง
+ */
+async function syncPlanShapesAfterRename(
+  db: Pick<typeof prisma, "project" | "floorPlan">,
+  projectName: string,
+  mapping: Map<string, string>,
+): Promise<number> {
+  if (!mapping.size) return 0;
+  const p = await db.project.findFirst({ where: { name: { equals: projectName, mode: "insensitive" } }, select: { id: true } });
+  if (!p) return 0;
+  const plans = await db.floorPlan.findMany({ where: { projectId: p.id }, select: { id: true, shapes: true } });
+  let changed = 0;
+  for (const plan of plans) {
+    const next = renameRoomsInShapes((plan.shapes as unknown as PlanShape[]) ?? [], mapping);
+    if (!next) continue;
+    await db.floorPlan.update({ where: { id: plan.id }, data: { shapes: next as unknown as Prisma.InputJsonValue } });
+    changed++;
+  }
+  return changed;
+}
+
 roomsRouter.put("/api/admin/rooms/:id", requireAdmin, async (req, res) => {
   const id = String(req.params.id);
   const body = (req.body ?? {}) as Record<string, unknown>;
@@ -500,7 +528,11 @@ roomsRouter.put("/api/admin/rooms/:id", requireAdmin, async (req, res) => {
   );
   try {
     const room = await prisma.room.update({ where: { id }, data });
-    res.json({ status: "success", data: { id: room.id, ...toClientRoom(room) } });
+    // เปลี่ยนเลขห้องแล้วต้องตามไปแก้กรอบบนแปลนด้วย ไม่งั้นกรอบจะหลุดจากห้องเงียบๆ
+    const plansFixed = room.room !== existing.room
+      ? await syncPlanShapesAfterRename(prisma, room.project, new Map([[existing.room.trim().toUpperCase(), room.room]]))
+      : 0;
+    res.json({ status: "success", data: { id: room.id, ...toClientRoom(room) }, plansFixed });
   } catch (e) {
     res.status(400).json({ error: e instanceof Error ? e.message : "Update failed" });
   }
@@ -580,8 +612,15 @@ roomsRouter.post("/api/admin/rooms/renumber", requireFunction("room.edit"), asyn
     }
   }, { timeout: 120_000 });
 
-  console.log(JSON.stringify({ severity: "NOTICE", message: `[rooms] renumbered ${plan.renames.length} rooms of ${rooms[0].project} by ${user.uid}` }));
-  res.json({ status: "success", renamed: plan.renames.length, ...summary });
+  // กรอบห้องบนแปลนผูกกับเลขห้องเป็นข้อความ ต้องตามไปแก้ให้ครบ ไม่งั้นแปลนทั้งโครงการหลุดหมดหลังเปลี่ยนเลข
+  const plansFixed = await syncPlanShapesAfterRename(
+    prisma,
+    rooms[0].project,
+    new Map(plan.renames.map((r) => [String(r.from).trim().toUpperCase(), r.to])),
+  );
+
+  console.log(JSON.stringify({ severity: "NOTICE", message: `[rooms] renumbered ${plan.renames.length} rooms of ${rooms[0].project} by ${user.uid} (${plansFixed} floor plans updated)` }));
+  res.json({ status: "success", renamed: plan.renames.length, plansFixed, ...summary });
 });
 
 roomsRouter.get("/api/admin/rooms", requireFunction("room.view"), async (_req, res) => {

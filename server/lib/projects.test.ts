@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bedroomsFromTypeName, buildingResolver, summarizeTypeByFloor, bookingStatusFromUnified, compareUnitCodes, copyPlanShapes, countUnits, generateUnitCodes, modeOf, normalizeSettings, planRoomTypesFromRooms, sanitizeShapes, suggestProjectCode, summarizeTypeUsage, unifiedStatus } from "./projects";
+import { bedroomsFromTypeName, buildingResolver, checkCombines, combinedTotals, formatCombines, parseCombines, renameRoomInShapes, renameRoomsInShapes, summarizeTypeByFloor, bookingStatusFromUnified, compareUnitCodes, copyPlanShapes, countUnits, generateUnitCodes, modeOf, normalizeSettings, planRoomTypesFromRooms, sanitizeShapes, suggestProjectCode, summarizeTypeUsage, unifiedStatus } from "./projects";
 
 describe("unified status", () => {
   it("maps booking statuses to the shared codes", () => {
@@ -428,5 +428,98 @@ describe("summarizeTypeUsage — ขนาด/ราคาจากห้อง�
   it("ผู้เรียกที่ไม่ได้ดึงช่องขนาด/ราคามา ก็ยังทำงานได้ แค่ได้ null", () => {
     const { usage } = summarizeTypeUsage([{ status: "Available", note: "", type: "Studio", building: "A" }]);
     expect(usage.get("studio")?.actual).toEqual({ sqm: null, sqmMin: null, sqmMax: null, price: null, priceTC: null, priceFQ: null, priceTQ: null });
+  });
+});
+
+describe("renameRoomInShapes — กรอบบนแปลนต้องตามเลขห้องไปด้วย", () => {
+  const shapes = [
+    { id: "a", room: "0101", type: "rect" as const, points: [{ x: 0, y: 0 }, { x: 10, y: 10 }] },
+    { id: "b", room: "0102", type: "rect" as const, points: [{ x: 10, y: 0 }, { x: 20, y: 10 }] },
+    { id: "c", room: "", type: "rect" as const, points: [{ x: 20, y: 0 }, { x: 30, y: 10 }] },
+  ];
+
+  it("เปลี่ยนเฉพาะกรอบของห้องนั้น ไม่แตะกรอบอื่น", () => {
+    const out = renameRoomInShapes(shapes, "0101", "A101")!;
+    expect(out.map((s) => s.room)).toEqual(["A101", "0102", ""]);
+    // กรอบที่ไม่เกี่ยวต้องเป็นอ็อบเจ็กต์เดิม ไม่ถูกสร้างใหม่โดยไม่จำเป็น
+    expect(out[1]).toBe(shapes[1]);
+  });
+
+  it("เทียบเลขห้องแบบไม่สนตัวพิมพ์ใหญ่เล็กและช่องว่าง", () => {
+    expect(renameRoomInShapes([{ ...shapes[0], room: " a101 " }], "A101", "B201")![0].room).toBe("B201");
+  });
+
+  it("ไม่มีกรอบไหนใช้เลขนั้น คืน null ผู้เรียกจะได้ไม่เขียนทับฐานข้อมูลเปล่าๆ", () => {
+    expect(renameRoomInShapes(shapes, "9999", "0109")).toBeNull();
+  });
+
+  it("เลขเดิมเท่ากับเลขใหม่ หรือค่าว่าง ไม่ทำอะไร", () => {
+    expect(renameRoomInShapes(shapes, "0101", "0101")).toBeNull();
+    expect(renameRoomInShapes(shapes, "", "0109")).toBeNull();
+    expect(renameRoomInShapes(shapes, "0101", "")).toBeNull();
+  });
+
+  it("เปลี่ยนหลายห้องพร้อมกัน (ตอนเปลี่ยนเลขทั้งโครงการ)", () => {
+    const out = renameRoomsInShapes(shapes, new Map([["0101", "A101"], ["0102", "A102"]]))!;
+    expect(out.map((s) => s.room)).toEqual(["A101", "A102", ""]);
+  });
+
+  it("สลับเลขกันระหว่างสองห้องก็ไม่ไหลต่อเป็นทอดๆ", () => {
+    // ถ้าแก้ทีละรอบจะกลายเป็นเลขเดียวกันทั้งคู่ — ต้องแทนที่จากของเดิมครั้งเดียว
+    const out = renameRoomsInShapes(shapes, new Map([["0101", "0102"], ["0102", "0101"]]))!;
+    expect(out.map((s) => s.room)).toEqual(["0102", "0101", ""]);
+  });
+
+  it("แผนที่ว่างหรือกรอบว่าง ไม่พัง", () => {
+    expect(renameRoomsInShapes(shapes, new Map())).toBeNull();
+    expect(renameRoomsInShapes([], new Map([["0101", "A101"]]))).toBeNull();
+  });
+});
+
+describe("แบบห้องที่รวมห้องติดกัน", () => {
+  it("แยกรายชื่อแบบที่เอามารวม ตัดช่องว่าง/ชื่อซ้ำ/ค่าว่าง", () => {
+    expect(parseCombines("TYPE 007 + TYPE 008")).toEqual(["TYPE 007", "TYPE 008"]);
+    expect(parseCombines("  TYPE 007  +  + type 007 + TYPE 008 ")).toEqual(["TYPE 007", "TYPE 008"]);
+    expect(parseCombines("")).toEqual([]);
+    expect(parseCombines(null)).toEqual([]);
+  });
+
+  it("รวมได้มากสุด 4 แบบ", () => {
+    expect(parseCombines("A + B + C + D + E")).toEqual(["A", "B", "C", "D"]);
+  });
+
+  it("เก็บกลับเป็นรูปแบบเดียวกันเสมอ ไม่ว่าจะพิมพ์มาแบบไหน", () => {
+    expect(formatCombines(parseCombines("TYPE 007+TYPE 008"))).toBe("TYPE 007 + TYPE 008");
+  });
+
+  it("ต้องมีอย่างน้อย 2 แบบ ไม่งั้นไม่เรียกว่ารวมห้อง", () => {
+    expect(checkCombines(["TYPE 007"], ["TYPE 007", "TYPE 008"]).ok).toBe(false);
+    expect(checkCombines([], ["TYPE 007"]).ok).toBe(true); // ว่าง = แบบเดี่ยว ไม่ใช่ข้อผิดพลาด
+  });
+
+  it("ห้ามรวมตัวเอง ไม่งั้นขนาดจะเป็นสองเท่าของตัวเองวนไม่จบ", () => {
+    const r = checkCombines(["TYPE 013", "TYPE 008"], ["TYPE 013", "TYPE 008"], "TYPE 013");
+    expect(r.ok).toBe(false);
+    expect(r.error).toMatch(/itself/);
+  });
+
+  it("ชื่อที่ไม่มีอยู่จริงในโครงการถูกตีกลับพร้อมบอกว่าชื่อไหน", () => {
+    const r = checkCombines(["TYPE 007", "TYPE 999"], ["TYPE 007", "TYPE 008"]);
+    expect(r.ok).toBe(false);
+    expect(r.unknown).toEqual(["TYPE 999"]);
+  });
+
+  it("เทียบชื่อแบบไม่สนตัวพิมพ์ใหญ่เล็ก", () => {
+    expect(checkCombines(["type 007", "TYPE 008"], ["TYPE 007", "TYPE 008"]).ok).toBe(true);
+  });
+
+  it("รวมขนาดและราคาเป็นค่าตั้งต้น และปัดทศนิยมไม่ให้เลขเพี้ยน", () => {
+    expect(combinedTotals([{ sqm: 38.1, standardPrice: 3_000_000 }, { sqm: 44.2, standardPrice: 3_500_000 }]))
+      .toEqual({ sqm: 82.3, standardPrice: 6_500_000 });
+  });
+
+  it("แบบที่ยังไม่มีขนาด/ราคา นับเป็น 0 ไม่ทำให้ผลรวมพัง", () => {
+    expect(combinedTotals([{ sqm: 38, standardPrice: null }, { sqm: null, standardPrice: 0 }]))
+      .toEqual({ sqm: 38, standardPrice: 0 });
   });
 });

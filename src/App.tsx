@@ -1031,17 +1031,28 @@ export default function App() {
   const [uploadedPlanRevision, setUploadedPlanRevision] = useState(0);
   useEffect(() => {
     let cancelled = false;
-    fetchPublicFloorPlans(PROJECTS.find((p) => p.id === 'loveit')!.name)
-      .then((data) => {
-        if (cancelled) return;
-        const index = indexUploadedPlans(data);
-        setUploadedLoveitPlans(index);
-        // ไม่มีแปลนที่อัปไว้เลยก็ไม่ต้อง re-render — หน้าเว็บใช้ไฟล์ใน public/ อยู่แล้ว
-        if (index.floors.size || index.layouts.size) setUploadedPlanRevision((n) => n + 1);
-      })
-      // โหลดไม่ได้ก็ใช้ไฟล์ใน public/ ต่อไป ไม่ควรทำให้หน้าเว็บพัง
-      .catch((e) => console.warn('[loveit] could not load uploaded floor plans:', e));
-    return () => { cancelled = true; };
+    const load = () => {
+      fetchPublicFloorPlans(PROJECTS.find((p) => p.id === 'loveit')!.name)
+        .then((data) => {
+          if (cancelled) return;
+          const index = indexUploadedPlans(data);
+          setUploadedLoveitPlans(index);
+          // ไม่มีแปลนที่อัปไว้เลยก็ไม่ต้อง re-render — หน้าเว็บใช้ไฟล์ใน public/ อยู่แล้ว
+          if (index.floors.size || index.layouts.size) setUploadedPlanRevision((n) => n + 1);
+        })
+        // โหลดไม่ได้ก็ใช้ไฟล์ใน public/ ต่อไป ไม่ควรทำให้หน้าเว็บพัง
+        .catch((e) => console.warn('[loveit] could not load uploaded floor plans:', e));
+    };
+    load();
+    /**
+     * โหลดใหม่ทุกครั้งที่กลับมาที่แท็บนี้
+     *
+     * ผู้ดูแลระบบมักเปิดหน้าจองค้างไว้แล้วไปอัปแปลนในอีกแท็บ ของเดิมโหลดครั้งเดียวตอนเปิดหน้า
+     * แท็บที่เปิดค้างจึงยังโชว์แปลนเก่าจนกว่าจะรีเฟรชเอง ซึ่งไม่มีอะไรบอกให้ทำ
+     */
+    const onVisible = () => { if (document.visibilityState === 'visible') load(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { cancelled = true; document.removeEventListener('visibilitychange', onVisible); };
   }, []);
   const [activeProject, setActiveProject] = useState<string>('ALL');
   const [selectedBuilding, setSelectedBuilding] = useState("A");

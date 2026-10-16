@@ -25,6 +25,8 @@ export interface FloorInfo { id: string; number: number; label: string; prefix: 
 export interface BuildingInfo { id: string; name: string; code: string; type: string; floorsCount: number; unitsPerFloor: number; imageUrl: string; planUrl: string; status: string; sortOrder: number; units: UnitCounts; floors: FloorInfo[] }
 export interface RoomTypeInfo {
   id: string; name: string; sqm: number; bedrooms: number; bathrooms: number; standardPrice: number; imageUrl: string; description: string; sortOrder: number;
+  /** แบบที่เอามารวมกัน คั่นด้วย " + " เช่น "TYPE 007 + TYPE 008" · ว่าง = แบบเดี่ยว */
+  combinesTypes: string;
   /** ห้องจริงที่ใช้แบบนี้อยู่ — คิดจาก Room.type ไม่ใช่ค่าที่เก็บไว้ในแม่แบบ */
   units: number;
   available: number;
@@ -141,7 +143,8 @@ export const generateRoomTypes = (projectId: string, apply: boolean, perBuilding
   apiFetch<{ data: RoomTypePlan }>(`/api/admin/projects/${encodeURIComponent(projectId)}/room-types/generate`, { method: 'POST', body: j({ apply, perBuilding }) }).then((r) => r.data);
 
 export const createRoomType = (projectId: string, body: Record<string, unknown>) => apiFetch<{ data: RoomTypeInfo }>(`/api/admin/projects/${encodeURIComponent(projectId)}/room-types`, { method: 'POST', body: j(body) });
-export const updateRoomType = (id: string, body: Record<string, unknown>) => apiFetch<{ data: RoomTypeInfo; applied: number }>(`/api/admin/room-types/${encodeURIComponent(id)}`, { method: 'PATCH', body: j(body) });
+/** `renamed` = จำนวนห้องที่ตามไปเปลี่ยนชื่อประเภทให้ · `applied` = จำนวนห้องว่างที่ปรับขนาด/ราคาตามแม่แบบ */
+export const updateRoomType = (id: string, body: Record<string, unknown>) => apiFetch<{ data: RoomTypeInfo; applied: number; renamed: number }>(`/api/admin/room-types/${encodeURIComponent(id)}`, { method: 'PATCH', body: j(body) });
 export const deleteRoomType = (id: string) => apiFetch(`/api/admin/room-types/${encodeURIComponent(id)}`, { method: 'DELETE' });
 
 /** เลขห้องที่ใช้ประเภทนี้ — ดึงตอนกดดูเท่านั้น ไม่โหลดมารอไว้ทุกแบบ */

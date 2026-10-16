@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { correctSizeFor, planSizeFix, suffixOf, toCsv } from "./fixSizes.mjs";
+import { correctSizeFor, floorOf, offPlanFloor, planSizeFix, suffixOf, toCsv } from "./fixSizes.mjs";
 
 const types = [
   { building: "D", type: "TYPE 001", sqm: 26, bedrooms: 0 },
@@ -88,5 +88,55 @@ describe("toCsv", () => {
 
   it("suffixOf อ่านเลขท้ายห้อง", () => {
     expect(suffixOf("D309")).toBe("09");
+  });
+});
+
+describe("floorOf", () => {
+  it("อ่านชั้นจากรหัสห้อง — A115 = ชั้น 1 ตำแหน่ง 15", () => {
+    expect(floorOf("A115")).toBe(1);
+    expect(floorOf("A315")).toBe(3);
+    expect(floorOf("D801")).toBe(8);
+  });
+
+  it("รหัสที่ไม่มีตัวอักษรนำก็อ่านได้ — ห้องเพี้ยนอย่าง 0101 คือชั้น 1", () => {
+    expect(floorOf("0101")).toBe(1);
+  });
+
+  it("รหัสสองหลักคือไม่มีชั้น ต้องคืน null ไม่ใช่เดา", () => {
+    expect(floorOf("15")).toBeNull();
+    expect(floorOf("")).toBeNull();
+    expect(floorOf("LOBBY")).toBeNull();
+  });
+});
+
+describe("offPlanFloor", () => {
+  it("ชั้น 1–2 ยังเชื่อผังชั้น 3 ไม่ได้", () => {
+    expect(offPlanFloor("A115")).toBe(true);
+    expect(offPlanFloor("A215")).toBe(true);
+  });
+
+  it("ชั้น 3 ขึ้นไปผังเหมือนกัน", () => {
+    for (const c of ["A315", "A415", "A815"]) expect(offPlanFloor(c), c).toBe(false);
+  });
+
+  it("อ่านชั้นไม่ได้ ไม่ถือว่าน่าสงสัย", () => {
+    expect(offPlanFloor("LOBBY")).toBe(false);
+  });
+});
+
+describe("planSizeFix ติดธงห้องชั้น 1–2", () => {
+  const types = [{ building: "A", type: "TYPE 003", sqm: 30 }];
+  const suffixMap = { A: { "20": "TYPE 003" } };
+
+  it("ห้องชั้น 1 ที่แก้ตามผังถูกติดธง offPlan ไว้ให้คนตรวจ", () => {
+    const got = planSizeFix([{ Building: "A", Room: "A120", SizeValue: 36 }], types, { suffixMap });
+    expect(got.change).toHaveLength(1);
+    expect(got.change[0].offPlan).toBe(true);
+    expect(got.change[0].bigJump).toBe(true);
+  });
+
+  it("ห้องชั้น 3 ขึ้นไปไม่ติดธง", () => {
+    const got = planSizeFix([{ Building: "A", Room: "A520", SizeValue: 36 }], types, { suffixMap });
+    expect(got.change[0].offPlan).toBe(false);
   });
 });

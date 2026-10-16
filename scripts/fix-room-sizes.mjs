@@ -15,14 +15,14 @@
  * env:
  *   BOOKING_API_URL · BOOKING_TOKEN (หรือ BOOKING_USER/BOOKING_PASSWORD)
  *   DATA, SUFFIX_MAP                 ค่าเริ่มต้นชี้ไป scripts/data/ ของโครงการ
- *   ONLY_BUILDING=C                  ทำทีละตึก (แนะนำ)
+ *   ONLY_BUILDING=C หรือ "C,D"        ทำเฉพาะตึกที่ระบุ (แนะนำ เวลายังไม่มั่นใจบางตึก)
  *   SIZE_TOLERANCE=4                 ขนาดที่ต่างกันเกินนี้ถือว่าชี้ชัดไม่ได้ ไม่แก้
  *   OUT=/tmp/fix.csv                 ที่เก็บไฟล์นำเข้า (ไม่ใส่ = แสดงบนจอเฉยๆ)
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
-import { planSizeFix, suffixOf, toCsv } from "./lib/fixSizes.mjs";
+import { floorOf, planSizeFix, suffixOf, toCsv } from "./lib/fixSizes.mjs";
 import { credentialProblem } from "./lib/bookingAuth.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -33,7 +33,7 @@ const BOOKING_USER = env("BOOKING_USER");
 const BOOKING_PASSWORD = env("BOOKING_PASSWORD");
 const DATA = env("DATA", resolve(here, "data/loveit-room-types.json"));
 const SUFFIX_MAP_PATH = env("SUFFIX_MAP", resolve(here, "data/loveit-unit-suffix-types.json"));
-const ONLY_BUILDING = env("ONLY_BUILDING").toUpperCase();
+const ONLY_BUILDING = env("ONLY_BUILDING").toUpperCase().split(/[,\s]+/).filter(Boolean);
 const TOLERANCE = Number(env("SIZE_TOLERANCE", "4"));
 const OUT = env("OUT");
 
@@ -80,22 +80,43 @@ try {
     if (page >= (res?.pages ?? 1) || batch.length === 0) break;
   }
   let rooms = [...byId.values()];
-  if (ONLY_BUILDING) rooms = rooms.filter((r) => String(r.Building ?? "").trim().toUpperCase() === ONLY_BUILDING);
-  log(`ห้อง ${rooms.length} ห้อง${ONLY_BUILDING ? ` (ตึก ${ONLY_BUILDING})` : ""} · ยอมขนาดต่างได้ถึง ${TOLERANCE} ตร.ม.`);
+  if (ONLY_BUILDING.length) rooms = rooms.filter((r) => ONLY_BUILDING.includes(String(r.Building ?? "").trim().toUpperCase()));
+  log(`ห้อง ${rooms.length} ห้อง${ONLY_BUILDING.length ? ` (ตึก ${ONLY_BUILDING.join(", ")})` : ""} · ยอมขนาดต่างได้ถึง ${TOLERANCE} ตร.ม.`);
 
   const plan = planSizeFix(rooms, types, { tolerance: TOLERANCE, suffixMap, bigJump: Number(env("BIG_JUMP", "5")) });
 
   // สรุปเป็น ตำแหน่งห้อง (เลขท้าย) จะได้ตรวจง่าย — ตำแหน่งเดียวกันทุกชั้นต้องได้ขนาดเท่ากัน
+  // นับห้องที่ "ถูกอยู่แล้ว" ของตำแหน่งนั้นไว้ด้วย เพราะถ้าผังตรงกับ 7 ห้องแต่ค้านห้องเดียว
+  // ห้องเดียวนั้นคือจุดที่ต้องไปดู ไม่ใช่ผัง
+  const key = (r) => `${r.Building}::${suffixOf(r.Room)}`;
+  const agree = new Map();
+  for (const r of plan.same) agree.set(key(r), (agree.get(key(r)) ?? 0) + 1);
+
   const bySuffix = new Map();
   for (const c of plan.change) {
-    const k = `${c.room.Building}::${suffixOf(c.room.Room)}`;
+    const k = key(c.room);
     if (!bySuffix.has(k)) bySuffix.set(k, { ...c, rooms: [] });
     bySuffix.get(k).rooms.push(c.room.Room);
   }
+  for (const g of bySuffix.values()) g.rooms.sort((a, b) => String(a).localeCompare(String(b)));
+
   console.log("\nขนาดที่จะแก้ (ดูเป็นตำแหน่งห้อง)");
-  console.log("ตึก/เลขท้าย".padEnd(14), "เดิม".padStart(6), "→", "ใหม่".padStart(6), " ห้อง", "  ที่มา");
+  console.log("ตึก/เลขท้าย".padEnd(14), "เดิม".padStart(6), "→", "ใหม่".padStart(6), " ห้อง", " ถูกแล้ว", "  ที่มา");
   for (const [k, c] of [...bySuffix].sort((a, b) => a[0].localeCompare(b[0]))) {
-    console.log(k.padEnd(14), String(c.from).padStart(6), "→", String(c.to).padStart(6), String(c.rooms.length).padStart(5), " ", c.byPlan ? "ผัง" : c.reason);
+    const ok = agree.get(k) ?? 0;
+    console.log(k.padEnd(14), String(c.from).padStart(6), "→", String(c.to).padStart(6), String(c.rooms.length).padStart(5), String(ok).padStart(8), " ", c.byPlan ? "ผัง" : c.reason);
+  }
+
+  // ตำแหน่งที่ผังตรงกับห้องส่วนใหญ่อยู่แล้ว เหลือไม่กี่ห้องที่ค้าน = น่าจะห้องนั้นผิด ไม่ใช่ผังผิด
+  // แต่ถ้าห้องที่ค้านอยู่ชั้น 1–2 อาจเป็นห้องคนละแบบจริงๆ เพราะผังชั้น 1–2 ไม่เหมือนชั้น 3–8
+  const odd = [...bySuffix].filter(([k, c]) => (agree.get(k) ?? 0) > c.rooms.length);
+  if (odd.length) {
+    console.log(`\n⚠ ตำแหน่งที่ห้องส่วนใหญ่ถูกอยู่แล้ว แต่มีบางห้องค้าน ${odd.length} ตำแหน่ง — ดูห้องรายตัวก่อน`);
+    for (const [k, c] of odd.sort((a, b) => a[0].localeCompare(b[0]))) {
+      const low = c.rooms.filter((r) => (floorOf(r) ?? 99) < 3);
+      const note = low.length ? ` · ${low.join(", ")} อยู่ชั้น 1–2 ซึ่งผังไม่เหมือนชั้น 3–8 อาจเป็นห้องคนละแบบจริง` : "";
+      console.log(`   ${k} ${c.from} → ${c.to} · ค้าน ${c.rooms.length} ห้อง (${c.rooms.join(", ")}) · ถูกแล้ว ${agree.get(k)} ห้อง${note}`);
+    }
   }
 
   const jumps = plan.change.filter((c) => c.bigJump);
@@ -103,11 +124,21 @@ try {
     const by = new Map();
     for (const c of jumps) {
       const k = `${c.room.Building}::${suffixOf(c.room.Room)} ${c.from} → ${c.to}`;
-      if (!by.has(k)) by.set(k, 0);
-      by.set(k, by.get(k) + 1);
+      if (!by.has(k)) by.set(k, []);
+      by.get(k).push(c.room.Room);
     }
     console.log(`\n⚠ ขนาดเปลี่ยนกระโดดเกิน ${env("BIG_JUMP", "5")} ตร.ม. ${jumps.length} ห้อง — ตรวจว่ากรอกผังถูกไหม ก่อนนำเข้า`);
-    for (const [k, n] of [...by].sort()) console.log(`   ${k} (${n} ห้อง)`);
+    for (const [k, list] of [...by].sort()) {
+      const codes = list.sort((a, b) => String(a).localeCompare(String(b)));
+      console.log(`   ${k} (${codes.length} ห้อง: ${codes.slice(0, 12).join(", ")}${codes.length > 12 ? " …" : ""})`);
+    }
+  }
+
+  const offPlan = plan.change.filter((c) => c.offPlan);
+  if (offPlan.length) {
+    const codes = offPlan.map((c) => c.room.Room).sort((a, b) => String(a).localeCompare(String(b)));
+    console.log(`\n⚠ ห้องชั้น 1–2 ที่แก้ตามผัง ${offPlan.length} ห้อง — แผนที่ตำแหน่งอ่านมาจากผังชั้น 3 ชั้น 1–2 ผังไม่เหมือนกัน`);
+    console.log(`   ${codes.slice(0, 20).join(", ")}${codes.length > 20 ? ` … (ทั้งหมด ${codes.length} ห้อง)` : ""}`);
   }
 
   if (plan.unsure.length) {

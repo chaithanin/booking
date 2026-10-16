@@ -21,6 +21,8 @@ import { getSalesUsers } from "./constants/sales";
 import { BOOKING_FEE_STANDARD, formatCurrency, formatDisplayPrice, cn, getRoomPrice, getBookingFee, formatRoomType, APP_CACHE_BUSTER, matchesStatusFilter, parseRoomCode, roomShareUrl } from "./lib/utils";
 import { resolveRoomLink } from "./lib/roomLink";
 import { indexUploadedPlans, loveitBuilding, loveitFloorPlan, loveitRoomLayoutPlan, setUploadedLoveitPlans } from "./lib/loveitPlans";
+import { formatTally, tallyFloor } from "./lib/floorCounts";
+import { ImageLightbox } from "./components/ImageLightbox";
 import { fetchPublicFloorPlans } from "./services/projects";
 import { getMarinaFloorMap, getMarinaPlanUrl, isMarinaRoom } from "./marina";
 import { HARMONIA_FLOORS, HARMONIA_PROJECT_NAME, getHarmoniaFloorMap, getHarmoniaPlanUrl, harmoniaFloor } from "./harmonia";
@@ -1059,6 +1061,8 @@ export default function App() {
   const [selectedFloor, setSelectedFloor] = useState("1");
   /** ช่วงชั้นที่เลือกเมื่ออยู่ในแท็บ Marina ("ALL" หรือ "1-10", "11-20", ...) */
   const [selectedFloorRange, setSelectedFloorRange] = useState("ALL");
+  // รูปแบบห้องด้านล่างหน้าจอง กดแล้วเปิดเต็มจอ — บนจอเล็กย่อจนอ่านขนาดห้องไม่ออก
+  const [layoutZoomSrc, setLayoutZoomSrc] = useState<string | null>(null);
   /** ชั้นที่เลือกดูแผนผังในแท็บ Marina (null = ยังไม่เลือก) */
   const [selectedMarinaFloor, setSelectedMarinaFloor] = useState<number | null>(null);
   const [selectedRooms, setSelectedRooms] = useState<Room[]>([]);
@@ -2917,7 +2921,7 @@ export default function App() {
                     </button>
                     <div className="w-8 border-t border-slate-200 my-1 shrink-0" />
                     {(activeProject === "olympus" ? OLYMPUS_FLOORS : HARMONIA_FLOORS).map((f) => {
-                      const count = visibleRooms.filter((r) => getProjectType(r) === activeProject && (activeProject === "olympus" ? olympusFloor(r) : harmoniaFloor(r)) === f).length;
+                      const tally = tallyFloor(visibleRooms.filter((r) => getProjectType(r) === activeProject && (activeProject === "olympus" ? olympusFloor(r) : harmoniaFloor(r)) === f));
                       return (
                         <button
                           key={`${activeProject}-floor-${f}`}
@@ -2931,14 +2935,19 @@ export default function App() {
                           title={`Floor ${f}`}
                         >
                           <span className="font-bold leading-none text-center text-sm">{f}</span>
-                          <span className="text-[9px] font-medium opacity-60 mt-0.5">{count}</span>
+                          <span className="text-[9px] font-medium opacity-60 mt-0.5 tabular-nums">{formatTally(tally)}</span>
                         </button>
                       );
                     })}
                   </div>
                 )}
 
-                {activeProject !== "lumina" && activeProject !== "olympus" && activeProject !== "harmonia" && activeProject !== "cgt" && !(activeProject === "other" && selectedFloor === MARINA_PROJECT_NAME) && (
+                {/*
+                  หน้า All Buildings แสดงเป็นตารางรวมทุกตึกทุกชั้นอยู่แล้ว แถบเลือกชั้นจึงไม่มีอะไรให้กรอง
+                  และตัวนับก็ขึ้น 0 ทุกชั้น เพราะเงื่อนไขเทียบ Building กับคำว่า "ALL" ซึ่งไม่ตรงกับห้องไหนเลย
+                  (แท็บ "other" ใช้คอลัมน์นี้ลิสต์ชื่อโครงการ ไม่ใช่ชั้น จึงต้องคงไว้)
+                */}
+                {activeProject !== "lumina" && activeProject !== "olympus" && activeProject !== "harmonia" && activeProject !== "cgt" && !(activeProject === "other" && selectedFloor === MARINA_PROJECT_NAME) && !(activeProject !== "other" && String(selectedBuilding).toUpperCase() === "ALL") && (
                   <div
                     className={cn(
                       activeProject === "other" ? "w-[124px]" : "w-[62px]",
@@ -2977,10 +2986,11 @@ export default function App() {
                         )}>
                           {f}
                         </span>
-                        <span className="text-[9px] font-medium opacity-60 mt-0.5">
-                          {
-                            visibleRooms.filter(
-                              (r) => {
+                        {/* ว่าง/ทั้งหมด — เลขรวมอย่างเดียวเท่ากันทุกชั้น (ตึก A มี 24 ห้องทุกชั้น) จึงไม่ได้บอกอะไร */}
+                        <span className="text-[9px] font-medium opacity-60 mt-0.5 tabular-nums">
+                          {formatTally(
+                            tallyFloor(
+                              visibleRooms.filter((r) => {
                                 if (getProjectType(r) !== activeProject) return false;
                                 if (activeProject === "other") {
                                   const p = String((r as any).Project || "").toUpperCase().trim();
@@ -2990,9 +3000,9 @@ export default function App() {
                                 return String(r.Building).toUpperCase() ===
                                   String(selectedBuilding).toUpperCase() &&
                                 String(r.Floor) === f;
-                              }
-                            ).length
-                          }
+                              }),
+                            ),
+                          )}
                         </span>
                       </button>
                     ))}
@@ -3167,7 +3177,8 @@ export default function App() {
                           <h3 className="text-xl font-black uppercase tracking-widest text-slate-400">
                             {t("Layout Reference")}
                           </h3>
-                          <div className="max-w-5xl w-full rounded-3xl overflow-hidden shadow-[0_30px_60px_-12px_rgba(0,0,0,0.15)] border border-slate-100">
+                          {/* จอใหญ่ (ทีวีในสำนักงานขาย) กว้างกว่า 1024px มาก ถ้าตรึงไว้เท่าเดิมรูปจะเล็กจนอ่านเลขห้องไม่ออก */}
+                          <div className="w-full max-w-5xl xl:max-w-7xl 2xl:max-w-[1600px] rounded-3xl overflow-hidden shadow-[0_30px_60px_-12px_rgba(0,0,0,0.15)] border border-slate-100">
                             <img
                               src={(() => {
                                 const b = loveitBuilding(selectedBuilding) ?? selectedBuilding.toUpperCase();
@@ -3175,7 +3186,8 @@ export default function App() {
                                 return loveitRoomLayoutPlan(b, f) ?? "/favicon.jpg";
                               })()}
                               alt="Building Secondary Layout"
-                              className="w-full h-auto block"
+                              onClick={(e) => setLayoutZoomSrc(e.currentTarget.src)}
+                              className="w-full h-auto block cursor-zoom-in"
                               onError={(e) => {
                                 const b = loveitBuilding(selectedBuilding) ?? selectedBuilding.toUpperCase();
                                 if (b === "A")
@@ -3834,6 +3846,13 @@ export default function App() {
           </motion.div>
         )}
       </AnimatePresence>
+
+      <ImageLightbox
+        open={!!layoutZoomSrc}
+        onClose={() => setLayoutZoomSrc(null)}
+        src={layoutZoomSrc ?? undefined}
+        title={`${selectedBuilding} · ${selectedFloor}`}
+      />
 
       <RoomDetailsModal
         room={selectedRoom}

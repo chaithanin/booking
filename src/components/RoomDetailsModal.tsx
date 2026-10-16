@@ -24,6 +24,7 @@ interface RoomDetailsModalProps {
   canDiscount?: boolean;     // quotation.discount
 }
 import { getHardcodedImages, getRoomPreview } from '../lib/roomImages';
+import { formatPricePerSqm, roomPricePerSqm } from '../lib/pricePerSqm';
 export { getHardcodedImages, getRoomPreview } from '../lib/roomImages';
 
 export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({ 
@@ -358,6 +359,8 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
                              <div key={p.label} className={`flex flex-col flex-1 ${i > 0 ? 'border-l border-slate-200 pl-3' : ''}`}>
                                <span className={`${p.color} text-[9px] uppercase tracking-wider font-black mb-0.5`}>{p.label}</span>
                                <span className="text-slate-900 font-display">{formatDisplayPrice(p.val)}</span>
+                               {/* ราคาต่อตารางเมตร — ตัวเดียวที่เทียบห้องคนละขนาดกันได้ตรงๆ */}
+                               <span className="text-[8px] font-bold text-slate-400 tabular-nums mt-0.5">{formatPricePerSqm(roomPricePerSqm(room, p.val))}/{t('sqm')}</span>
                              </div>
                            ))
                          ) : hasQuotaPrices ? (
@@ -367,6 +370,7 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
                                  {p.label}{activeQuota === p.label ? ' ●' : ''}
                                </span>
                                <span className="text-slate-900 font-display">{formatDisplayPrice(p.val || room.Price)}</span>
+                               <span className="text-[8px] font-bold text-slate-400 tabular-nums mt-0.5">{formatPricePerSqm(roomPricePerSqm(room, p.val || room.Price))}/{t('sqm')}</span>
                              </div>
                            ))
                          ) : (
@@ -387,8 +391,11 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
                              else if (activeLabel === 'FQ' || activeLabel === 'Foreign Quota' || activeLabel === 'Foreign') color = 'text-amber-600';
 
                              return (
-                               <div className="flex items-baseline justify-between w-full">
-                                 <span className="text-slate-900 font-display text-xl leading-none">{formatDisplayPrice(activeVal)}</span>
+                               <div className="flex items-baseline justify-between w-full gap-2">
+                                 <div className="flex flex-col">
+                                   <span className="text-slate-900 font-display text-xl leading-none">{formatDisplayPrice(activeVal)}</span>
+                                   <span className="text-[9px] font-bold text-slate-400 tabular-nums mt-1">{formatPricePerSqm(roomPricePerSqm(room, activeVal))}/{t('sqm')}</span>
+                                 </div>
                                  <span className={`${color} text-lg uppercase tracking-wider font-black leading-none`}>{activeLabel}</span>
                                </div>
                              );

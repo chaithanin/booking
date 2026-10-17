@@ -10,6 +10,8 @@ import { apiFetch, ApiError, SESSION_EXPIRED_MESSAGE } from '../lib/apiClient';
 import { RoomTypeImagePicker } from './RoomTypeImagePicker';
 import { getRoomPreview } from '../lib/roomImages';
 import { cn, formatDisplayPrice } from '../lib/utils';
+import { describeImport, type ImportSummary } from '../lib/importResult';
+import { ImportResultBox } from './ImportResultBox';
 
 /* ------------------------------------------------------------------ */
 /* Types & constants                                                   */
@@ -180,6 +182,7 @@ export const RoomManager: React.FC<RoomManagerProps> = ({ currentUser, can, onRo
   const [importPreview, setImportPreview] = useState<{ fileName: string; rows: Record<string, unknown>[] } | null>(null);
   const [importMode, setImportMode] = useState<'update' | 'upsert' | 'replace'>('update');
   const [importing, setImporting] = useState(false);
+  const [importResult, setImportResult] = useState<ImportSummary | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const requestId = useRef(0);
 
@@ -507,8 +510,10 @@ export const RoomManager: React.FC<RoomManagerProps> = ({ currentUser, can, onRo
       const res = await apiFetch<{ created: number; updated: number; deleted: number; skipped: number; total: number; prefixed?: number; prefixes?: Record<string, Record<string, string>> }>('/api/admin/rooms/import', {
         method: 'POST', body: JSON.stringify({ rooms: importPreview.rows, mode: importMode }),
       });
-      const prefixNote = res.prefixed ? ` ${res.prefixed} unit codes were prefixed with the building code (${Object.values(res.prefixes ?? {}).map((m) => Object.entries(m).map(([b, p]) => `${b}→${p}`).join(', ')).join('; ')}) because the same numbers repeat across buildings.` : '';
-      showToast(res.prefixed ? 'warn' : 'ok', `Imported ${res.total} rows — ${res.created} added, ${res.updated} updated${res.skipped ? `, ${res.skipped} not found (skipped)` : ''}${res.deleted ? `, ${res.deleted} deleted` : ''}.${prefixNote}`);
+      // ผลค้างไว้บนจอจนกว่าจะกดปิด — toast หายเร็วเกินกว่าจะทันเห็นว่าไม่มีห้องไหนถูกแก้เลย
+      const summary = describeImport(res);
+      setImportResult(summary);
+      if (summary.severity === 'ok') showToast('ok', `Imported ${res.total} rows — ${summary.headline}`);
       setImportPreview(null);
       if (fileInput.current) fileInput.current.value = '';
       await Promise.all([load(), loadFacets()]);
@@ -551,6 +556,13 @@ export const RoomManager: React.FC<RoomManagerProps> = ({ currentUser, can, onRo
         <div role="status" className={cn('absolute top-3 left-1/2 -translate-x-1/2 z-[10000] px-4 py-2 rounded-xl border shadow-lg text-xs font-bold',
           toast.kind === 'ok' ? 'bg-emerald-600 text-white border-emerald-700' : toast.kind === 'warn' ? 'bg-amber-500 text-black border-amber-600' : 'bg-rose-600 text-white border-rose-700')}>
           {toast.text}
+        </div>
+      )}
+
+      {/* ผลการนำเข้า — ค้างไว้จนกว่าจะกดปิด ต่างจาก toast ที่หายเอง */}
+      {importResult && (
+        <div className="px-3 sm:px-6 pt-3">
+          <ImportResultBox result={importResult} onDismiss={() => setImportResult(null)} />
         </div>
       )}
 

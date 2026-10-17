@@ -6,28 +6,23 @@
  *
  * **อ่านอย่างเดียว ไม่เขียนอะไรทั้งนั้น**
  *
- * อ่านห้องและแบบห้องกลับมาจากระบบจริง แล้วตรวจทีละข้อ — ไม่ดูผลของคำสั่งที่เพิ่งรัน
- * เพราะเคยมีรอบที่นำเข้าไฟล์แล้วคิดว่าสำเร็จ แต่ห้อง 120 ห้องไม่ได้เปลี่ยนเลย
+ * เรียกปลายทาง /api/admin/projects/:id/check ซึ่งเป็นตัวเดียวกับที่ปุ่ม "ตรวจข้อมูล"
+ * ในหน้าเว็บเรียก ตรรกะจึงอยู่ที่เดียว ไม่มีสองชุดที่ค่อยๆ ต่างกันไปเอง
+ *
  * ออกจากโปรแกรมด้วยรหัส 1 เมื่อมีข้อที่ไม่ผ่าน จะได้เอาไปต่อใน CI หรือ cron ได้
  *
  * env:
  *   BOOKING_API_URL · BOOKING_TOKEN (หรือ BOOKING_USER/BOOKING_PASSWORD)
- *   DATA, SUFFIX_MAP                 ค่าเริ่มต้นชี้ไป scripts/data/ ของโครงการ
+ *   PROJECT="Project LOVEIT"         โครงการที่จะตรวจ
  */
-import { existsSync, readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { dirname, resolve } from "node:path";
-import { checkProject } from "./lib/checkProject.mjs";
 import { credentialProblem } from "./lib/bookingAuth.mjs";
 
-const here = dirname(fileURLToPath(import.meta.url));
 const env = (k, d = "") => (process.env[k] ?? d).trim();
 const BOOKING = env("BOOKING_API_URL", "https://booking.chaithanin.com").replace(/\/$/, "");
 const BOOKING_TOKEN = env("BOOKING_TOKEN");
 const BOOKING_USER = env("BOOKING_USER");
 const BOOKING_PASSWORD = env("BOOKING_PASSWORD");
-const DATA = env("DATA", resolve(here, "data/loveit-room-types.json"));
-const SUFFIX_MAP_PATH = env("SUFFIX_MAP", resolve(here, "data/loveit-unit-suffix-types.json"));
+const PROJECT = env("PROJECT", "Project LOVEIT");
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 
@@ -50,11 +45,6 @@ async function call(path, init = {}, token) {
 }
 
 try {
-  const file = JSON.parse(readFileSync(DATA, "utf8"));
-  const PROJECT = file.project ?? "Project LOVEIT";
-  const planTypes = file.types ?? [];
-  const suffixMap = existsSync(SUFFIX_MAP_PATH) ? JSON.parse(readFileSync(SUFFIX_MAP_PATH, "utf8"))?.map ?? null : null;
-
   let token = BOOKING_TOKEN;
   if (!token) {
     const login = await call("/api/auth/login", { method: "POST", body: JSON.stringify({ username: BOOKING_USER, password: BOOKING_PASSWORD }) });
@@ -68,31 +58,20 @@ try {
     console.error(`ไม่พบโครงการ "${PROJECT}" — ที่มีอยู่: ${projects.map((p) => p.name).join(" · ")}`);
     process.exit(1);
   }
-  const detail = (await call(`/api/admin/projects/${project.id}`, {}, token))?.data ?? {};
-  const types = detail.roomTypes ?? [];
 
-  const byId = new Map();
-  for (let page = 1; ; page++) {
-    const qs = new URLSearchParams({ page: String(page), limit: "500", project: PROJECT });
-    const res = await call(`/api/admin/rooms/list?${qs}`, {}, token);
-    const batch = res?.data ?? [];
-    for (const r of batch) if (r?.id) byId.set(r.id, r);
-    if (page >= (res?.pages ?? 1) || batch.length === 0) break;
-  }
-  const rooms = [...byId.values()];
-  log(`${PROJECT} — ห้อง ${rooms.length} ห้อง · แบบห้อง ${types.length} แบบ · แผ่น ${planTypes.length} แบบ`);
-
-  const { checks, problems } = checkProject({ rooms, types, planTypes, suffixMap });
+  const r = (await call(`/api/admin/projects/${encodeURIComponent(project.id)}/check`, {}, token))?.data ?? {};
+  const checks = r.checks ?? [];
+  log(`${r.project ?? PROJECT} — ห้อง ${r.counted?.rooms ?? 0} ห้อง · แบบห้อง ${r.counted?.types ?? 0} แบบ · แผ่น ${r.counted?.planTypes ?? 0} แบบ`);
 
   console.log("");
   for (const c of checks) {
-    console.log(`${c.ok ? "✓" : "✗"} ${c.name.padEnd(34)} ${c.detail}`);
-    if (!c.ok) for (const it of c.items) console.log(`      ${it}`);
+    console.log(`${c.ok ? "✓" : "✗"} ${String(c.name).padEnd(34)} ${c.detail}`);
+    if (!c.ok) for (const it of c.items ?? []) console.log(`      ${it}`);
   }
 
   console.log("");
-  if (problems) {
-    log(`ยังไม่ผ่าน ${problems} ข้อ จาก ${checks.length} ข้อ`);
+  if (r.problems) {
+    log(`ยังไม่ผ่าน ${r.problems} ข้อ จาก ${checks.length} ข้อ`);
     process.exit(1);
   }
   log(`ผ่านครบทั้ง ${checks.length} ข้อ`);

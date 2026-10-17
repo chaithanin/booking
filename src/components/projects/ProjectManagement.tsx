@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Building2, ChevronLeft, LayoutGrid, Map as MapIcon, Plus, RefreshCw, Settings, Search, LayoutDashboard, Layers, BedDouble, Upload, Image as ImageIcon } from 'lucide-react';
+import { Building2, ChevronLeft, LayoutGrid, Map as MapIcon, Plus, RefreshCw, Settings, Search, LayoutDashboard, Layers, BedDouble, Upload, Image as ImageIcon, ShieldCheck } from 'lucide-react';
 import { cn } from '../../lib/utils';
-import { getProject, listProjects, type ProjectDetail, type ProjectSummary } from '../../services/projects';
+import { checkProjectData, getProject, listProjects, type ProjectCheckResult, type ProjectDetail, type ProjectSummary } from '../../services/projects';
 import { CountRow, StatusPill, btnGhost, btnPrimary, errorMessage, inputCls, useToast, Toast } from './ui';
 import { ProjectWizard } from './ProjectWizard';
 import { ProjectStructure } from './ProjectStructure';
@@ -9,6 +9,7 @@ import { ProjectDashboard } from './ProjectDashboard';
 import { RoomTypesPanel } from './RoomTypesPanel';
 import { UnitsImportPanel } from './UnitsImportPanel';
 import { SitePlanPanel } from './SitePlanPanel';
+import { DataCheckPanel } from './DataCheckPanel';
 import { ProjectSettingsPanel } from './ProjectSettingsPanel';
 import { FloorPlanEditor } from './FloorPlanEditor';
 
@@ -24,7 +25,7 @@ export interface ProjectManagementProps {
   initialProjectId?: string | null;
 }
 
-type Tab = 'dashboard' | 'structure' | 'siteplan' | 'roomtypes' | 'import' | 'settings';
+type Tab = 'dashboard' | 'structure' | 'siteplan' | 'roomtypes' | 'import' | 'check' | 'settings';
 
 export const ProjectManagement: React.FC<ProjectManagementProps> = ({ canManage, onOpenMatrix, onOpenFloorPlan, onRoomsChanged, initialProjectId }) => {
   const { toast, ok, err } = useToast();
@@ -36,6 +37,10 @@ export const ProjectManagement: React.FC<ProjectManagementProps> = ({ canManage,
   const [detail, setDetail] = useState<ProjectDetail | null>(null);
   const [tab, setTab] = useState<Tab>('dashboard');
   const [planId, setPlanId] = useState<string | null>(null);
+  // ผลตรวจข้อมูล — ดึงเองตั้งแต่เปิดโครงการ เพื่อให้เห็นธงเตือนโดยไม่ต้องรู้ว่ามีหน้านี้อยู่
+  const [check, setCheck] = useState<ProjectCheckResult | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [checkError, setCheckError] = useState('');
 
   const load = useCallback(async () => {
     try { setProjects(await listProjects()); setError(''); } catch (e) { setError(errorMessage(e)); }
@@ -43,10 +48,20 @@ export const ProjectManagement: React.FC<ProjectManagementProps> = ({ canManage,
   const loadDetail = useCallback(async (id: string) => {
     try { setDetail(await getProject(id)); } catch (e) { err(e); setManageId(null); }
   }, [err]);
+  const loadCheck = useCallback(async (id: string) => {
+    setChecking(true);
+    try { setCheck(await checkProjectData(id)); setCheckError(''); }
+    catch (e) { setCheck(null); setCheckError(errorMessage(e)); }
+    finally { setChecking(false); }
+  }, []);
   useEffect(() => { load(); }, [load]);
   useEffect(() => { if (manageId) loadDetail(manageId); else setDetail(null); }, [manageId, loadDetail]);
+  useEffect(() => {
+    if (manageId) loadCheck(manageId);
+    else { setCheck(null); setCheckError(''); }
+  }, [manageId, loadCheck]);
 
-  const refreshAll = () => { load(); if (manageId) loadDetail(manageId); onRoomsChanged?.(); };
+  const refreshAll = () => { load(); if (manageId) { loadDetail(manageId); loadCheck(manageId); } onRoomsChanged?.(); };
   const filtered = (projects ?? []).filter((p) => !q.trim() || `${p.name} ${p.code} ${p.type} ${p.location}`.toLowerCase().includes(q.trim().toLowerCase()));
 
   if (planId) {
@@ -66,6 +81,7 @@ export const ProjectManagement: React.FC<ProjectManagementProps> = ({ canManage,
       { id: 'siteplan', label: 'Site Plan', icon: <ImageIcon size={14} /> },
       { id: 'roomtypes', label: 'Room Types', icon: <BedDouble size={14} /> },
       { id: 'import', label: 'Import Units', icon: <Upload size={14} /> },
+      { id: 'check', label: 'ตรวจข้อมูล', icon: <ShieldCheck size={14} /> },
       { id: 'settings', label: 'Settings', icon: <Settings size={14} /> },
     ];
     return (
@@ -86,7 +102,15 @@ export const ProjectManagement: React.FC<ProjectManagementProps> = ({ canManage,
             </div>
           </div>
           <nav className="flex gap-1 mt-3 overflow-x-auto">
-            {tabs.map((t) => <button key={t.id} onClick={() => setTab(t.id)} className={cn('inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-black whitespace-nowrap', tab === t.id ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100')}>{t.icon} {t.label}</button>)}
+            {tabs.map((t) => (
+              <button key={t.id} onClick={() => setTab(t.id)} className={cn('inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-black whitespace-nowrap', tab === t.id ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100')}>
+                {t.icon} {t.label}
+                {/* ธงเตือนบนแท็บ — เห็นว่ามีข้อมูลขัดกันโดยไม่ต้องเปิดเข้าไปดูก่อน */}
+                {t.id === 'check' && !!check?.problems && (
+                  <span className={cn('ml-0.5 rounded-full px-1.5 py-0.5 text-[10px] leading-none tabular-nums', tab === t.id ? 'bg-white text-slate-900' : 'bg-amber-500 text-white')}>{check.problems}</span>
+                )}
+              </button>
+            ))}
           </nav>
         </div>
         <div className="flex-1 overflow-y-auto p-4">
@@ -97,6 +121,7 @@ export const ProjectManagement: React.FC<ProjectManagementProps> = ({ canManage,
               {tab === 'siteplan' && <SitePlanPanel project={detail} canManage={canManage} onChanged={refreshAll} />}
               {tab === 'roomtypes' && <RoomTypesPanel project={detail} canManage={canManage} onChanged={refreshAll} />}
               {tab === 'import' && <UnitsImportPanel project={detail} canManage={canManage} onImported={refreshAll} />}
+              {tab === 'check' && <DataCheckPanel result={check} loading={checking} error={checkError} onRefresh={() => loadCheck(detail.id)} />}
               {tab === 'settings' && <ProjectSettingsPanel project={detail} canManage={canManage} onChanged={refreshAll} onDeleted={() => { ok('Project deleted'); setManageId(null); load(); onRoomsChanged?.(); }} onCloned={(id, msg) => { ok(msg); load(); onRoomsChanged?.(); setManageId(id); setTab('structure'); }} />}
             </>
           )}

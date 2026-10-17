@@ -5,6 +5,8 @@ import { AlertTriangle, CheckCircle2, Copy, Download, FileSpreadsheet, Upload, X
 import { cn } from '../../lib/utils';
 import { importRooms, previewImport, type ImportPreview, type ProjectDetail } from '../../services/projects';
 import { btnDark, btnGhost, btnPrimary, useToast, Toast } from './ui';
+import { describeImport, type ImportSummary } from '../../lib/importResult';
+import { ImportResultBox } from '../ImportResultBox';
 
 /**
  * Import Units — อ่าน Excel/CSV, ตรวจก่อน (valid / already in system / duplicate / invalid) แล้วนำเข้าเฉพาะแถวที่ผ่าน
@@ -32,6 +34,8 @@ export const UnitsImportPanel: React.FC<{ project: ProjectDetail; canManage: boo
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState<'upsert' | 'update'>('upsert');
   const [filter, setFilter] = useState<'all' | 'valid' | 'existing' | 'duplicate' | 'invalid'>('all');
+  // ผลนำเข้าค้างไว้บนจอ — toast หายเร็วเกินกว่าจะทันเห็นว่าไม่มีอะไรถูกแก้เลย
+  const [result, setResult] = useState<ImportSummary | null>(null);
 
   const readFile = async (file: File) => {
     setBusy(true);
@@ -50,7 +54,9 @@ export const UnitsImportPanel: React.FC<{ project: ProjectDetail; canManage: boo
     setBusy(true);
     try {
       const r = await importRooms(toImport, mode);
-      ok(`Imported: ${r.created} new, ${r.updated} updated${r.skipped ? `, ${r.skipped} skipped` : ''}${r.prefixed ? `, ${r.prefixed} unit codes prefixed with the building code` : ''}`);
+      const summary = describeImport(r);
+      setResult(summary);
+      if (summary.severity === 'ok') ok(summary.headline);
       setRows([]); setPreview(null); setFileName('');
       onImported();
     } catch (e) { err(e); } finally { setBusy(false); }
@@ -68,6 +74,7 @@ export const UnitsImportPanel: React.FC<{ project: ProjectDetail; canManage: boo
   return (
     <div className="space-y-3">
       <Toast toast={toast} />
+      {result && <ImportResultBox result={result} onDismiss={() => setResult(null)} />}
       <div className="flex flex-wrap items-center gap-2">
         <input ref={fileInput} type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) readFile(f); e.target.value = ''; }} />
         {canManage && <button onClick={() => fileInput.current?.click()} disabled={busy} className={btnPrimary}><Upload size={14} /> {busy ? 'Reading…' : 'Import Units (Excel / CSV)'}</button>}

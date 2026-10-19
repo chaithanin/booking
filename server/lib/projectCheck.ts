@@ -25,6 +25,7 @@ export interface CheckType {
   sqm?: unknown;
   bathrooms?: unknown;
   standardPrice?: unknown;
+  imageUrl?: unknown;
 }
 
 export interface CheckItem {
@@ -124,19 +125,24 @@ export function checkProject(rooms: CheckRoom[], types: CheckType[], plan: PlanR
     add("roomTypeMatchesPlan", "ห้องผูกตรงกับแบบที่ผังกำหนด", true, "โครงการนี้ยังไม่มีแผ่นอ้างอิงในระบบ จึงข้ามข้อนี้");
   }
 
-  // 4–6. ข้อมูลของแม่แบบ
+  // 4–7. ข้อมูลของแม่แบบ
   const badSize: string[] = [];
   const noPrice: string[] = [];
   const noBath: string[] = [];
+  const noImage: string[] = [];
   for (const t of typeList) {
     const want = planSqm.get(key(t.name));
     if (want !== undefined && Math.round(num(t.sqm)) !== want) badSize.push(`${text(t.name)} ${num(t.sqm)} ≠ แผ่น ${want}`);
     if (!(num(t.standardPrice) > 0)) noPrice.push(text(t.name));
     if (!(num(t.bathrooms) > 0)) noBath.push(text(t.name));
+    if (!text(t.imageUrl)) noImage.push(text(t.name));
   }
   add("typeSize", "ขนาดของแบบห้องตรงแผ่น", badSize.length === 0, `ไม่ตรง ${badSize.length} แบบ`, badSize);
   add("typePrice", "แบบห้องมีราคา", noPrice.length === 0, `ยังไม่มีราคา ${noPrice.length} แบบ`, noPrice);
   add("typeBathrooms", "แบบห้องมีจำนวนห้องน้ำ", noBath.length === 0, `ยังไม่กรอก ${noBath.length} แบบ`, noBath);
+  // แบบที่ไม่มีรูปจะตกไปใช้ตารางรูปที่ฝังไว้ในโค้ด ซึ่งอิงเลขแบบชุดเก่าและบางตำแหน่งชี้ผิดแบบ
+  // หน้าจองจึงแสดงผังของอีกแบบหนึ่งให้ลูกค้าดู โดยไม่มีอะไรบอกว่าผิด
+  add("typeImage", "แบบห้องมีรูป", noImage.length === 0, `ยังไม่มีรูป ${noImage.length} แบบ`, noImage);
 
   // 7. แบบห้องที่ไม่มีห้องไหนใช้ — ค้างอยู่เฉยๆ ทำให้หน้าจัดการรกและเลือกผิดได้
   const used = new Set(roomList.map((r) => key(r.Type)));

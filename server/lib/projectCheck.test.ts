@@ -11,8 +11,8 @@ const plan: PlanReference = {
   suffixMap: { D: { "01": "TYPE 001", "12": "TYPE 009" } },
 };
 const types: CheckType[] = [
-  { name: "D · TYPE 001", sqm: 26, standardPrice: 2500000, bathrooms: 1 },
-  { name: "D · TYPE 009", sqm: 76, standardPrice: 8180260, bathrooms: 1 },
+  { name: "D · TYPE 001", sqm: 26, standardPrice: 2500000, bathrooms: 1, imageUrl: "https://x/d1.jpg" },
+  { name: "D · TYPE 009", sqm: 76, standardPrice: 8180260, bathrooms: 1, imageUrl: "https://x/d9.jpg" },
 ];
 const rooms: CheckRoom[] = [
   { Room: "D101", Building: "D", Type: "D · TYPE 001", SizeValue: 26 },
@@ -53,8 +53,19 @@ describe("checkProject", () => {
     expect(at(got, "typeBathrooms").ok).toBe(false);
   });
 
+  it("จับแบบห้องที่ยังไม่มีรูป — ถ้าไม่มี หน้าจองจะตกไปใช้ตารางรูปเก่าที่บางตำแหน่งชี้ผิดแบบ", () => {
+    const got = checkProject(rooms, [types[0], { ...types[1], imageUrl: "" }], plan);
+    expect(at(got, "typeImage").ok).toBe(false);
+    expect(at(got, "typeImage").items).toEqual(["D · TYPE 009"]);
+  });
+
+  it("ช่องรูปที่มีแต่ช่องว่างถือว่ายังไม่มีรูป", () => {
+    const got = checkProject(rooms, [types[0], { ...types[1], imageUrl: "   " }], plan);
+    expect(at(got, "typeImage").ok).toBe(false);
+  });
+
   it("จับแบบห้องที่ไม่มีห้องไหนใช้", () => {
-    const got = checkProject(rooms, [...types, { name: "D · TYPE 099", sqm: 30, standardPrice: 1, bathrooms: 1 }], plan);
+    const got = checkProject(rooms, [...types, { name: "D · TYPE 099", sqm: 30, standardPrice: 1, bathrooms: 1, imageUrl: "https://x/d99.jpg" }], plan);
     expect(at(got, "typeUsed").items).toContain("D · TYPE 099");
   });
 

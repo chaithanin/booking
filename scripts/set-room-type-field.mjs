@@ -17,12 +17,16 @@
  *   FROM_ACTUAL=price                ดึงจากห้องจริงแทนการระบุเอง (price · priceTC · priceFQ · priceTQ · sqm)
  *                                    เป็นตัวเลขชุดเดียวกับที่หน้า Matrix แสดง
  *   ONLY_EMPTY=1                     เติมเฉพาะแบบที่ช่องนั้นยังว่าง ไม่แตะของที่กรอกไว้แล้ว
- *   OVERRIDES=/path/to.json          แก้รายแบบ {"C · TYPE 012": 2} ชนะ VALUE
+ *   FROM_PLAN=1                      ดึงจากแผ่น ROOM LAYOUT PLAN (scripts/data/loveit-room-types.json)
+ *                                    ใช้ได้กับ bedrooms และ sqm เฉพาะโครงการที่มีแผ่นในไฟล์
+ *   OVERRIDES=/path/to.json          แก้รายแบบ {"C · TYPE 012": 2} ชนะ VALUE และชนะ FROM_PLAN
  *   ONLY_BUILDING=C หรือ "C,D"       ทำเฉพาะตึกที่ระบุ
  *   APPLY=1 CONFIRM="ชื่อโครงการ"     เขียนจริง ต้องพิมพ์ชื่อโครงการให้ตรง
  *   MAX_CHANGES=100                  กันพลาด ถ้าแผนใหญ่เกินนี้จะหยุดไว้ก่อน
  */
 import { existsSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { dirname, resolve } from "node:path";
 import { ACTUAL_SOURCES, planFieldUpdate } from "./lib/roomTypeFields.mjs";
 import { credentialProblem } from "./lib/bookingAuth.mjs";
 
@@ -37,6 +41,10 @@ const VALUE = env("VALUE");
 const FROM_ACTUAL = env("FROM_ACTUAL");
 const ONLY_EMPTY = env("ONLY_EMPTY") === "1";
 const OVERRIDES_PATH = env("OVERRIDES");
+const FROM_PLAN = env("FROM_PLAN") === "1";
+const PLAN_PATH = env("PLAN", resolve(dirname(fileURLToPath(import.meta.url)), "data/loveit-room-types.json"));
+/** ช่องที่แผ่นบอกได้ — ราคาไม่อยู่บนแผ่น จึงดึงจากแผ่นไม่ได้ */
+const PLAN_FIELDS = ["bedrooms", "sqm"];
 const ONLY_BUILDING = env("ONLY_BUILDING").toUpperCase().split(/[,\s]+/).filter(Boolean);
 const APPLY = env("APPLY") === "1";
 const CONFIRM = env("CONFIRM");
@@ -54,8 +62,12 @@ if (FROM_ACTUAL && !ACTUAL_SOURCES.includes(FROM_ACTUAL)) {
   console.error(`FROM_ACTUAL ต้องเป็น ${ACTUAL_SOURCES.join(" · ")} ไม่ใช่ "${FROM_ACTUAL}"`);
   process.exit(2);
 }
-if (!VALUE && !OVERRIDES_PATH && !FROM_ACTUAL) {
-  console.error("ต้องมี VALUE (ค่าที่จะใส่ให้ทุกแบบ) · FROM_ACTUAL (ดึงจากห้องจริง) หรือ OVERRIDES (ไฟล์ระบุรายแบบ)");
+if (FROM_PLAN && !PLAN_FIELDS.includes(FIELD)) {
+  console.error(`FROM_PLAN ใช้ได้กับ ${PLAN_FIELDS.join(" · ")} เท่านั้น — แผ่นไม่ได้บอก "${FIELD}"`);
+  process.exit(2);
+}
+if (!VALUE && !OVERRIDES_PATH && !FROM_ACTUAL && !FROM_PLAN) {
+  console.error("ต้องมี VALUE (ค่าที่จะใส่ให้ทุกแบบ) · FROM_ACTUAL (ดึงจากห้องจริง) · FROM_PLAN (ดึงจากแผ่น) หรือ OVERRIDES (ไฟล์ระบุรายแบบ)");
   process.exit(2);
 }
 
@@ -75,6 +87,30 @@ try {
   const overrides = OVERRIDES_PATH
     ? (existsSync(OVERRIDES_PATH) ? JSON.parse(readFileSync(OVERRIDES_PATH, "utf8")) : (() => { throw new Error(`ไม่พบไฟล์ ${OVERRIDES_PATH}`); })())
     : {};
+
+  /**
+   * ค่าจากแผ่น ROOM LAYOUT PLAN — ใช้เป็นค่าตั้งต้นรายแบบ ไม่ทับสิ่งที่ระบุมาใน OVERRIDES
+   *
+   * จำเป็นเพราะชื่อแบบห้องของ LOVEIT เป็น "A · TYPE 009" ซึ่งไม่บอกจำนวนห้องนอน
+   * ตัวกรองกับช่องค้นหาของหน้าจองจึงต้องพึ่งเลขในแม่แบบ ถ้าเลขหายไปห้องจะหายไปทั้งก้อน
+   */
+  if (FROM_PLAN) {
+    if (!existsSync(PLAN_PATH)) throw new Error(`ไม่พบแผ่น ${PLAN_PATH}`);
+    const sheet = JSON.parse(readFileSync(PLAN_PATH, "utf8"));
+    const sheetProject = String(sheet?.project ?? "").trim();
+    if (sheetProject.toLowerCase() !== PROJECT.trim().toLowerCase()) {
+      throw new Error(`แผ่นนี้เป็นของ "${sheetProject}" ไม่ใช่ "${PROJECT}" — ดึงข้ามโครงการไม่ได้`);
+    }
+    let taken = 0;
+    for (const row of sheet?.types ?? []) {
+      const name = `${String(row.building).trim()} · ${String(row.type).trim()}`;
+      if (overrides[name] !== undefined) continue;
+      if (row[FIELD] === undefined || row[FIELD] === null) continue;
+      overrides[name] = row[FIELD];
+      taken++;
+    }
+    log(`อ่านค่า ${FIELD} จากแผ่น ${taken} แบบ`);
+  }
 
   let token = BOOKING_TOKEN;
   if (token) log("ใช้ BOOKING_TOKEN ที่ให้มา ไม่ได้ล็อกอินใหม่");

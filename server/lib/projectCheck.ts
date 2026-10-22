@@ -23,6 +23,7 @@ export interface CheckRoom {
 export interface CheckType {
   name?: unknown;
   sqm?: unknown;
+  bedrooms?: unknown;
   bathrooms?: unknown;
   standardPrice?: unknown;
   imageUrl?: unknown;
@@ -75,7 +76,13 @@ export function checkProject(rooms: CheckRoom[], types: CheckType[], plan: PlanR
 
   // ขนาดบนแผ่นของแต่ละแบบ — "A · TYPE 001" → 26
   const planSqm = new Map<string, number>();
-  for (const t of plan?.types ?? []) planSqm.set(key(planTypeName(t.building, t.type)), Math.round(num(t.sqm)));
+  // จำนวนห้องนอนบนแผ่น — หน้าจองใช้ตัวเลขนี้กรองและค้นหา เพราะชื่อแบบห้อง ("A · TYPE 009") ไม่บอกแล้ว
+  const planBedrooms = new Map<string, number>();
+  for (const t of plan?.types ?? []) {
+    const name = key(planTypeName(t.building, t.type));
+    planSqm.set(name, Math.round(num(t.sqm)));
+    if (t.bedrooms !== undefined && t.bedrooms !== null) planBedrooms.set(name, Math.trunc(num(t.bedrooms)));
+  }
 
   /** แบบที่ผังกำหนดให้ห้องนี้ — "" เมื่อไม่มีแผ่นหรือไม่มีตำแหน่งนี้ในผัง */
   const plannedTypeOf = (r: CheckRoom): string => {
@@ -127,17 +134,23 @@ export function checkProject(rooms: CheckRoom[], types: CheckType[], plan: PlanR
 
   // 4–7. ข้อมูลของแม่แบบ
   const badSize: string[] = [];
+  const badBedrooms: string[] = [];
   const noPrice: string[] = [];
   const noBath: string[] = [];
   const noImage: string[] = [];
   for (const t of typeList) {
     const want = planSqm.get(key(t.name));
     if (want !== undefined && Math.round(num(t.sqm)) !== want) badSize.push(`${text(t.name)} ${num(t.sqm)} ≠ แผ่น ${want}`);
+    const wantBed = planBedrooms.get(key(t.name));
+    if (wantBed !== undefined && Math.trunc(num(t.bedrooms)) !== wantBed) badBedrooms.push(`${text(t.name)} ${num(t.bedrooms)} นอน ≠ แผ่น ${wantBed}`);
     if (!(num(t.standardPrice) > 0)) noPrice.push(text(t.name));
     if (!(num(t.bathrooms) > 0)) noBath.push(text(t.name));
     if (!text(t.imageUrl)) noImage.push(text(t.name));
   }
   add("typeSize", "ขนาดของแบบห้องตรงแผ่น", badSize.length === 0, `ไม่ตรง ${badSize.length} แบบ`, badSize);
+  // ตัวกรอง Studio / 1 Bedroom / 2 Bedroom กับช่องค้นหาของหน้าจองอ่านจากเลขนี้
+  // เลขผิดหรือเป็น 0 ทั้งที่ไม่ใช่สตูดิโอ = เลือกตัวกรองแล้วห้องหายไปเฉยๆ โดยไม่มีอะไรเตือน
+  add("typeBedrooms", "จำนวนห้องนอนของแบบห้องตรงแผ่น", badBedrooms.length === 0, `ไม่ตรง ${badBedrooms.length} แบบ`, badBedrooms);
   add("typePrice", "แบบห้องมีราคา", noPrice.length === 0, `ยังไม่มีราคา ${noPrice.length} แบบ`, noPrice);
   add("typeBathrooms", "แบบห้องมีจำนวนห้องน้ำ", noBath.length === 0, `ยังไม่กรอก ${noBath.length} แบบ`, noBath);
   // แบบที่ไม่มีรูปจะตกไปใช้ตารางรูปที่ฝังไว้ในโค้ด ซึ่งอิงเลขแบบชุดเก่าและบางตำแหน่งชี้ผิดแบบ

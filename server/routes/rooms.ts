@@ -4,7 +4,7 @@ import { prisma } from "../db";
 import { optionalAuth, requireAdmin, requireAuth, requireFunction, userHasFunction, type AuthUser, type AuthedRequest } from "../auth";
 import { createHash } from "node:crypto";
 import { buildBookingEvent, enqueueBookingEvent, scheduleDelivery } from "../lib/webhooks";
-import { FQ_LIMIT_PERCENT, HOLD_STATUSES, INACTIVE_NOTE, ROOM_STATUSES, canonicalProjectName, disambiguateRoomCodes, isQuotaControlled, normalizeImportRow, normalizeStatus, parseStatus, pickProvided, planShortRoomCodes, providedFields, toClientRoom, indexTypeImages, typeImageFor } from "../lib/rooms";
+import { FQ_LIMIT_PERCENT, HOLD_STATUSES, INACTIVE_NOTE, ROOM_STATUSES, canonicalProjectName, disambiguateRoomCodes, isQuotaControlled, normalizeImportRow, normalizeStatus, parseStatus, pickProvided, planShortRoomCodes, providedFields, toClientRoom, indexTypeInfo, typeInfoFor } from "../lib/rooms";
 import { buildingResolver, renameRoomsInShapes, type PlanShape } from "../lib/projects";
 import { scopeRooms, type AgencyScope, type ProjectScope, type UnitVisibility } from "../lib/roomScope";
 
@@ -123,19 +123,27 @@ roomsRouter.get("/api/rooms", optionalAuth, async (req: AuthedRequest, res) => {
   const isPublic = !req.user;
 
   /**
-   * แนบรูปของ "แบบห้อง" มาด้วย เพื่อให้อัปรูปที่แม่แบบแล้วหน้าจองเปลี่ยนตามจริง
+   * แนบรูปกับจำนวนห้องนอนของ "แบบห้อง" มาด้วย
    *
-   * ห้องกับแบบห้องผูกกันด้วยชื่อเท่านั้น (Room.type ↔ RoomType.name) และรูปเก็บอยู่ที่แม่แบบ
-   * หน้าจองจึงไม่เคยเห็นรูปนั้น ต้องไปตกที่รูปที่ฝังไว้ในโค้ดซึ่งแก้ได้ด้วยการ deploy เท่านั้น
-   * ส่งมาเป็นช่องแยกต่างหาก ไม่เขียนทับ ImageUrl ของห้อง เพราะรูปที่ตั้งไว้ที่ห้องต้องชนะเสมอ
+   * รูป: อัปที่แม่แบบแล้วหน้าจองต้องเปลี่ยนตาม — ห้องกับแบบห้องผูกกันด้วยชื่อเท่านั้น
+   * (Room.type ↔ RoomType.name) หน้าจองจึงไม่เคยเห็นรูปนั้น ต้องไปตกที่รูปที่ฝังไว้ในโค้ด
+   * ส่งเป็นช่องแยก ไม่เขียนทับ ImageUrl ของห้อง เพราะรูปที่ตั้งไว้ที่ห้องต้องชนะเสมอ
+   *
+   * จำนวนห้องนอน: LOVEIT เปลี่ยนชื่อแบบห้องเป็นชื่อตามแผ่น ("A · TYPE 009") ชื่อจึงไม่มีคำว่า
+   * studio/bedroom ให้ตัวกรองกับช่องค้นหาของหน้าจองอ่านอีกต่อไป ต้องส่งตัวเลขมาให้ตรงๆ
    */
-  const typeImages = indexTypeImages(
-    await prisma.roomType.findMany({ where: { imageUrl: { not: "" } }, select: { imageUrl: true, name: true, project: { select: { name: true } } } }),
+  const typeInfo = indexTypeInfo(
+    await prisma.roomType.findMany({ select: { imageUrl: true, name: true, bedrooms: true, project: { select: { name: true } } } }),
   );
   const all = rooms.map((r) => {
     const out = toClientRoom(r, { public: isPublic });
-    const img = typeImageFor(r, typeImages);
-    return img ? { ...out, TypeImageUrl: img } : out;
+    const info = typeInfoFor(r, typeInfo);
+    if (!info) return out;
+    return {
+      ...out,
+      ...(info.imageUrl ? { TypeImageUrl: info.imageUrl } : {}),
+      ...(info.bedrooms !== null ? { Bedrooms: info.bedrooms } : {}),
+    };
   });
   // ผู้ที่ล็อกอินเห็นเฉพาะโครงการ/ตึกที่มีสิทธิ์ และเห็นข้อมูลลูกค้าเมื่อมี customer.view
   const data = isPublic ? all : scopeRooms(all, await scopeOptionsFor(req.user!));

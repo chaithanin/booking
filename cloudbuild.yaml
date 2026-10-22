@@ -7,7 +7,7 @@ substitutions:
   _REPO: booking
   _SQL_INSTANCE: booking-db
   _SERVICE_ACCOUNT: booking-run
-  _SYNC_JOBS: 'mango-room-sync agency-care-sync'   # Cloud Run Job ที่ต้องชี้ไป image ใหม่ทุก deploy (เว้นวรรคคั่น, ว่าง = ไม่ทำ)
+  _SYNC_JOBS: 'mango-room-sync agency-care-sync loveit-data-check'   # Cloud Run Job ที่ต้องชี้ไป image ใหม่ทุก deploy (เว้นวรรคคั่น, ว่าง = ไม่ทำ)
 options:
   logging: CLOUD_LOGGING_ONLY
   dynamicSubstitutions: true

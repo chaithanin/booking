@@ -27,6 +27,7 @@ const TH: Record<string, string> = {
   'All Prices': 'ทุกราคา',
   'All Types': 'ทุกประเภท',
   'No room matches': 'ไม่พบห้องที่ตรงกับ',
+  'Agency Permissions': 'สิทธิ์เอเจนซี่',
   'Clear search': 'ล้างคำค้น',
   'All Quotas': 'ทุกโควตา',
   'All Status': 'ทุกสถานะ',

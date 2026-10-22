@@ -1,16 +1,21 @@
 
 import { apiFetch, getToken } from '../lib/apiClient';
 
-/** ดึงสิทธิ์ของเอเจนซี่ที่ล็อกอินอยู่จาก API แล้วเก็บไว้ใน localStorage */
-export const syncMyAgencyPermissions = async (): Promise<void> => {
+/**
+ * ดึงสิทธิ์ของเอเจนซี่ที่ล็อกอินอยู่จาก API แล้วเก็บไว้ใน localStorage
+ *
+ * แทนที่แถวของเอเจนซี่รายนี้ทั้งหมด รวมถึงกรณีที่เซิร์ฟเวอร์ตอบว่าไม่มีสิทธิ์เลย
+ * ไม่งั้นค่าที่ค้างอยู่ในเครื่องจะทำให้หน้าจอยังโชว์โครงการที่ถูกถอดสิทธิ์ไปแล้ว
+ */
+export const syncMyAgencyPermissions = async (agencyId?: string): Promise<void> => {
   if (!getToken()) return;
   try {
     const { data } = await apiFetch<{ data: AgencyProjectPermission[] }>('/api/agency/my-permissions');
-    if (Array.isArray(data) && data.length > 0) {
-      const mine = data[0].agency_id;
-      const others = getAgencyProjectPermissions().filter(p => p.agency_id !== mine);
-      localStorage.setItem(STORAGE_KEY, JSON.stringify([...others, ...data]));
-    }
+    const mine = Array.isArray(data) ? data : [];
+    const me = (agencyId ?? mine[0]?.agency_id ?? '').toLowerCase();
+    if (!me) return;
+    const others = getAgencyProjectPermissions().filter((p) => String(p.agency_id).toLowerCase() !== me);
+    saveAgencyProjectPermissions([...others, ...mine]);
   } catch (e) {
     console.error("Failed to sync my agency permissions", e);
   }
@@ -79,74 +84,47 @@ export const DEFAULT_FULL_PERMISSIONS: ProjectActionPermission[] = [
   'view', 'create_quotation', 'download', 'reserve', 'create_lead', 'view_promotion', 'upload_documents'
 ];
 
-// Helper to seed initial permissions for existing agencies if not set
+/**
+ * สิทธิ์เอเจนซี่ที่เก็บไว้ในเครื่องนี้ — เป็นแค่สำเนาของสิ่งที่เซิร์ฟเวอร์ตอบมา
+ *
+ * **ไม่สร้างข้อมูลตั้งต้นเอง** เด็ดขาด ของจริงอยู่ที่ตาราง AgencyPermission ฝั่งเซิร์ฟเวอร์
+ * เดิมฟังก์ชันนี้แอบใส่สิทธิ์สมมติให้เอเจนซี่ 8 รายแล้วบันทึกกลับไปที่ API ซึ่งเป็นคำสั่ง
+ * "แทนที่ทั้งตาราง" ผลคือแค่เปิดหน้าจอก็ลบสิทธิ์จริงทิ้งทั้งหมดโดยไม่มีใครสั่ง
+ */
 export const getAgencyProjectPermissions = (): AgencyProjectPermission[] => {
   if (typeof window === 'undefined') return [];
-  const stored = localStorage.getItem(STORAGE_KEY);
-  if (stored) {
-    try {
-      const parsed = JSON.parse(stored);
-      // Ensure risingstar is in the list
-      const hasRisingStar = parsed.some(p => p.agency_id === 'risingstar');
-      if (!hasRisingStar) {
-        const newPerms = [];
-        ['loveit', 'lumina', 'olympus'].forEach(projId => {
-          newPerms.push({
-            id: 'risingstar_' + projId,
-            agency_id: 'risingstar',
-            project_id: projId,
-            status: 'active',
-            created_at: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
-            assigned_by: 'System Admin',
-            roles: [...DEFAULT_FULL_PERMISSIONS],
-            unit_visibility: { mode: 'ALL' }
-          });
-        });
-        const combined = [...parsed, ...newPerms];
-        saveAgencyProjectPermissions(combined);
-        return combined;
-      }
-      return parsed;
-    } catch (e) {
-      console.error('Failed to parse agency permissions', e);
-    }
+  try {
+    const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '[]');
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (e) {
+    console.error('Failed to parse agency permissions', e);
+    return [];
   }
-
-  // Default seed data for existing agency accounts so they work out of the box
-  const seedAgencies = ['risingstar', 'anna', 'dee', 'taya', 'park', 'oleg', 'harry', 'acc'];
-  const defaultPermissions: AgencyProjectPermission[] = [];
-  
-  seedAgencies.forEach((agencyId) => {
-    // Grant LoveIt and Lumina as default active projects
-    const projectsToAssign = ['loveit', 'lumina', 'olympus'];
-    projectsToAssign.forEach((projId) => {
-      defaultPermissions.push({
-        id: `${agencyId}_${projId}`,
-        agency_id: agencyId,
-        project_id: projId,
-        status: 'active',
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-        assigned_by: 'System Admin',
-        roles: [...DEFAULT_FULL_PERMISSIONS],
-        unit_visibility: { mode: 'ALL' }
-      });
-    });
-  });
-
-  saveAgencyProjectPermissions(defaultPermissions);
-  return defaultPermissions;
 };
 
+/** เก็บสำเนาไว้ในเครื่อง — ไม่ได้เขียนลงฐานข้อมูล ใช้ saveAgencyPermissionsToServer สำหรับอย่างนั้น */
 export const saveAgencyProjectPermissions = (perms: AgencyProjectPermission[]) => {
   if (typeof window === 'undefined') return;
   localStorage.setItem(STORAGE_KEY, JSON.stringify(perms));
-  // บันทึกลงฐานข้อมูลผ่าน API (ต้องเป็น Admin; ถ้าไม่ใช่ backend จะปฏิเสธและเราเก็บไว้เฉพาะเครื่องนี้)
-  if (getToken()) {
-    apiFetch('/api/admin/agency-permissions', { method: 'POST', body: JSON.stringify({ permissions: perms }) })
-      .catch((e) => console.warn('Agency permission save skipped:', (e as Error).message));
-  }
+};
+
+/**
+ * เขียนตารางสิทธิ์เอเจนซี่ลงฐานข้อมูล — **แทนที่ทั้งตาราง**
+ *
+ * เรียกได้ต่อเมื่อโหลดรายการปัจจุบันมาครบแล้วเท่านั้น ส่งรายการที่ไม่ครบ = ถอนสิทธิ์ที่หายไป
+ * โยน error ออกมาเมื่อบันทึกไม่สำเร็จ ผู้เรียกต้องบอกผู้ใช้ ไม่ใช่เงียบแล้วทำเหมือนบันทึกแล้ว
+ */
+export const saveAgencyPermissionsToServer = async (perms: AgencyProjectPermission[]): Promise<void> => {
+  await apiFetch('/api/admin/agency-permissions', { method: 'POST', body: JSON.stringify({ permissions: perms }) });
+  saveAgencyProjectPermissions(perms);
+};
+
+/** โหลดตารางสิทธิ์เอเจนซี่ทั้งหมดจากฐานข้อมูล — ต้องมีสิทธิ์ admin.agency_permissions */
+export const loadAgencyPermissionsFromServer = async (): Promise<AgencyProjectPermission[]> => {
+  const { data } = await apiFetch<{ data: AgencyProjectPermission[] }>('/api/admin/agency-permissions');
+  const list = Array.isArray(data) ? data : [];
+  saveAgencyProjectPermissions(list);
+  return list;
 };
 
 /** โหลดสิทธิ์เอเจนซี่ทั้งหมดจากฐานข้อมูล (ต้องล็อกอิน) */
@@ -167,65 +145,6 @@ export const syncAgencyPermissionsFromFirebase = async () => {
 export const getAssignedProjectsForAgency = (agencyId: string): AgencyProjectPermission[] => {
   const all = getAgencyProjectPermissions();
   return all.filter((p) => p.agency_id === agencyId && p.status === 'active');
-};
-
-export const setAgencyProjectPermission = (perm: AgencyProjectPermission) => {
-  const all = getAgencyProjectPermissions();
-  const existingIndex = all.findIndex((p) => p.id === perm.id);
-  if (existingIndex >= 0) {
-    all[existingIndex] = { ...perm, updated_at: new Date().toISOString() };
-  } else {
-    all.push({ ...perm, created_at: new Date().toISOString(), updated_at: new Date().toISOString() });
-  }
-  saveAgencyProjectPermissions(all);
-};
-
-export const deleteAgencyProjectPermission = (agencyId: string, projectId: string) => {
-  const all = getAgencyProjectPermissions();
-  const filtered = all.filter((p) => !(p.agency_id === agencyId && p.project_id === projectId));
-  saveAgencyProjectPermissions(filtered);
-};
-
-export const bulkAssignAgencyProjects = (
-  agencyIds: string[],
-  projectIds: string[],
-  roles: ProjectActionPermission[],
-  unitVisibility: UnitVisibilityConfig,
-  assignedBy: string = 'Admin'
-) => {
-  const all = getAgencyProjectPermissions();
-  const now = new Date().toISOString();
-
-  agencyIds.forEach((agencyId) => {
-    projectIds.forEach((projectId) => {
-      const id = `${agencyId}_${projectId}`;
-      const idx = all.findIndex((p) => p.id === id);
-      if (idx >= 0) {
-        all[idx] = {
-          ...all[idx],
-          status: 'active',
-          roles: [...roles],
-          unit_visibility: { ...unitVisibility },
-          updated_at: now,
-          assigned_by: assignedBy
-        };
-      } else {
-        all.push({
-          id,
-          agency_id: agencyId,
-          project_id: projectId,
-          status: 'active',
-          created_at: now,
-          updated_at: now,
-          assigned_by: assignedBy,
-          roles: [...roles],
-          unit_visibility: { ...unitVisibility }
-        });
-      }
-    });
-  });
-
-  saveAgencyProjectPermissions(all);
 };
 
 export const hasAgencyProjectPermission = (

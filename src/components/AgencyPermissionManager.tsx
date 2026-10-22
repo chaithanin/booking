@@ -1,15 +1,13 @@
-import { getToken } from '../lib/apiClient';
 import { useT } from '../i18n';
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { SaleUser } from '../types';
 import { getSalesUsers } from '../constants/sales';
-import { PROJECTS } from '../constants';
+import { fetchRooms } from '../services/api';
+import { buildProjectCatalog, type ProjectCatalogEntry } from '../services/userPermission';
+import { assignProjects, buildingsFor, bulkAssign, strandedBuildings, toggleProject, type AssignInput } from '../lib/agencyPermissionPlan';
 import {
-  getAgencyProjectPermissions,
-  saveAgencyProjectPermissions,
-  setAgencyProjectPermission,
-  deleteAgencyProjectPermission,
-  bulkAssignAgencyProjects,
+  loadAgencyPermissionsFromServer,
+  saveAgencyPermissionsToServer,
   ALL_ACTION_PERMISSIONS,
   DEFAULT_FULL_PERMISSIONS,
   AgencyProjectPermission,
@@ -36,10 +34,22 @@ import {
   AlertCircle
 } from 'lucide-react';
 
-export const AgencyPermissionManager: React.FC = () => {
+interface AgencyPermissionManagerProps {
+  /** ชื่อผู้ที่กำลังตั้งสิทธิ์ — บันทึกไว้ว่าใครให้สิทธิ์ */
+  currentUserName?: string;
+}
+
+export const AgencyPermissionManager: React.FC<AgencyPermissionManagerProps> = ({ currentUserName }) => {
   const { bi } = useT();
   const [agencies, setAgencies] = useState<SaleUser[]>([]);
   const [permissions, setPermissions] = useState<AgencyProjectPermission[]>([]);
+  /** โครงการ+ตึกที่มีอยู่จริงในข้อมูลห้อง — ชุดเดียวกับที่เซิร์ฟเวอร์ใช้ตัดสินขอบเขต */
+  const [catalog, setCatalog] = useState<ProjectCatalogEntry[]>([]);
+  /** โหลดตารางจากเซิร์ฟเวอร์สำเร็จแล้วหรือยัง — ยังไม่สำเร็จ ห้ามบันทึกเด็ดขาด (POST แทนที่ทั้งตาราง) */
+  const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState<string>('');
+  const [saving, setSaving] = useState(false);
+  const [toast, setToast] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedProjectFilter, setSelectedProjectFilter] = useState<string>('ALL');
   
@@ -64,34 +74,56 @@ export const AgencyPermissionManager: React.FC = () => {
   const [bulkVisibility, setBulkVisibility] = useState<UnitVisibilityConfig>({ mode: 'ALL' });
 
   useEffect(() => {
-    // Load all sales users and filter agency accounts or all users
-    getSalesUsers().then(allUsers => {
-      const agencyUsers = allUsers.filter(u => u.isAgency || !u.isAdmin);
-      setAgencies(agencyUsers.length > 0 ? agencyUsers : allUsers);
-    });
+    // เฉพาะบัญชีที่ทำเครื่องหมายว่าเป็นเอเจนซี่ — เซิร์ฟเวอร์ใช้ขอบเขตนี้เมื่อ isAgency เท่านั้น
+    // ตั้งให้ผู้ใช้ทั่วไปก็ไม่มีผลอะไร จึงไม่เอามาแสดงให้เข้าใจผิดว่าตั้งแล้วได้ผล
+    getSalesUsers().then((allUsers) => setAgencies(allUsers.filter((u) => u.isAgency)));
 
-    // Load agency project permissions
-    const loadedPerms = getAgencyProjectPermissions();
-    setPermissions(loadedPerms);
+    // รายการโครงการต้องมาจากห้องจริง ไม่ใช่รายชื่อที่ฝังไว้ในโค้ด
+    // เพราะเซิร์ฟเวอร์เทียบ project_id กับ id ที่คำนวณจากห้อง ชื่อที่ไม่ตรงจะให้สิทธิ์ที่ไม่มีผล
+    fetchRooms().then((rooms) => setCatalog(buildProjectCatalog(rooms))).catch(() => setCatalog([]));
+
+    loadAgencyPermissionsFromServer()
+      .then((rows) => { setPermissions(rows); setLoaded(true); })
+      .catch((e: Error) => setLoadError(e.message));
   }, []);
 
-  const handleSyncBackend = async (newPerms: AgencyProjectPermission[]) => {
-    setPermissions(newPerms);
-    saveAgencyProjectPermissions(newPerms);
+  const assignInput = useCallback((roles: ProjectActionPermission[], visibility: UnitVisibilityConfig): AssignInput => ({
+    roles,
+    visibility,
+    assignedBy: currentUserName?.trim() || 'Admin',
+  }), [currentUserName]);
+
+  /**
+   * บันทึกตารางใหม่ขึ้นเซิร์ฟเวอร์แล้วอ่านกลับมา
+   *
+   * อ่านกลับทุกครั้งเพราะ POST นี้ลบตารางทิ้งแล้วสร้างใหม่ สิ่งที่หน้าจอคิดว่าบันทึกไป
+   * กับสิ่งที่อยู่ในฐานข้อมูลจริงต้องเป็นอันเดียวกัน ไม่ใช่เดาจาก state
+   * ล้มเหลวเมื่อไหร่ต้องบอก ไม่ใช่เงียบแล้วปล่อยให้เข้าใจว่าบันทึกแล้ว
+   */
+  const applyPermissions = async (next: AgencyProjectPermission[]): Promise<boolean> => {
+    if (!loaded) {
+      setToast({ kind: 'error', text: bi('ยังโหลดสิทธิ์ปัจจุบันไม่สำเร็จ จึงยังบันทึกไม่ได้', 'Current permissions are not loaded yet — saving is disabled') });
+      return false;
+    }
+    setSaving(true);
     try {
-      const token = getToken();
-      await fetch('/api/admin/agency-permissions', {
-        method: 'POST',
-        headers: { 
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
-        body: JSON.stringify({ permissions: newPerms })
-      });
+      await saveAgencyPermissionsToServer(next);
+      setPermissions(await loadAgencyPermissionsFromServer());
+      setToast({ kind: 'ok', text: bi('บันทึกแล้ว', 'Saved') });
+      return true;
     } catch (e) {
-      console.warn('Failed to sync permissions to backend endpoint:', e);
+      setToast({ kind: 'error', text: bi('บันทึกไม่สำเร็จ: ', 'Save failed: ') + (e as Error).message });
+      return false;
+    } finally {
+      setSaving(false);
     }
   };
+
+  useEffect(() => {
+    if (!toast) return;
+    const id = setTimeout(() => setToast(null), 4000);
+    return () => clearTimeout(id);
+  }, [toast]);
 
   const filteredAgencies = useMemo(() => {
     return agencies.filter((a) => {
@@ -126,8 +158,7 @@ export const AgencyPermissionManager: React.FC = () => {
   const handleOpenEditModal = (agency: SaleUser) => {
     setEditingAgency(agency);
     const agencyPerms = permissions.filter(p => p.agency_id === agency.id && p.status === 'active');
-    const assignedProjs = agencyPerms.map(p => p.project_id);
-    setEditProjectIds(assignedProjs.length > 0 ? assignedProjs : ['loveit']);
+    setEditProjectIds(agencyPerms.map(p => p.project_id));
 
     // Pick roles from first assigned or default
     if (agencyPerms.length > 0 && agencyPerms[0].roles) {
@@ -139,81 +170,38 @@ export const AgencyPermissionManager: React.FC = () => {
     }
   };
 
-  const handleSaveAgencyPermissions = () => {
+  const handleSaveAgencyPermissions = async () => {
     if (!editingAgency) return;
-    const agencyId = editingAgency.id;
-    let newPerms = [...permissions];
-
-    // Remove old mappings for this agency
-    newPerms = newPerms.filter(p => p.agency_id !== agencyId);
-
-    // Add new selected project permissions
-    const now = new Date().toISOString();
-    editProjectIds.forEach((projId) => {
-      newPerms.push({
-        id: `${agencyId}_${projId}`,
-        agency_id: agencyId,
-        project_id: projId,
-        status: 'active',
-        created_at: now,
-        updated_at: now,
-        assigned_by: 'Admin',
-        roles: [...editRoles],
-        unit_visibility: { ...editVisibility }
-      });
-    });
-
-    handleSyncBackend(newPerms);
-    setEditingAgency(null);
+    const ok = await applyPermissions(
+      assignProjects(permissions, editingAgency.id, editProjectIds, assignInput(editRoles, editVisibility)),
+    );
+    if (ok) setEditingAgency(null);
   };
 
-  const handleSaveBulkAssignments = () => {
-    if (selectedAgencyIds.length === 0 || bulkProjectIds.length === 0) {
-      alert('Please select at least 1 agency and 1 project.');
-      return;
-    }
-
-    bulkAssignAgencyProjects(
-      selectedAgencyIds,
-      bulkProjectIds,
-      bulkRoles,
-      bulkVisibility,
-      'Admin'
+  const handleSaveBulkAssignments = async () => {
+    if (selectedAgencyIds.length === 0 || bulkProjectIds.length === 0) return;
+    const ok = await applyPermissions(
+      bulkAssign(permissions, selectedAgencyIds, bulkProjectIds, assignInput(bulkRoles, bulkVisibility)),
     );
-
-    const updated = getAgencyProjectPermissions();
-    handleSyncBackend(updated);
-    setShowBulkModal(false);
-    setSelectedAgencyIds([]);
+    if (ok) {
+      setShowBulkModal(false);
+      setSelectedAgencyIds([]);
+    }
   };
 
   const handleToggleProjectStatus = (agencyId: string, projectId: string) => {
-    const existing = permissions.find(p => p.agency_id === agencyId && p.project_id === projectId);
-    let newPerms = [...permissions];
-
-    if (existing) {
-      const idx = newPerms.findIndex(p => p.id === existing.id);
-      newPerms[idx] = {
-        ...existing,
-        status: existing.status === 'active' ? 'disabled' : 'active',
-        updated_at: new Date().toISOString()
-      };
-    } else {
-      newPerms.push({
-        id: `${agencyId}_${projectId}`,
-        agency_id: agencyId,
-        project_id: projectId,
-        status: 'active',
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-        assigned_by: 'Admin',
-        roles: [...DEFAULT_FULL_PERMISSIONS],
-        unit_visibility: { mode: 'ALL' }
-      });
-    }
-
-    handleSyncBackend(newPerms);
+    void applyPermissions(
+      toggleProject(permissions, agencyId, projectId, assignInput([...DEFAULT_FULL_PERMISSIONS], { mode: 'ALL' })),
+    );
   };
+
+  /** ตึกที่เลือกให้เห็นได้ แต่ไม่มีอยู่ในโครงการที่เลือก — เอเจนซี่จะไม่เห็นห้องเลย */
+  const editStranded = useMemo(
+    () => strandedBuildings(catalog, editProjectIds, editVisibility.allowedBuildings ?? []),
+    [catalog, editProjectIds, editVisibility.allowedBuildings],
+  );
+  /** ตึกที่เลือกได้ในหน้าต่างแก้ไข — มาจากโครงการที่เลือกไว้จริง ไม่ใช่ A–D ตายตัวของ LOVEIT */
+  const editBuildings = useMemo(() => buildingsFor(catalog, editProjectIds), [catalog, editProjectIds]);
 
   return (
     <div className="flex-1 overflow-y-auto bg-slate-50 p-6 md:p-8 h-full">
@@ -247,6 +235,20 @@ export const AgencyPermissionManager: React.FC = () => {
           </div>
         </div>
 
+        {/* โหลดตารางปัจจุบันไม่สำเร็จ = ห้ามบันทึก เพราะการบันทึกคือการแทนที่ทั้งตาราง */}
+        {loadError && (
+          <div className="flex items-start gap-3 p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-900">
+            <AlertCircle size={18} className="mt-0.5 shrink-0" />
+            <div>
+              <div className="text-sm font-black">{bi('โหลดสิทธิ์ปัจจุบันไม่สำเร็จ — ปิดการบันทึกไว้', 'Could not load current permissions — saving is disabled')}</div>
+              <div className="text-xs font-medium mt-0.5">{loadError}</div>
+              <div className="text-[11px] font-medium mt-1 opacity-80">
+                {bi('การบันทึกจะแทนที่ตารางสิทธิ์ทั้งหมด ถ้าบันทึกทั้งที่ยังไม่รู้ของเดิม สิทธิ์ที่มีอยู่จะหายทันที', 'Saving replaces the whole table — writing without knowing the current rows would wipe existing access')}
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* SEARCH & FILTERS BAR */}
         <div className="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 flex flex-col md:flex-row items-center gap-4">
           <div className="relative flex-1 w-full">
@@ -271,8 +273,8 @@ export const AgencyPermissionManager: React.FC = () => {
               className="px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 outline-none cursor-pointer"
             >
               <option value="ALL">All Projects</option>
-              {PROJECTS.map((p) => (
-                <option key={p.id} value={p.id}>{p.name}</option>
+              {catalog.map((p) => (
+                <option key={p.id} value={p.id}>{p.label}</option>
               ))}
             </select>
           </div>
@@ -355,7 +357,7 @@ export const AgencyPermissionManager: React.FC = () => {
                       {/* ASSIGNED PROJECTS BADGES */}
                       <td className="px-6 py-4">
                         <div className="flex flex-wrap gap-1.5 max-w-md">
-                          {PROJECTS.map((proj) => {
+                          {catalog.map((proj) => {
                             const matched = agencyPerms.find((p) => p.project_id === proj.id);
                             const isActive = matched && matched.status === 'active';
 
@@ -363,14 +365,15 @@ export const AgencyPermissionManager: React.FC = () => {
                               <button
                                 key={proj.id}
                                 onClick={() => handleToggleProjectStatus(agency.id, proj.id)}
-                                className={`px-2.5 py-1 rounded-lg text-[10px] font-bold flex items-center gap-1.5 transition-all border ${
+                                disabled={!loaded || saving}
+                                className={`px-2.5 py-1 rounded-lg text-[10px] font-bold flex items-center gap-1.5 transition-all border disabled:opacity-50 disabled:cursor-not-allowed ${
                                   isActive
                                     ? 'bg-emerald-50 text-emerald-800 border-emerald-200 shadow-2xs hover:bg-emerald-100'
                                     : 'bg-slate-100 text-slate-400 border-slate-200 hover:border-slate-300'
                                 }`}
                                 title={isActive ? 'Click to Disable Access' : 'Click to Enable Access'}
                               >
-                                <span>{proj.name}</span>
+                                <span>{proj.label}</span>
                                 {isActive ? (
                                   <Check size={12} className="text-emerald-600" />
                                 ) : (
@@ -434,7 +437,9 @@ export const AgencyPermissionManager: React.FC = () => {
                 {filteredAgencies.length === 0 && (
                   <tr>
                     <td colSpan={5} className="py-12 text-center text-slate-400 font-bold">
-                      No matching agency accounts found.
+                      {agencies.length === 0
+                        ? bi('ยังไม่มีบัญชีที่ตั้งเป็นเอเจนซี่ — ตั้งได้ที่ Users & Permissions › Account › Agency', 'No account is marked as an agency yet — set it in Users & Permissions › Account › Agency')
+                        : bi('ไม่พบเอเจนซี่ที่ตรงกับที่ค้น', 'No matching agency accounts found.')}
                     </td>
                   </tr>
                 )}
@@ -471,7 +476,7 @@ export const AgencyPermissionManager: React.FC = () => {
                 1. Select Accessible Projects
               </label>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                {PROJECTS.map((proj) => {
+                {catalog.map((proj) => {
                   const isChecked = editProjectIds.includes(proj.id);
                   return (
                     <button
@@ -489,8 +494,8 @@ export const AgencyPermissionManager: React.FC = () => {
                       }`}
                     >
                       <div>
-                        <div className="font-bold text-xs">{proj.name}</div>
-                        <div className="text-[9px] uppercase font-bold text-slate-400 mt-0.5">{proj.type}</div>
+                        <div className="font-bold text-xs">{proj.label}</div>
+                        <div className="text-[9px] uppercase font-bold text-slate-400 mt-0.5">{proj.rooms} {bi('ห้อง', 'units')}</div>
                       </div>
                       <div className={`w-5 h-5 rounded-md flex items-center justify-center border ${isChecked ? 'bg-[#c9a84c] border-[#c9a84c] text-slate-900' : 'border-slate-300'}`}>
                         {isChecked && <Check size={13} strokeWidth={3} />}
@@ -596,21 +601,19 @@ export const AgencyPermissionManager: React.FC = () => {
             <div className="space-y-3 border-t border-slate-100 pt-5">
               <div className="flex items-center justify-between">
                 <label className="text-xs font-black uppercase tracking-wider text-slate-700 block">
-                  {bi('4. Building Access / เลือกตึกที่อนุญาต (ตึก A, B, C, D)', '4. Building Access (A, B, C, D)')}
+                  {bi('4. Building Access / เลือกตึกที่อนุญาต', '4. Building Access')}
                 </label>
                 <button
                   type="button"
-                  onClick={() => {
-                    const currentB = editVisibility.allowedBuildings || [];
-                    if (currentB.length === 4) {
-                      setEditVisibility({ ...editVisibility, allowedBuildings: [] });
-                    } else {
-                      setEditVisibility({ ...editVisibility, allowedBuildings: ['A', 'B', 'C', 'D'] });
-                    }
-                  }}
+                  onClick={() => setEditVisibility({
+                    ...editVisibility,
+                    allowedBuildings: (editVisibility.allowedBuildings || []).length === editBuildings.length ? [] : [...editBuildings],
+                  })}
                   className="text-[10px] font-bold text-[#c9a84c] hover:underline"
                 >
-                  {(editVisibility.allowedBuildings || []).length === 4 ? 'Clear All (All Buildings)' : bi('Select All (ตึก A-D)', 'Select All (A-D)')}
+                  {(editVisibility.allowedBuildings || []).length === editBuildings.length && editBuildings.length > 0
+                    ? bi('ล้างทั้งหมด (เห็นทุกตึก)', 'Clear All (All Buildings)')
+                    : bi('เลือกทุกตึก', 'Select All')}
                 </button>
               </div>
 
@@ -618,8 +621,25 @@ export const AgencyPermissionManager: React.FC = () => {
                 {bi('เลือกตึกที่ต้องการอนุญาตให้เอเจนซี่มองเห็น หากไม่เลือกตึกใดเลย จะสามารถเข้าถึงยูนิตได้ทุกตึก', 'Choose the buildings this agency may see. If none is selected, every building is accessible.')}
               </p>
 
+              {/* ตึกที่เลือกค้างไว้จากโครงการที่ถูกถอดออก จะทำให้เอเจนซี่ไม่เห็นห้องเลยสักห้อง */}
+              {editStranded.length > 0 && (
+                <div className="flex items-start gap-2 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-900">
+                  <AlertCircle size={14} className="mt-0.5 shrink-0" />
+                  <p className="text-[11px] font-bold">
+                    {bi('ตึกที่เลือกไว้ไม่มีอยู่ในโครงการที่เลือก: ', 'Selected buildings are not in the chosen projects: ')}
+                    {editStranded.join(', ')}
+                    {bi(' — บันทึกแบบนี้เอเจนซี่จะไม่เห็นห้องเลย', ' — saving this hides every unit from the agency')}
+                  </p>
+                </div>
+              )}
+
+              {editBuildings.length === 0 ? (
+                <p className="text-[11px] font-bold text-slate-400 p-3 rounded-xl bg-slate-50 border border-slate-200">
+                  {bi('เลือกโครงการก่อน แล้วตึกของโครงการนั้นจะขึ้นมาให้เลือก', 'Pick a project first — its buildings will appear here')}
+                </p>
+              ) : (
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                {['A', 'B', 'C', 'D'].map((bldg) => {
+                {editBuildings.map((bldg) => {
                   const allowed = editVisibility.allowedBuildings || [];
                   const isChecked = allowed.includes(bldg);
                   return (
@@ -643,9 +663,6 @@ export const AgencyPermissionManager: React.FC = () => {
                     >
                       <div>
                         <div className="text-xs font-bold">{bi('ตึก', 'Building')} {bldg}</div>
-                        <div className={`text-[9px] ${isChecked ? 'text-amber-300' : 'text-slate-400'}`}>
-                          Building {bldg}
-                        </div>
                       </div>
                       <div
                         className={`w-5 h-5 rounded flex items-center justify-center border ${
@@ -658,6 +675,7 @@ export const AgencyPermissionManager: React.FC = () => {
                   );
                 })}
               </div>
+              )}
             </div>
 
             {/* FOOTER ACTIONS */}
@@ -672,10 +690,11 @@ export const AgencyPermissionManager: React.FC = () => {
               <button
                 type="button"
                 onClick={handleSaveAgencyPermissions}
-                className="px-6 py-2.5 rounded-xl bg-slate-900 text-white font-bold text-xs hover:bg-slate-800 shadow-md transition-all flex items-center gap-2"
+                disabled={!loaded || saving}
+                className="px-6 py-2.5 rounded-xl bg-slate-900 text-white font-bold text-xs hover:bg-slate-800 shadow-md transition-all flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <Check size={14} />
-                <span>Save Project Permissions</span>
+                <span>{saving ? bi('กำลังบันทึก…', 'Saving…') : bi('บันทึกสิทธิ์โครงการ', 'Save Project Permissions')}</span>
               </button>
             </div>
           </div>
@@ -698,10 +717,21 @@ export const AgencyPermissionManager: React.FC = () => {
               </button>
             </div>
 
+            {/* หน้าต่างนี้ไม่มีช่องปรับสิทธิ์ย่อย จึงต้องบอกตรงๆ ว่ากำลังจะให้อะไร */}
+            <div className="flex items-start gap-2 p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900">
+              <AlertCircle size={14} className="mt-0.5 shrink-0" />
+              <p className="text-[11px] font-bold">
+                {bi('ให้สิทธิ์ชุดมาตรฐาน (ดู · ใบเสนอราคา · ดาวน์โหลด · จองห้อง · สร้าง Lead · ดูโปรโมชัน · อัปโหลดเอกสาร) และเห็นได้ทุกยูนิต',
+                    'Grants the standard set (view · quotation · download · reserve · create lead · promotions · upload documents) with access to every unit')}
+                {bi(' — โครงการเดิมที่ไม่ได้เลือกจะไม่ถูกถอน ปรับรายเอเจนซี่ทีหลังได้ที่ปุ่ม Edit Rights',
+                    ' — projects already assigned are kept; fine-tune per agency with Edit Rights')}
+              </p>
+            </div>
+
             <div className="space-y-2">
               <label className="text-xs font-bold text-slate-700">Select Projects to Assign</label>
               <div className="grid grid-cols-2 gap-2">
-                {PROJECTS.map((proj) => {
+                {catalog.map((proj) => {
                   const isChecked = bulkProjectIds.includes(proj.id);
                   return (
                     <button
@@ -712,7 +742,7 @@ export const AgencyPermissionManager: React.FC = () => {
                         isChecked ? 'border-amber-500 bg-amber-50 text-slate-900' : 'border-slate-200 text-slate-400'
                       }`}
                     >
-                      <span>{proj.name}</span>
+                      <span>{proj.label}</span>
                       {isChecked && <Check size={14} className="text-amber-600" />}
                     </button>
                   );
@@ -724,11 +754,26 @@ export const AgencyPermissionManager: React.FC = () => {
               <button onClick={() => setShowBulkModal(false)} className="px-4 py-2 rounded-xl text-xs font-bold border border-slate-200 text-slate-600">
                 Cancel
               </button>
-              <button onClick={handleSaveBulkAssignments} className="px-5 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold">
-                Apply Bulk Access
+              <button
+                onClick={handleSaveBulkAssignments}
+                disabled={!loaded || saving || bulkProjectIds.length === 0}
+                className="px-5 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {saving ? bi('กำลังบันทึก…', 'Saving…') : bi('ให้สิทธิ์ทั้งหมดที่เลือก', 'Apply Bulk Access')}
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {toast && (
+        <div
+          role="status"
+          className={`fixed bottom-6 right-6 z-[60] px-4 py-3 rounded-xl shadow-lg text-xs font-bold border ${
+            toast.kind === 'ok' ? 'bg-emerald-600 text-white border-emerald-700' : 'bg-rose-600 text-white border-rose-700'
+          }`}
+        >
+          {toast.text}
         </div>
       )}
     </div>

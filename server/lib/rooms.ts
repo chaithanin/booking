@@ -29,6 +29,8 @@ export interface ClientRoom {
   ImageUrl: string;
   /** รูปของ "แบบห้อง" ที่ห้องนี้ใช้ — ไม่ได้เก็บที่ห้อง แต่แนบมาให้หน้าจองใช้เป็นรูปสำรอง */
   TypeImageUrl?: string;
+  /** จำนวนห้องนอนของแบบห้องที่ห้องนี้ใช้ (0 = สตูดิโอ) — ไม่ได้เก็บที่ห้อง แต่หน้าจองใช้กรอง/ค้นหา */
+  Bedrooms?: number;
   locked_by?: string;
   lock_expires_at?: number;
 }
@@ -95,31 +97,43 @@ export function maskClientRoom(room: ClientRoom): ClientRoom {
   return { ...rest, Customer: "", Mobile: "", Sale: "", Agency: "", BookingID: "", BookingTime: "", Payment: "", ...(lock_expires_at ? { lock_expires_at } : {}) };
 }
 
+/** สิ่งที่ห้องได้จากแม่แบบของมัน */
+export interface TypeInfo {
+  imageUrl: string;
+  /** null = แม่แบบไม่ได้บอกไว้ */
+  bedrooms: number | null;
+}
+
 /**
- * ดัชนีรูปของแบบห้อง: "โครงการ::ชื่อแบบ" → url
+ * ดัชนีข้อมูลแม่แบบ: "โครงการ::ชื่อแบบ" → รูปกับจำนวนห้องนอน
  *
  * ห้องกับแบบห้องผูกกันด้วยชื่อเท่านั้น (Room.type ↔ RoomType.name) ไม่มี id เชื่อม
  * และคนละโครงการตั้งชื่อแบบซ้ำกันได้ จึงต้องใส่ชื่อโครงการเป็นส่วนหนึ่งของกุญแจ
- * ไม่งั้นรูปของอีกโครงการจะข้ามมาโผล่ที่นี่
+ * ไม่งั้นข้อมูลของอีกโครงการจะข้ามมาโผล่ที่นี่
  */
-export function indexTypeImages(types: { name: string; imageUrl: string; project: { name: string } }[]): Map<string, string> {
-  const out = new Map<string, string>();
+export function indexTypeInfo(
+  types: { name: string; imageUrl?: string | null; bedrooms?: number | null; project: { name: string } }[],
+): Map<string, TypeInfo> {
+  const out = new Map<string, TypeInfo>();
   for (const t of Array.isArray(types) ? types : []) {
-    const url = String(t?.imageUrl ?? "").trim();
     const name = String(t?.name ?? "").trim();
     const project = String(t?.project?.name ?? "").trim();
-    if (!url || !name || !project) continue;
-    out.set(`${project.toLowerCase()}::${name.toLowerCase()}`, url);
+    if (!name || !project) continue;
+    const n = Number(t?.bedrooms);
+    out.set(`${project.toLowerCase()}::${name.toLowerCase()}`, {
+      imageUrl: String(t?.imageUrl ?? "").trim(),
+      bedrooms: Number.isFinite(n) && n >= 0 ? Math.trunc(n) : null,
+    });
   }
   return out;
 }
 
-/** รูปของแบบห้องที่ห้องนี้ใช้ — "" เมื่อไม่มี */
-export function typeImageFor(room: { project: string; type: string }, index: Map<string, string>): string {
+/** ข้อมูลแม่แบบของห้องนี้ — null เมื่อหาแม่แบบไม่เจอ */
+export function typeInfoFor(room: { project: string; type: string }, index: Map<string, TypeInfo>): TypeInfo | null {
   const project = String(room?.project ?? "").trim();
   const type = String(room?.type ?? "").trim();
-  if (!project || !type) return "";
-  return index.get(`${project.toLowerCase()}::${type.toLowerCase()}`) ?? "";
+  if (!project || !type) return null;
+  return index.get(`${project.toLowerCase()}::${type.toLowerCase()}`) ?? null;
 }
 
 export function toClientRoom(r: DbRoom, opts: { public?: boolean } = {}): ClientRoom {

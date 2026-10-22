@@ -35,6 +35,21 @@ describe("checkProject", () => {
     expect(got.problemRooms[0]).toMatchObject({ room: "D112", building: "D" });
   });
 
+  it("จับแบบห้องที่จำนวนห้องนอนไม่ตรงแผ่น", () => {
+    const withBeds: PlanReference = { ...plan, types: [{ building: "D", type: "TYPE 001", sqm: 26, bedrooms: 0 }, { building: "D", type: "TYPE 009", sqm: 76, bedrooms: 2 }] };
+    const ok = checkProject(rooms, [{ ...types[0], bedrooms: 0 }, { ...types[1], bedrooms: 2 }], withBeds);
+    expect(at(ok, "typeBedrooms").ok).toBe(true);
+
+    // แบบ 2 นอนที่เหลือ 0 คือสิ่งที่เกิดขึ้นจริงเมื่อ PATCH เขียนทับด้วยค่าเริ่มต้น
+    const bad = checkProject(rooms, [{ ...types[0], bedrooms: 0 }, { ...types[1], bedrooms: 0 }], withBeds);
+    expect(at(bad, "typeBedrooms").ok).toBe(false);
+    expect(at(bad, "typeBedrooms").items).toEqual(["D · TYPE 009 0 นอน ≠ แผ่น 2"]);
+  });
+
+  it("แผ่นที่ไม่ได้บอกจำนวนห้องนอน ไม่ถือว่าผิด", () => {
+    expect(at(checkProject(rooms, types, plan), "typeBedrooms").ok).toBe(true);
+  });
+
   it("จับห้องที่หลุดจากแม่แบบ", () => {
     const got = checkProject([...rooms, { Room: "D102", Building: "D", Type: "Studio", SizeValue: 26 }], types, plan);
     expect(at(got, "roomTemplate").ok).toBe(false);

@@ -38,6 +38,7 @@ export interface Room {
   Direction?: string; // ทิศ (North / South / ...)
   ImageUrl?: string; // รูปห้อง (Project Management)
   TypeImageUrl?: string; // รูปของแบบห้องที่ห้องนี้ใช้ — เซิร์ฟเวอร์แนบมาให้ ไม่ได้เก็บที่ห้อง
+  Bedrooms?: number; // จำนวนห้องนอนของแบบห้องที่ห้องนี้ใช้ (0 = สตูดิโอ) — เซิร์ฟเวอร์แนบมาให้จากแม่แบบ
   locked_by?: string;
   lock_expires_at?: number; // Internal addition for 10-min countdown
 }

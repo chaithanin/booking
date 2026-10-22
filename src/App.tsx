@@ -22,6 +22,7 @@ import { BOOKING_FEE_STANDARD, formatCurrency, formatDisplayPrice, cn, getRoomPr
 import { resolveRoomLink } from "./lib/roomLink";
 import { indexUploadedPlans, loveitBuilding, loveitFloorPlan, loveitRoomLayoutPlan, setUploadedLoveitPlans } from "./lib/loveitPlans";
 import { formatTally, tallyFloor } from "./lib/floorCounts";
+import { filterRoomsBySearch, matchesBedroomFilter } from "./lib/roomSearch";
 import { ImageLightbox } from "./components/ImageLightbox";
 import { fetchPublicFloorPlans } from "./services/projects";
 import { getMarinaFloorMap, getMarinaPlanUrl, isMarinaRoom } from "./marina";
@@ -1518,25 +1519,9 @@ export default function App() {
     let result = visibleRooms;
 
     if (globalSearchTerm.trim()) {
-      const terms = globalSearchTerm.trim().toLowerCase().split(/[\s,]+/).filter(Boolean);
-      result = result.filter(r => 
-        terms.some(term => {
-          const roomStr = String(r.Room || "").toLowerCase();
-          const typeStr = String(r.Type || "").toLowerCase().replace(/\s+/g, '');
-          const cleanTerm = term.replace(/\s+/g, '');
-          
-          // Map '1bd' or '2bd' to '1bed' or '2bed' for matching
-          const normalizedTerm = cleanTerm.replace(/bd$/, 'bed').replace(/bedroom$/, 'bed');
-          const normalizedType = typeStr.replace(/bd$/, 'bed').replace(/bedroom$/, 'bed');
-
-          return roomStr.includes(cleanTerm) || 
-                 typeStr.includes(cleanTerm) || 
-                 normalizedType.includes(normalizedTerm);
-        })
-      );
-      // Optionally apply other filters or just return
-      // If we just return here, it bypasses Building, Floor, and Project filtering
-      return result;
+      // ค้นหาข้ามตัวกรองอื่นทั้งหมด (โครงการ ตึก ชั้น ชนิดห้อง) เพื่อให้พิมพ์เลขห้องแล้วเจอเสมอ
+      // ตัวจับคู่อยู่ใน lib/roomSearch — รู้จักทั้งรหัสห้อง ตึก+รหัสห้อง ชื่อแบบห้อง และจำนวนห้องนอน
+      return filterRoomsBySearch(result, globalSearchTerm);
     }
 
     if (activeProject === "ALL") {
@@ -1609,16 +1594,10 @@ export default function App() {
       });
     }
 
+    // ตัวกรองชนิดห้องดูที่จำนวนห้องนอน ไม่ใช่ตัวอักษรในชื่อแบบห้อง
+    // เพราะ LOVEIT เปลี่ยนชื่อแบบห้องเป็นชื่อตามแผ่น ("A · TYPE 009") ชื่อจึงไม่มีคำว่า studio/bed แล้ว
     if (filterType !== "All") {
-      result = result.filter((r) => {
-        const typeMatch = String(r.Type || "").toLowerCase().replace(/\s+/g, "");
-        switch (filterType) {
-          case "Studio": return typeMatch.includes("studio");
-          case "1 Bed": return typeMatch.includes("1bed");
-          case "2 Beds": return typeMatch.includes("2bed");
-          default: return true;
-        }
-      });
+      result = result.filter((r) => matchesBedroomFilter(r, filterType));
     }
 
     if (filterQuota !== "All") {
@@ -1651,6 +1630,17 @@ export default function App() {
 
     return result;
   }, [visibleRooms, activeProject, selectedBuilding, selectedFloor, selectedFloorRange, filterType, filterQuota, filterStatus, filterPriceRange, globalSearchTerm]);
+
+  /**
+   * ผลค้นหาคร่อมหลายโครงการไหม
+   *
+   * ช่องค้นหาตั้งใจให้ข้ามแท็บโครงการ เพื่อให้พิมพ์เลขห้องแล้วเจอไม่ว่ายืนอยู่แท็บไหน
+   * แต่ถ้าผลลัพธ์มาจากหลายโครงการแล้วยังไม่บอกชื่อโครงการ จะอ่านไม่ออกว่าห้องไหนของใคร
+   */
+  const searchSpansProjects = useMemo(() => {
+    if (!globalSearchTerm.trim()) return false;
+    return new Set(filteredRooms.map((r) => String(r.Project || "").toUpperCase().trim())).size > 1;
+  }, [filteredRooms, globalSearchTerm]);
 
   const isMarinaTab = activeProject === "other" && selectedFloor === MARINA_PROJECT_NAME;
   /** ชั้นของ Marina ในช่วงที่เลือก พร้อมจำนวนห้อง (เรียงจากชั้นล่างขึ้นบน) */
@@ -2832,8 +2822,8 @@ export default function App() {
                 <MatrixView
                   rooms={filteredRooms}
                   isOtherProject={activeProject === "other"}
-                  isLoveitProject={activeProject === "loveit"}
-                  showProjectName={activeProject === "ALL"}
+                  isLoveitProject={activeProject === "loveit" && !searchSpansProjects}
+                  showProjectName={activeProject === "ALL" || searchSpansProjects}
                   selectedRooms={selectedRooms}
                   onBuildingLocked={(b) => setLockedBuildingAlert(b)}
                   onRoomClick={(room) => {
@@ -3508,9 +3498,24 @@ export default function App() {
                           {filteredRooms.length === 0 ? (
                             <div className="flex flex-col items-center justify-center py-20 text-[#777]">
                               <Layout size={32} className="mb-4 opacity-20" />
-                              <p className="text-sm font-medium">
-                                No room data found {selectedBuilding !== "ALL" ? `for Building ${selectedBuilding}` : ''}
-                              </p>
+                              {/* ระหว่างค้นหา ตัวกรองตึก/ชั้นไม่ได้ถูกใช้ จึงต้องไม่โทษตึกที่เลือกอยู่ */}
+                              {globalSearchTerm.trim() ? (
+                                <>
+                                  <p className="text-sm font-medium">
+                                    {t("No room matches")} "{globalSearchTerm.trim()}"
+                                  </p>
+                                  <button
+                                    onClick={() => setGlobalSearchTerm("")}
+                                    className="mt-3 text-xs font-bold text-slate-600 underline underline-offset-4 hover:text-slate-900"
+                                  >
+                                    {t("Clear search")}
+                                  </button>
+                                </>
+                              ) : (
+                                <p className="text-sm font-medium">
+                                  No room data found {selectedBuilding !== "ALL" ? `for Building ${selectedBuilding}` : ''}
+                                </p>
+                              )}
                             </div>
                           ) : (
                             <div className="origin-top bg-white p-2 sm:p-4 rounded-xl" id="matrix-view-grid-container">
@@ -3566,8 +3571,8 @@ export default function App() {
                               <MatrixView
                                 rooms={filteredRooms}
                                 isOtherProject={activeProject === "other"}
-                                isLoveitProject={activeProject === "loveit"}
-                                showProjectName={activeProject === "ALL"}
+                                isLoveitProject={activeProject === "loveit" && !searchSpansProjects}
+                                showProjectName={activeProject === "ALL" || searchSpansProjects}
                                 hideHeader={true}
                                 selectedRooms={selectedRooms}
                                 onBuildingLocked={(b) =>

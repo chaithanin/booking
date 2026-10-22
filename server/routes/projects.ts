@@ -308,7 +308,7 @@ projectsRouter.get("/api/admin/projects/:id/check", view, async (req, res) => {
   });
   const result = checkProject(
     rooms.map((r) => ({ Room: r.room, Building: r.building, Floor: r.floor, Type: r.type, Status: r.status, SizeValue: r.sizeValue })),
-    p.roomTypes.map((t) => ({ name: t.name, sqm: t.sqm, bathrooms: t.bathrooms, standardPrice: t.standardPrice, imageUrl: t.imageUrl })),
+    p.roomTypes.map((t) => ({ name: t.name, sqm: t.sqm, bedrooms: t.bedrooms, bathrooms: t.bathrooms, standardPrice: t.standardPrice, imageUrl: t.imageUrl })),
     planReferenceFor(p.name),
   );
   res.json({ status: "success", data: { project: p.name, ...result } });

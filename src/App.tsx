@@ -12,6 +12,7 @@ import { MatrixView } from "./components/MatrixView";
 import { MarinaBuildingMatrix } from "./components/MarinaBuildingMatrix";
 import { MapEditor } from "./components/MapEditor";
 import { RoomManager } from "./components/RoomManager";
+import { AgencyPermissionManager } from "./components/AgencyPermissionManager";
 import { MatrixReport } from "./components/MatrixReport";
 import { QuotationModal } from "./components/QuotationModal";
 import { QuotationApprovals } from "./components/QuotationApprovals";
@@ -77,7 +78,7 @@ import {
   filterUnitsByAgencyPermission,
   AgencyProjectPermission
 } from "./services/agencyPermission";
-import { Compass, FolderKanban, Eye } from "lucide-react";
+import { Compass, FolderKanban, Eye, ShieldCheck } from "lucide-react";
 import { ProjectManagement } from "./components/projects/ProjectManagement";
 import { ProjectPlanView } from "./components/projects/ProjectPlanView";
 import { IntegrationKeys } from "./components/IntegrationKeys";
@@ -1135,9 +1136,6 @@ export default function App() {
       setSaleUser(null);
       return;
     }
-    if (saleUser?.isAgency) {
-      syncMyAgencyPermissions();
-    }
   }, [saleUser]);
   const [showGlobalQuotation, setShowGlobalQuotation] = useState(false);
   const [showQuotationList, setShowQuotationList] = useState(false);
@@ -1194,12 +1192,11 @@ export default function App() {
   const [agencyPermissionsLoaded, setAgencyPermissionsLoaded] = useState(false);
   
   useEffect(() => {
-    syncAgencyPermissionsFromFirebase()
-      .then(() => setAgencyPermissionsLoaded(true))
-      .catch((e) => {
-        console.warn('Firebase sync warning (ignored)');
-        setAgencyPermissionsLoaded(true);
-      });
+    // เอเจนซี่อ่านได้เฉพาะสิทธิ์ของตัวเอง ผู้ดูแลอ่านได้ทั้งตาราง
+    // ต้องรอให้โหลดเสร็จก่อนค่อยกรองห้อง ไม่งั้นเอเจนซี่จะเห็นหน้าว่างค้างอยู่
+    setAgencyPermissionsLoaded(false);
+    const load = saleUser?.isAgency ? syncMyAgencyPermissions(saleUser.id) : syncAgencyPermissionsFromFirebase();
+    load.catch(() => { /* ไม่มีสิทธิ์อ่านตารางรวมก็ไม่เป็นไร */ }).finally(() => setAgencyPermissionsLoaded(true));
   }, [saleUser]);
 
   // Fetch user permissions when logged in
@@ -2191,7 +2188,7 @@ export default function App() {
                                 </button>
                               )}
 
-                              {saleUser && (hasPermission("admin.users") || hasPermission("admin.agency_permissions")) && (
+                              {saleUser && hasPermission("admin.users") && (
                                 <button
                                   onClick={() => { setViewMode("user-manager"); setIsHeaderMenuOpen(false); }}
                                   className={cn(
@@ -2201,6 +2198,20 @@ export default function App() {
                                 >
                                   <Users size={14} className={viewMode === "user-manager" ? "text-emerald-500" : "text-slate-400"} />
                                   {t("Users & Permissions")}
+                                </button>
+                              )}
+
+                              {/* สิทธิ์เอเจนซี่เป็นคนละเรื่องกับสิทธิ์ผู้ใช้: กำหนดว่าบัญชีเอเจนซี่เห็นโครงการไหนและยูนิตแบบไหน */}
+                              {saleUser && hasPermission("admin.agency_permissions") && (
+                                <button
+                                  onClick={() => { setViewMode("agency-permissions"); setIsHeaderMenuOpen(false); }}
+                                  className={cn(
+                                    "px-4 py-2 text-left text-xs font-bold font-display hover:bg-slate-50 flex items-center gap-2 w-full",
+                                    viewMode === "agency-permissions" ? "bg-slate-50 text-slate-900" : "text-slate-700"
+                                  )}
+                                >
+                                  <ShieldCheck size={14} className={viewMode === "agency-permissions" ? "text-emerald-500" : "text-slate-400"} />
+                                  {t("Agency Permissions")}
                                 </button>
                               )}
 
@@ -2769,6 +2780,17 @@ export default function App() {
               >
                 {/* หน้าเดียวรวมบัญชีผู้ใช้กับสิทธิ์ — แท็บ Account โผล่เฉพาะคนที่มีสิทธิ์ admin.users */}
                 <UserPermissionManager canManageUsers={hasPermission("admin.users")} />
+              </motion.div>
+            ) : viewMode === "agency-permissions" ? (
+              <motion.div
+                key="agency-permissions"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.3, ease: "easeInOut" }}
+                className="h-full w-full bg-slate-50 overflow-hidden"
+              >
+                <AgencyPermissionManager currentUserName={saleUser?.name || saleUser?.id} />
               </motion.div>
             ) : viewMode === "quotation-approvals" ? (
               <motion.div

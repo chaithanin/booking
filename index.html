@@ -15,8 +15,52 @@
     <meta name="apple-mobile-web-app-title" content="CTN Booking" />
     <link rel="apple-touch-icon" href="/icons/icon-192.png" />
     <title>CHAITHANIN BOOKING SYSTEM</title>
+    <link rel="preload" as="image" href="/splash.webp" />
+    <!--
+      หน้าโหลดตัวแรก — ต้องอยู่ใน index.html และเขียนสไตล์ไว้ตรงนี้
+      เพราะมันต้องขึ้นตั้งแต่ก่อนที่ไฟล์ JS/CSS ของแอปจะโหลดเสร็จ ไม่งั้นผู้ใช้จะเห็นจอขาวเปล่า ๆ
+      รูปเป็นสัดส่วน 16:9 ซึ่งไม่มีทางเต็มจอได้ทุกขนาด จึงวางเป็นการ์ดกลางจอบนพื้นหลังไล่สี
+      ที่เก็บจากโทนของรูปเอง ขอบรูปจึงดูเป็นความตั้งใจ ไม่ใช่ภาพที่วางไม่พอดี
+      ตัว React มีหน้าตาเดียวกันอยู่ที่ src/components/SplashScreen.tsx (ใช้ตอนรอโหลดข้อมูลห้อง)
+      แก้ที่ไหนให้แก้อีกที่ด้วย ไม่งั้นจะเห็นภาพกระพริบตอนสลับกัน
+    -->
+    <style>
+      /* กันจอขาววาบก่อนหน้าโหลดจะวาด */
+      html { background: #efe7da; }
+      #splash {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        box-sizing: border-box;
+        background: radial-gradient(120% 90% at 25% 15%, #faf2e8 0%, #efe7da 45%, #ddd1c2 100%);
+        transition: opacity 0.45s ease;
+      }
+      #splash.is-done { opacity: 0; pointer-events: none; }
+      #splash img {
+        width: min(100%, 860px);
+        max-height: 70vh;
+        object-fit: contain;
+        border-radius: 18px;
+        box-shadow: 0 24px 60px -24px rgba(90, 70, 45, 0.35), 0 2px 8px rgba(90, 70, 45, 0.08);
+        animation: splash-breathe 2.4s ease-in-out infinite;
+      }
+      @keyframes splash-breathe {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0.82; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #splash img { animation: none; }
+      }
+    </style>
   </head>
   <body>
+    <div id="splash">
+      <img src="/splash.webp" alt="Chaithanin" />
+    </div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

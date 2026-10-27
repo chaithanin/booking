@@ -13,6 +13,7 @@ import { MarinaBuildingMatrix } from "./components/MarinaBuildingMatrix";
 import { MapEditor } from "./components/MapEditor";
 import { RoomManager } from "./components/RoomManager";
 import { AgencyPermissionManager } from "./components/AgencyPermissionManager";
+import { SplashScreen } from "./components/SplashScreen";
 import { MatrixReport } from "./components/MatrixReport";
 import { QuotationModal } from "./components/QuotationModal";
 import { QuotationApprovals } from "./components/QuotationApprovals";
@@ -1786,18 +1787,7 @@ export default function App() {
   }, [activeProject, selectedBuilding, selectedFloor]);
 
   if (isLoading) {
-    return (
-      <div className="h-screen w-full flex flex-col items-center justify-center bg-white text-slate-900">
-        <motion.div
-          animate={{ rotate: 360 }}
-          transition={{ duration: 1, repeat: Infinity, ease: "linear" }}
-          className="w-12 h-12 border-4 border-emerald-500 border-t-transparent rounded-full mb-4"
-        />
-        <p className="text-emerald-600 font-display font-bold uppercase tracking-widest text-sm">
-          Initializing System
-        </p>
-      </div>
-    );
+    return <SplashScreen />;
   }
 
   const hasPermission = (fnId: string) => {

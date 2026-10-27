@@ -6,7 +6,7 @@
  *   เครื่องที่เคยเปิดจะเห็นรูปเก่าตลอดไป จนกว่าจะล้างแคชเอง
  * - การเปิดหน้า (navigation): network-first ถ้าออฟไลน์ใช้ index.html ที่แคชไว้
  */
-const VERSION = 'v2';
+const VERSION = 'v3';
 const SHELL_CACHE = `ctn-shell-${VERSION}`;
 const ASSET_CACHE = `ctn-assets-${VERSION}`;
 const IMAGE_CACHE = `ctn-images-${VERSION}`;
@@ -14,7 +14,7 @@ const MAX_IMAGES = 120;
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(SHELL_CACHE).then((cache) => cache.addAll(['/', '/manifest.webmanifest', '/icons/icon-192.png'])).catch(() => undefined),
+    caches.open(SHELL_CACHE).then((cache) => cache.addAll(['/', '/manifest.webmanifest', '/icons/icon-192.png', '/splash.webp'])).catch(() => undefined),
   );
   self.skipWaiting();
 });

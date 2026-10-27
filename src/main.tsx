@@ -21,6 +21,19 @@ createRoot(document.getElementById('root')!).render(
   </StrictMode>,
 );
 
+/**
+ * เอาหน้าโหลดตัวแรกใน index.html ออกเมื่อ React ขึ้นแล้ว
+ *
+ * ระหว่างที่ยังรอข้อมูลห้อง App จะวาด SplashScreen ซึ่งหน้าตาเหมือนกันทับไว้ให้แทน
+ * การสลับจึงมองไม่เห็น · รอหนึ่งเฟรมก่อน เพื่อให้ React วาดเสร็จก่อนที่อันนี้จะเริ่มจาง
+ */
+requestAnimationFrame(() => {
+  const splash = document.getElementById('splash');
+  if (!splash) return;
+  splash.classList.add('is-done');
+  setTimeout(() => splash.remove(), 600);
+});
+
 // PWA: ลงทะเบียน service worker เฉพาะ production (dev ใช้ Vite HMR)
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {

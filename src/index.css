@@ -27,6 +27,18 @@
   }
 }
 
+/* หน้าโหลด — ต้องเข้าชุดกับสไตล์ที่เขียนไว้ใน index.html (ดูคำอธิบายที่นั่น) */
+.splash-breathe {
+  animation: splash-breathe 2.4s ease-in-out infinite;
+}
+@keyframes splash-breathe {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.82; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .splash-breathe { animation: none; }
+}
+
 @media print {
   @page {
     size: A4 landscape;

@@ -15,6 +15,8 @@
  *   MANGO_BASE_URL, MANGO_MAINCODE         ค่าเริ่มต้น production.re / MG1
  *   BOOKING_API_URL                        ค่าเริ่มต้น https://booking.chaithanin.com
  *   BOOKING_USER, BOOKING_PASSWORD         บัญชี Booking ที่มีสิทธิ์ room.import_export
+ *   BOOKING_TOKEN                          ใช้โทเค็นที่ล็อกอินไว้แล้วแทนรหัสผ่าน (ถ้าใส่ จะข้ามการล็อกอิน)
+ *                                          เอามาจาก DevTools › Console: localStorage.getItem("app_token")
  *   DRY_RUN=1                              ดูผลอย่างเดียว ไม่เขียน (แนะนำสำหรับรอบแรก)
  *   PROJECTS="OLYMPUS,Project LOVEIT"      จำกัดโครงการ (ชื่อฝั่ง Booking)
  *   FIELDS="price,status,layout,size"      เลือกสิ่งที่ซิงก์ (ค่าเริ่มต้น: status เท่านั้น)
@@ -29,6 +31,7 @@ import { writeFileSync } from "node:fs";
 import { createMangoClient } from "./lib/mangoClient.mjs";
 import { analyzeUnits, indexMapStatuses, mangoRowsToBooking, mapDataRows, projectCodesFor } from "./lib/mangoProbe.mjs";
 import { PRICE_MODES, SYNCABLE_FIELDS, applyMapStatuses, planRoomSync, splitUnmatched, summarizePlan } from "./lib/mangoSync.mjs";
+import { credentialProblem } from "./lib/bookingAuth.mjs";
 
 const env = (k, d = "") => (process.env[k] ?? d).trim();
 const MANGO_USER = env("MANGO_USER");
@@ -36,6 +39,7 @@ const MANGO_PASS = env("MANGO_PASS");
 const BOOKING = env("BOOKING_API_URL", "https://booking.chaithanin.com").replace(/\/$/, "");
 const BOOKING_USER = env("BOOKING_USER");
 const BOOKING_PASSWORD = env("BOOKING_PASSWORD");
+const BOOKING_TOKEN = env("BOOKING_TOKEN");
 const DRY = ["1", "true", "yes"].includes(env("DRY_RUN").toLowerCase());
 const PROJECTS = env("PROJECTS") ? env("PROJECTS").split(",").map((s) => s.trim()).filter(Boolean) : null;
 /**
@@ -58,8 +62,13 @@ const MAX_CONFLICTS = Number(env("MAX_CONFLICTS", "50"));
 /** ใช้ mapeditor/mapdata เป็นตัวตัดสินสถานะ (ปิดด้วย MAP_STATUS=0) — ชุดธุรกรรมไม่มี Holding */
 const USE_MAP_STATUS = !["0", "false", "no"].includes(env("MAP_STATUS").toLowerCase());
 
-const missing = [["MANGO_USER", MANGO_USER], ["MANGO_PASS", MANGO_PASS], ["BOOKING_USER", BOOKING_USER], ["BOOKING_PASSWORD", BOOKING_PASSWORD]].filter(([, v]) => !v).map(([k]) => k);
+const missing = [["MANGO_USER", MANGO_USER], ["MANGO_PASS", MANGO_PASS]].filter(([, v]) => !v).map(([k]) => k);
 if (missing.length) { console.error(`Missing env: ${missing.join(", ")}`); process.exit(2); }
+
+// โทเค็นหรือรหัสผ่านก็ได้ อย่างใดอย่างหนึ่ง — สคริปต์อื่นในรีโปรับโทเค็นกันหมดแล้ว
+// ตัวนี้ยังบังคับรหัสผ่านอยู่ที่เดียว ซึ่งใช้ไม่ได้เมื่อบัญชีล็อกอินผ่านหน้าเว็บอย่างเดียว
+const credProblem = credentialProblem({ token: BOOKING_TOKEN, user: BOOKING_USER, password: BOOKING_PASSWORD });
+if (credProblem) { console.error(credProblem); process.exit(2); }
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 
@@ -133,9 +142,13 @@ try {
   }
 
   // 2. Booking
-  const login = await bookingCall("/api/auth/login", { method: "POST", body: JSON.stringify({ username: BOOKING_USER, password: BOOKING_PASSWORD }) });
-  const token = login?.token;
-  if (!token) throw new Error("Booking login returned no token");
+  let token = BOOKING_TOKEN;
+  if (token) log("ใช้ BOOKING_TOKEN ที่ให้มา ไม่ได้ล็อกอินใหม่");
+  else {
+    const login = await bookingCall("/api/auth/login", { method: "POST", body: JSON.stringify({ username: BOOKING_USER, password: BOOKING_PASSWORD }) });
+    token = login?.token;
+    if (!token) throw new Error("Booking login returned no token");
+  }
   const rooms = (await bookingCall("/api/rooms", {}, token))?.data ?? [];
   log(`Booking: ${rooms.length} rooms loaded`);
 

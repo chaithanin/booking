@@ -11,6 +11,29 @@
 /** สถานะที่ถือว่า "มีการจองอยู่" ใน Booking (ถูกทับแล้วต้องรายงาน) */
 export const ACTIVE_STATUSES = ["Pending", "Waiting Payment", "Reserved", "Booked"];
 
+/**
+ * คำที่บอกว่าห้องถูกปิด ไม่ใช่ยูนิตที่ขายอยู่
+ * ครอบคลุมการสะกดผิดที่มีในข้อมูลจริง ("907 NO ACTICE", "1503 NO ACTVE")
+ * แต่ไม่ไปจับคำอย่าง "NO ACTION REQUIRED"
+ */
+const INACTIVE_MARK = /\bNO\s*ACT(IVE|ICE|VE)?\b|\bIN\s*ACTIVE\b|\bBLOCKED\b|\bMAINTENANCE\b/i;
+
+/**
+ * ห้องฝั่ง Booking ที่ถูกปิดไว้ — ดูทั้งหมายเหตุและรหัสห้อง
+ *
+ * ที่มา (2 พ.ย. 2026): Marina มีห้องที่ถูกกลืนไปกับห้องรวมแล้ว 22 ห้อง ปิดไว้ด้วยหมายเหตุ
+ * NO ACTIVE และ 7 ห้องในนั้นคนเคยทำเครื่องหมายไว้ในรหัสห้องเองด้วย ("907 NO ACTICE")
+ * ฝั่ง Mango ยังมีแถวของห้องพวกนี้อยู่ และบางแถวบอกว่า "ว่าง" (เพราะยอดขายไปอยู่ที่ห้องรวม)
+ * ถ้าปล่อยให้ซิงก์ทับ ห้องที่ขายรวมไปแล้วจะกลับมากดจองได้ = ขายซ้ำ
+ *
+ * dry run จริงจับได้ว่า "907 NO ACTICE" จะถูกเปลี่ยนจาก Booked เป็น Available
+ * จึงกันไว้ที่ planRoomSync() ไม่ใช่ไล่ใส่รายชื่อห้องในแต่ละรอบ
+ *
+ * จะเปิดห้องกลับมาขาย ให้ลบคำว่า NO ACTIVE ออกจากหมายเหตุก่อน (ตั้งใจให้ต้องทำด้วยมือ)
+ */
+export const isInactiveRoom = (room) =>
+  INACTIVE_MARK.test(String(room?.Note ?? "")) || /[\s\-–—(]+(?:NO|NOT|IN)\s*ACT/i.test(String(room?.Room ?? ""));
+
 /** ฟิลด์ที่ซิงก์ได้ (เลือกผ่าน env FIELDS) */
 export const SYNCABLE_FIELDS = ["price", "status", "layout", "size"];
 
@@ -286,6 +309,7 @@ export function planRoomSync(mangoRows, bookingRooms, opts = {}) {
   const missingInBooking = [];
   const staleCustomer = [];
   const quotaPriceDrift = [];
+  const skippedInactive = [];
   const seen = new Set();
   let unchanged = 0;
 
@@ -294,6 +318,12 @@ export function planRoomSync(mangoRows, bookingRooms, opts = {}) {
     const cur = index.get(key);
     if (!cur) { missingInBooking.push({ project: m.Project, building: m.Building, room: m.Room, type: m.Type, price: m.Price, status: m.Status }); continue; }
     seen.add(key);
+
+    // ห้องที่ถูกปิดไว้ไม่รับค่าจาก Mango เลย — ดูเหตุผลที่ isInactiveRoom()
+    if (isInactiveRoom(cur)) {
+      skippedInactive.push({ project: cur.Project, building: cur.Building, room: cur.Room, status: cur.Status, mangoStatus: m.Status || "" });
+      continue;
+    }
 
     const changed = {};
     if (fields.has("price") && m.Price !== "" && m.Price !== null && m.Price !== undefined) {
@@ -381,7 +411,7 @@ export function planRoomSync(mangoRows, bookingRooms, opts = {}) {
     if (u.changed.type || u.changed.floor) b.layout++;
     if (u.changed.size) b.size++;
   }
-  return { updates, conflicts, staleCustomer, quotaPriceDrift, missingInBooking, missingInMango, unchanged, byProject, priceMode };
+  return { updates, conflicts, staleCustomer, quotaPriceDrift, skippedInactive, missingInBooking, missingInMango, unchanged, byProject, priceMode };
 }
 
 /** สรุปสั้นๆ สำหรับ log */
@@ -391,6 +421,7 @@ export const summarizePlan = (plan) => ({
   conflicts: plan.conflicts.length,
   staleCustomer: plan.staleCustomer.length,
   quotaPriceDrift: plan.quotaPriceDrift.length,
+  skippedInactive: plan.skippedInactive.length,
   missingInBooking: plan.missingInBooking.length,
   missingInMango: plan.missingInMango.length,
 });

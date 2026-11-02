@@ -179,6 +179,12 @@ try {
   const plan = planRoomSync(mangoRows, rooms, { fields: FIELDS, priceMode: PRICE_MODE });
   const s = summarizePlan(plan);
   log(`Plan (fields: ${FIELDS.join(", ")}, price mode: ${PRICE_MODE}): update ${s.update}, unchanged ${s.unchanged}, overwrite active bookings ${s.conflicts}, stale customer data ${s.staleCustomer}, only in Mango ${s.missingInBooking}, only in Booking ${s.missingInMango}`);
+  // ห้องที่ถูกปิดไว้ (ถูกกลืนไปกับห้องรวมแล้ว) — ไม่รับค่าจาก Mango เลย ไม่งั้นจะกลับมากดจองได้
+  if (plan.skippedInactive.length) {
+    const reopen = plan.skippedInactive.filter((r) => r.mangoStatus === "Available");
+    log(`  🔒 ห้องที่ปิดไว้ ${plan.skippedInactive.length} ห้อง ไม่ถูกแตะ${reopen.length ? ` (ในนั้น ${reopen.length} ห้อง Mango บอกว่าว่าง — ถ้าไม่กันไว้จะกลับมากดจองได้)` : ""}`);
+    for (const r of plan.skippedInactive) log(`      ${r.room}: Booking ${r.status} · Mango ${r.mangoStatus || "?"}`);
+  }
   for (const [project, b] of Object.entries(plan.byProject)) log(`  ${project}: ${b.updates} rooms (price ${b.price}, status ${b.status}, size ${b.size}, layout ${b.layout})`);
   // ไม่เขียนชื่อลูกค้าลง log — Cloud Logging เก็บไว้ยาวและใครมีสิทธิ์ดู log ก็เห็นหมด
   // บอกแค่เลขที่จองก็พอให้ตามเรื่องต่อได้ ถ้าไม่มีเลขที่จองบอกแค่ว่ามีข้อมูลลูกค้าอยู่
@@ -192,6 +198,7 @@ try {
 
   if (REPORT) {
     writeFileSync(REPORT, JSON.stringify({ generatedAt: new Date().toISOString(), dryRun: DRY, fields: FIELDS, priceMode: PRICE_MODE, projects: PROJECTS, summary: s,
+      skippedInactive: plan.skippedInactive,
       mapStatus: mapInfo ? { matched: mapInfo.matched, unmatched: mapInfo.unmatched, unmatchedRows: mapInfo.unmatchedRows, corrected: mapInfo.changedStatus.length, sizeFilled: mapInfo.sizeFilled, unknownStatuses: mapInfo.unknownStatuses, skipped: mapInfo.skipped } : null, byProject: plan.byProject, conflicts: plan.conflicts, staleCustomer: plan.staleCustomer, quotaPriceDrift: plan.quotaPriceDrift, missingInBooking: plan.missingInBooking, missingInMango: plan.missingInMango, updates: plan.updates.map((u) => ({ project: u.project, building: u.building, room: u.room, changed: u.changed })) }, null, 2));
     log(`report: ${REPORT}`);
   }

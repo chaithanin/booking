@@ -400,3 +400,43 @@ describe("แยกล็อบบี้ออกจากรายงานช�
     expect(splitUnmatched(undefined, undefined)).toEqual({ sellable: [], lobby: [] });
   });
 });
+
+describe("ห้องที่ถูกปิดไว้ไม่รับค่าจาก Mango", () => {
+  /**
+   * Marina มีห้องที่ถูกกลืนไปกับห้องรวมแล้ว ปิดไว้ด้วยหมายเหตุ NO ACTIVE
+   * ฝั่ง Mango ยังมีแถวของห้องพวกนี้ และบางแถวบอกว่า "ว่าง" เพราะยอดขายไปอยู่ที่ห้องรวม
+   * dry run จริง (2 พ.ย. 2026) จับได้ว่า "907 NO ACTICE" จะถูกเปลี่ยน Booked → Available
+   */
+  const mango = (Room, Status) => ({ Project: "MARINA GOLDEN BAY VICTORIA", Building: "MGB", Room, Status, Price: "", Size: "" });
+  const booking = (Room, Status, over = {}) => ({ Project: "MARINA GOLDEN BAY VICTORIA", Building: "MGB", Room, Status, Note: "", PriceTC: 0, ...over });
+
+  it("ไม่เปิดห้องที่ปิดไว้กลับมาขาย ไม่ว่า Mango จะบอกว่าอะไร", () => {
+    for (const note of ["NO ACTIVE", "รวมเข้ากับห้อง 2024-2025 ตาม Mango | NO ACTIVE", "BLOCKED", "MAINTENANCE"]) {
+      const plan = planRoomSync([mango("2025", "Available")], [booking("2025", "Reserved", { Note: note })], { fields: ["status"] });
+      expect(plan.updates, note).toEqual([]);
+      expect(plan.skippedInactive, note).toHaveLength(1);
+      expect(plan.skippedInactive[0]).toMatchObject({ room: "2025", status: "Reserved", mangoStatus: "Available" });
+    }
+  });
+
+  it("เครื่องหมายในรหัสห้องก็กันได้ แม้หมายเหตุว่าง — เคสจริงที่ dry run จับได้", () => {
+    const plan = planRoomSync([mango("907 NO ACTICE", "Available")], [booking("907 NO ACTICE", "Booked")], { fields: ["status"] });
+    expect(plan.updates).toEqual([]);
+    expect(plan.skippedInactive).toHaveLength(1);
+  });
+
+  it("ห้องที่ปิดไว้ไม่ไปโผล่ในรายการ \"มีแต่ใน Booking\" ด้วย", () => {
+    const plan = planRoomSync([mango("2025", "Available")], [booking("2025", "Reserved", { Note: "NO ACTIVE" })], { fields: ["status"] });
+    expect(plan.missingInMango).toEqual([]);
+  });
+
+  it("ห้องปกติยังซิงก์ตามเดิม และคำว่า NO ACTION ไม่ถือว่าปิด", () => {
+    const plan = planRoomSync(
+      [mango("2026", "Available"), mango("2027", "Booked")],
+      [booking("2026", "Booked"), booking("2027", "Available", { Note: "NO ACTION REQUIRED" })],
+      { fields: ["status"] },
+    );
+    expect(plan.skippedInactive).toEqual([]);
+    expect(plan.updates.map((u) => u.room).sort()).toEqual(["2026", "2027"]);
+  });
+});

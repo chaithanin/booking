@@ -665,6 +665,60 @@ export const MANGO_TYPE_MAP = {
 const mapName = (map, value, key = String(value ?? "").trim()) => map[key] ?? map[key.toLowerCase()] ?? map[key.toUpperCase()] ?? key;
 
 /**
+ * ชื่อโครงการฝั่ง Booking ของชื่อดิบที่ Mango ส่งมา
+ *
+ * ชื่อที่ไม่มีในตารางแปลคืน**ชื่อเดิม** ไม่ใช่ชื่อที่ถูกแปลงเป็นตัวพิมพ์เล็ก — เดิมคืนตัวพิมพ์เล็ก
+ * เพราะใช้คีย์ค้นเป็นค่าสำรอง ทำให้โครงการที่ยังไม่ได้ใส่ในตาราง (เช่น Marina) ออกมาเป็น
+ * "marina golden bay victoria" แล้วตัวกรองที่เทียบตรงตัวก็หาไม่เจอสักแถว แต่ไม่มีอะไรฟ้อง
+ */
+export const bookingProjectOf = (raw) => {
+  const name = String(raw ?? "").trim();
+  return MANGO_PROJECT_MAP[name] ?? MANGO_PROJECT_MAP[name.toLowerCase()] ?? MANGO_PROJECT_MAP[name.toUpperCase()] ?? name;
+};
+
+/** เทียบชื่อโครงการแบบไม่สนตัวพิมพ์และช่องว่างซ้ำ */
+const projectKey = (v) => String(v ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+export const sameProjectName = (a, b) => projectKey(a) === projectKey(b);
+
+/**
+ * รหัสโครงการใน Mango ที่ตรงกับรายชื่อโครงการฝั่ง Booking
+ *
+ * เดิมผู้เรียกเอารหัสของ **ทุก** โครงการไปดึงผัง แล้วรวมเป็นก้อนเดียว ทั้งที่ขอมาโครงการเดียว
+ * ผลคือสองอย่าง: ยอดนับสถานะที่พิมพ์ออกมาเป็นของทั้ง Mango ไม่ใช่โครงการที่ถาม
+ * และดัชนีสำรองที่ใช้รหัสห้องล้วน ๆ ("ใครมาก่อนได้ก่อน") ทำให้ห้องรหัสซ้ำข้ามโครงการ
+ * หยิบสถานะของอีกโครงการมาใส่ได้
+ *
+ * @param {Array} studyRooms  study.rooms จาก analyzeUnits ({ project, projectCode })
+ * @param {string[]|null} onlyProjects ชื่อโครงการฝั่ง Booking · null = ทุกโครงการ
+ * @returns {{ codes: string[], matched: string[], unknown: string[], available: string[] }}
+ *          unknown = ชื่อที่ขอมาแต่ไม่มีใน Mango · available = ชื่อโครงการที่ Mango มีจริง
+ */
+export function projectCodesFor(studyRooms, onlyProjects = null) {
+  const list = Array.isArray(studyRooms) ? studyRooms : [];
+  const byName = new Map();
+  for (const r of list) {
+    const code = String(r?.projectCode ?? "").trim();
+    if (!code) continue;
+    const name = bookingProjectOf(r?.project);
+    if (!byName.has(name)) byName.set(name, new Set());
+    byName.get(name).add(code);
+  }
+  const available = [...byName.keys()].sort();
+  if (!onlyProjects?.length) return { codes: [...new Set(list.map((r) => String(r?.projectCode ?? "").trim()).filter(Boolean))], matched: available, unknown: [], available };
+
+  const codes = new Set();
+  const matched = [];
+  const unknown = [];
+  for (const want of onlyProjects) {
+    const hit = available.find((name) => sameProjectName(name, want));
+    if (!hit) { unknown.push(want); continue; }
+    matched.push(hit);
+    for (const c of byName.get(hit)) codes.add(c);
+  }
+  return { codes: [...codes], matched, unknown, available };
+}
+
+/**
  * รหัสห้องแบบ Booking: คอนโดใช้เลขห้องตามเดิม (ระบบนำเข้าจะเติมรหัสตึกให้เองเมื่อเลขซ้ำข้ามตึก)
  * วิลล่า Lumina "PLOT 7" → "L7"
  */
@@ -686,9 +740,9 @@ export function mangoRowsToBooking(previewRows, opts = {}) {
   const skipped = { unmappedProject: 0, noRoom: 0, otherProject: 0 };
   for (const r of previewRows) {
     const rawProject = String(r.Project ?? r.project ?? "").trim();
-    const project = mapName(MANGO_PROJECT_MAP, rawProject, rawProject.toLowerCase());
+    const project = bookingProjectOf(rawProject);
     if (project === rawProject && !Object.values(MANGO_PROJECT_MAP).includes(project)) skipped.unmappedProject++;
-    if (onlyProjects && !onlyProjects.includes(project)) { skipped.otherProject++; continue; }
+    if (onlyProjects?.length && !onlyProjects.some((p) => sameProjectName(p, project))) { skipped.otherProject++; continue; }
     const room = mangoRoomCode(project, r.Room ?? r.room);
     if (!room) { skipped.noRoom++; continue; }
     const building = mapName(MANGO_BUILDING_MAP, r.Building ?? r.building, String(r.Building ?? r.building ?? "").trim().toUpperCase());

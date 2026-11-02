@@ -27,7 +27,7 @@
  */
 import { writeFileSync } from "node:fs";
 import { createMangoClient } from "./lib/mangoClient.mjs";
-import { analyzeUnits, indexMapStatuses, mangoRowsToBooking, mapDataRows } from "./lib/mangoProbe.mjs";
+import { analyzeUnits, indexMapStatuses, mangoRowsToBooking, mapDataRows, projectCodesFor } from "./lib/mangoProbe.mjs";
 import { PRICE_MODES, SYNCABLE_FIELDS, applyMapStatuses, planRoomSync, splitUnmatched, summarizePlan } from "./lib/mangoSync.mjs";
 
 const env = (k, d = "") => (process.env[k] ?? d).trim();
@@ -92,7 +92,15 @@ try {
   /** ชื่ออาคารที่ mapdata ใช้จริง — เก็บออกมานอกบล็อกเพื่อใช้ในรายงานหลังโหลดห้องจาก Booking */
   let mapBuildings = [];
   if (USE_MAP_STATUS) {
-    const codes = [...new Set(study.rooms.map((r) => String(r.projectCode ?? "").trim()).filter(Boolean))];
+    // ดึงผังเฉพาะโครงการที่ขอมา — ดึงทุกโครงการแล้วรวมกันทำให้ยอดนับสถานะเป็นของทั้ง Mango
+    // และห้องรหัสซ้ำข้ามโครงการหยิบสถานะของอีกโครงการมาใส่ได้
+    const picked = projectCodesFor(study.rooms, PROJECTS);
+    if (picked.unknown.length) {
+      log(`⚠ ไม่พบโครงการใน Mango: ${picked.unknown.join(", ")}`);
+      log(`   ชื่อโครงการที่ Mango มี: ${picked.available.join(" · ") || "(ไม่มี)"}`);
+    }
+    if (PROJECTS && !picked.matched.length) throw new Error("ไม่มีโครงการที่ขอมาตรงกับ Mango สักรายการ — หยุดไว้ก่อน ไม่งั้นจะรายงานว่า \"ตรงกันหมด\" ทั้งที่ไม่ได้เทียบอะไรเลย");
+    const codes = picked.codes;
     const merged = { byBuildingCode: new Map(), byCode: new Map(), sizeByBuildingCode: new Map(), sizeByCode: new Map(), buildings: [], tally: {}, rows: 0 };
     for (const code of codes) {
       try {
@@ -115,7 +123,7 @@ try {
       mapBuildings = merged.buildings;
       mangoRows = mapInfo.rows;
       log(`Mango map: ${merged.rows} units, matched ${mapInfo.matched}, unmatched ${mapInfo.unmatched}, status corrected ${mapInfo.changedStatus.length}, size available ${mapInfo.sizeFilled}`);
-      log(`  สถานะที่ Mango ส่งมา: ${Object.entries(merged.tally).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k}=${v}`).join(", ") || "(ไม่มี)"}`);
+      log(`  สถานะที่ Mango ส่งมา${PROJECTS ? ` (${picked.matched.join(", ")})` : ""}: ${Object.entries(merged.tally).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k}=${v}`).join(", ") || "(ไม่มี)"}`);
       if (Object.keys(mapInfo.unknownStatuses).length) {
         log(`  ⚠ สถานะที่ยังไม่รู้จัก ${Object.entries(mapInfo.unknownStatuses).map(([k, v]) => `"${k}"=${v}`).join(", ")} — ${mapInfo.skipped.length} ห้องจะไม่ถูกซิงก์สถานะ (ไม่เดา) เพิ่มค่าเหล่านี้ลง MANGO_MAP_STATUS เมื่อยืนยันความหมายแล้ว`);
       }

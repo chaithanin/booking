@@ -566,3 +566,11 @@ describe("ชื่อโครงการที่มีอักขระม�
     expect(rows[0].Project).toBe("MARINA GOLDEN BAY VICTORIA");
   });
 });
+
+describe("ชื่อตึกของ Marina", () => {
+  it("Mango เรียก VICTORIA ส่วน Booking เก็บเป็น MGB — ต้องแปลงให้จับคู่ได้", async () => {
+    const { mangoRowsToBooking } = await import("./mangoProbe.mjs");
+    const { rows } = mangoRowsToBooking([{ Project: "Marina Golden Bay", Building: "VICTORIA", Room: "601", Status: "0" }]);
+    expect(rows[0]).toMatchObject({ Project: "MARINA GOLDEN BAY VICTORIA", Building: "MGB", Room: "601" });
+  });
+});

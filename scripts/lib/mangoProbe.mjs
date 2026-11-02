@@ -660,6 +660,10 @@ export const MANGO_BUILDING_MAP = {
   BLISSLOVE: "LUMINA",
   COSMICA: "LUMINA",
   AUPHORIA: "LUMINA",
+  // Marina (MG3): Mango เรียกตึกว่า VICTORIA ส่วน Booking เก็บเป็น MGB
+  // เลขห้องตรงกันทุกห้อง ต่างแค่ชื่อตึก ซึ่งอยู่ในกุญแจจับคู่ ก่อนหน้านี้จึง
+  // จับคู่ได้ 18 ห้องจาก ~700 และรายงานออกมาเหมือนข้อมูลสองฝั่งไม่เกี่ยวกันเลย
+  VICTORIA: "MGB",
 };
 
 /** แบบห้องภาษาไทยของ Mango → ชื่อประเภทที่ Booking ใช้ */

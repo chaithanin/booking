@@ -1,0 +1,247 @@
+import { describe, expect, it } from "vitest";
+import { INACTIVE_NOTE } from "../../server/lib/rooms";
+import { ACTIVE_STATUSES } from "./mangoSync.mjs";
+import {
+  CLOSED_NOTE, CLOSED_STATUS, appendNote, holdsBooking, isMergedCode, mergedParts,
+  patchOperations, planBuildingRenames, planMergedUnits, quotaPrices, summarizeMergePlan,
+} from "./mangoMerge.mjs";
+
+/** ห้องฝั่ง Booking แบบย่อ — ใส่เฉพาะช่องที่แผนใช้ */
+const room = (over = {}) => ({
+  id: `id-${over.Room ?? "x"}`, version: 1,
+  Project: "MARINA GOLDEN BAY VICTORIA", Building: "MGB", Floor: "20",
+  Room: "2024", Status: "Available", Size: "35", SizeValue: 35,
+  Price: 3000000, PriceTC: 3000000, PriceFQ: 3240000, PriceTQ: 3000000,
+  Type: "1 Bedroom", Note: "", Customer: "", Mobile: "", BookingID: "",
+  ...over,
+});
+/** แถวฝั่ง Mango หลังผ่าน mangoRowsToBooking() + applyMapStatuses() */
+const mango = (over = {}) => ({
+  Project: "MARINA GOLDEN BAY VICTORIA", Building: "MGB", Floor: "20",
+  Room: "2024-2025", Type: "2 Bedroom", Price: 7000000, Size: 72, Status: "Booked",
+  ...over,
+});
+
+describe("mergedParts", () => {
+  it("แยกรหัสห้องรวมเป็นเลขห้องย่อย", () => {
+    expect(mergedParts("2024-2025")).toEqual(["2024", "2025"]);
+    expect(mergedParts("4501-4502-4503")).toEqual(["4501", "4502", "4503"]);
+    expect(mergedParts("A4501-4502-4503")).toEqual(["4501", "4502", "4503"]);
+    expect(mergedParts(" 622 - 623 ")).toEqual(["622", "623"]);
+  });
+  it("ห้องเดี่ยวคืนตัวเดียว", () => {
+    expect(mergedParts("1706")).toEqual(["1706"]);
+    expect(mergedParts("A1706")).toEqual(["1706"]);
+    expect(mergedParts("")).toEqual([]);
+    expect(isMergedCode("1706")).toBe(false);
+    expect(isMergedCode("2024-2025")).toBe(true);
+  });
+  it("ขีดที่ไม่ได้คั่นเลขห้องไม่ใช่ห้องรวม", () => {
+    // "B-12" เป็นรูปแบบเลขห้อง ไม่ใช่สองห้องรวมกัน — เดาผิดแล้วจะไปปิดห้องที่ไม่มีอยู่
+    expect(isMergedCode("B-12")).toBe(false);
+    expect(isMergedCode("12-A")).toBe(false);
+    // เลขซ้ำกันเองก็ไม่ใช่ห้องรวม
+    expect(isMergedCode("2024-2024")).toBe(false);
+  });
+});
+
+describe("การ \"ปิด\" ห้องที่ถูกกลืน", () => {
+  it("สถานะที่ใช้ปิดต้องไม่ใช่สถานะที่กดจองได้", () => {
+    // หน้าจองให้กดเลือกได้เฉพาะ Available กับ Waiting Payment (src/App.tsx)
+    expect(["Available", "Waiting Payment"]).not.toContain(CLOSED_STATUS);
+    expect(ACTIVE_STATUSES).toContain(CLOSED_STATUS);
+  });
+  it("คำในหมายเหตุต้องตรงกับที่เซิร์ฟเวอร์ใช้ตัดสินว่าห้องปิด", () => {
+    // ถ้าคำไม่ตรง unifiedStatus() จะไม่คืน NO_ACTIVE แล้วรายงานจะนับห้องนี้เป็น "จอง"
+    expect(CLOSED_NOTE).toBe(INACTIVE_NOTE);
+  });
+});
+
+describe("appendNote", () => {
+  it("เติมต่อท้ายและไม่ซ้ำ", () => {
+    expect(appendNote("", "NO ACTIVE")).toBe("NO ACTIVE");
+    expect(appendNote("ห้องมุม", "NO ACTIVE")).toBe("ห้องมุม | NO ACTIVE");
+    expect(appendNote("ห้องมุม | NO ACTIVE", "NO ACTIVE")).toBe("ห้องมุม | NO ACTIVE");
+    expect(appendNote("no active", "NO ACTIVE")).toBe("no active");
+  });
+  it("ไม่เกินความยาวที่ API รับ (2000 ตัวอักษร)", () => {
+    const long = "ก".repeat(1995);
+    expect(appendNote(long, "NO ACTIVE")).toBe(long);
+  });
+});
+
+describe("holdsBooking", () => {
+  it("ดูทั้งสถานะและข้อมูลลูกค้า", () => {
+    expect(holdsBooking(room({ Status: "Available" }))).toBe(false);
+    expect(holdsBooking(room({ Status: "Booked" }))).toBe(true);
+    expect(holdsBooking(room({ Status: "Reserved" }))).toBe(true);
+    expect(holdsBooking(room({ Status: "Available", BookingID: "BK-1" }))).toBe(true);
+    expect(holdsBooking(room({ Status: "Available", Customer: "คุณเอ" }))).toBe(true);
+  });
+});
+
+describe("quotaPrices", () => {
+  it("ratio คงส่วนต่างโควตาเดิมไว้", () => {
+    // FQ เดิมสูงกว่า TC 8% → FQ ใหม่ต้องยังสูงกว่า TC ใหม่ 8%
+    const p = quotaPrices(room(), 7000000, "ratio");
+    expect(p).toEqual({ PriceTC: 7000000, PriceFQ: 7560000, PriceTQ: 7000000 });
+  });
+  it("all เท่ากันหมด · tc เขียนเฉพาะราคาหลัก", () => {
+    expect(quotaPrices(room(), 7000000, "all")).toEqual({ PriceTC: 7000000, PriceFQ: 7000000, PriceTQ: 7000000 });
+    expect(quotaPrices(room(), 7000000, "tc")).toEqual({ PriceTC: 7000000 });
+  });
+  it("ปัดเป็นจำนวนเต็มบาท", () => {
+    expect(quotaPrices(room({ PriceFQ: 3000000 }), 7000000.5, "ratio").PriceTC).toBe(7000001);
+  });
+});
+
+describe("planBuildingRenames", () => {
+  const rooms = [
+    room({ Room: "622", Building: "VICTORIA" }),
+    room({ Room: "927", Building: "MGB" }),
+    room({ Room: "101", Building: "VICTORIA", Project: "OLYMPUS" }),
+  ];
+  it("แก้เฉพาะโครงการที่ระบุ และคืนห้องชุดใหม่ที่แก้แล้ว", () => {
+    const { changes, rooms: after } = planBuildingRenames(rooms, { VICTORIA: "MGB" }, { project: "MARINA GOLDEN BAY VICTORIA" });
+    expect(changes).toHaveLength(1);
+    expect(changes[0]).toMatchObject({ room: "622", from: "VICTORIA", to: "MGB" });
+    expect(after.map((r) => r.Building)).toEqual(["MGB", "MGB", "VICTORIA"]);
+  });
+  it("ไม่มีอะไรต้องแก้ก็ไม่แก้", () => {
+    expect(planBuildingRenames([room({ Building: "MGB" })], { VICTORIA: "MGB" }).changes).toEqual([]);
+  });
+});
+
+describe("planMergedUnits", () => {
+  const opts = { project: "MARINA GOLDEN BAY VICTORIA" };
+
+  it("รวมคู่: เก็บห้องแรก เปลี่ยนรหัสเป็นรหัสรวม เอาขนาด/ราคาจาก Mango แล้วปิดห้องที่สอง", () => {
+    const plan = planMergedUnits([mango()], [room({ Room: "2024" }), room({ Room: "2025" })], opts);
+    expect(plan.units).toHaveLength(1);
+    const u = plan.units[0];
+    expect(u.code).toBe("2024-2025");
+    expect(u.keep.room).toBe("2024");
+    expect(u.keep.body).toMatchObject({ Room: "2024-2025", Size: 72, PriceTC: 7000000, PriceFQ: 7560000 });
+    expect(u.close).toHaveLength(1);
+    expect(u.close[0].room).toBe("2025");
+    expect(u.close[0].body).toEqual({ Status: CLOSED_STATUS });
+    expect(u.close[0].noteAdd).toContain(CLOSED_NOTE);
+    expect(summarizeMergePlan(plan)).toMatchObject({ units: 1, close: 1, conflicts: 0 });
+  });
+
+  it("รวมสามห้องได้", () => {
+    const plan = planMergedUnits(
+      [mango({ Room: "4501-4502-4503", Size: 108, Price: 10500000 })],
+      ["4501", "4502", "4503"].map((r) => room({ Room: r })), opts,
+    );
+    expect(plan.units[0].keep.body.Room).toBe("4501-4502-4503");
+    expect(plan.units[0].close.map((c) => c.room)).toEqual(["4502", "4503"]);
+  });
+
+  it("เก็บห้องที่ถือการจองไว้ ไม่ใช่ห้องแรก — ข้อมูลลูกค้าจะได้ไม่ไปค้างบนห้องที่ปิด", () => {
+    const plan = planMergedUnits(
+      [mango()],
+      [room({ Room: "2024" }), room({ Room: "2025", Status: "Booked", Customer: "คุณเอ", BookingID: "BK-9" })],
+      opts,
+    );
+    expect(plan.units[0].keep.room).toBe("2025");
+    expect(plan.units[0].keep.heldBooking).toBe(true);
+    expect(plan.units[0].close.map((c) => c.room)).toEqual(["2024"]);
+  });
+
+  it("มีการจองค้างสองห้อง → ไม่เดา รายงานให้คนตัดสิน", () => {
+    const plan = planMergedUnits(
+      [mango()],
+      [room({ Room: "2024", Status: "Booked", BookingID: "BK-1" }), room({ Room: "2025", Status: "Reserved", BookingID: "BK-2" })],
+      opts,
+    );
+    expect(plan.units).toEqual([]);
+    expect(plan.conflicts[0]).toMatchObject({ reason: "two-bookings", code: "2024-2025" });
+  });
+
+  it("Booking รวมไว้แล้ว → ไม่ต้องทำอะไร", () => {
+    const plan = planMergedUnits([mango()], [room({ Room: "2024-2025" })], opts);
+    expect(plan.units).toEqual([]);
+    expect(plan.alreadyMerged[0]).toMatchObject({ code: "2024-2025", room: "2024-2025" });
+  });
+
+  it("มีทั้งห้องรวมและห้องย่อย → ข้อมูลซ้ำกันเอง ไม่แตะ", () => {
+    const plan = planMergedUnits([mango()], [room({ Room: "2024-2025" }), room({ Room: "2025" })], opts);
+    expect(plan.units).toEqual([]);
+    expect(plan.conflicts[0]).toMatchObject({ reason: "duplicate" });
+  });
+
+  it("Booking ไม่มีห้องย่อยเลย → รายงานอย่างเดียว ไม่สร้างห้องใหม่", () => {
+    const plan = planMergedUnits([mango()], [room({ Room: "3101" })], opts);
+    expect(plan.units).toEqual([]);
+    expect(plan.notInBooking[0]).toMatchObject({ code: "2024-2025", parts: ["2024", "2025"] });
+  });
+
+  it("มีห้องย่อยไม่ครบ → รวมจากที่มี และบอกว่าขาดห้องไหน", () => {
+    const plan = planMergedUnits([mango({ Room: "4501-4502-4503" })], [room({ Room: "4501" }), room({ Room: "4503" })], opts);
+    expect(plan.units[0].keep.body.Room).toBe("4501-4502-4503");
+    expect(plan.units[0].missingParts).toEqual(["4502"]);
+    expect(plan.units[0].close.map((c) => c.room)).toEqual(["4503"]);
+  });
+
+  it("Mango ไม่ส่งขนาด/ราคามา → ไม่เขียนทับด้วยค่าว่าง", () => {
+    const plan = planMergedUnits([mango({ Size: "", Price: 0 })], [room({ Room: "2024" }), room({ Room: "2025" })], opts);
+    expect(plan.units[0].keep.body).toEqual({ Room: "2024-2025" });
+  });
+
+  it("ห้องเดี่ยวของ Mango ไม่เข้าแผนนี้", () => {
+    const plan = planMergedUnits([mango({ Room: "2024" })], [room({ Room: "2024" })], opts);
+    expect(summarizeMergePlan(plan)).toMatchObject({ units: 0, alreadyMerged: 0, conflicts: 0, notInBooking: 0 });
+  });
+
+  it("ไม่แตะโครงการอื่น", () => {
+    const plan = planMergedUnits(
+      [mango({ Project: "OLYMPUS" })],
+      [room({ Room: "2024", Project: "OLYMPUS" }), room({ Room: "2025", Project: "OLYMPUS" })],
+      opts,
+    );
+    expect(plan.units).toEqual([]);
+  });
+
+  it("ชื่ออาคารไม่ตรงแต่รหัสห้องไม่ซ้ำในโครงการ ก็ยังจับคู่ได้", () => {
+    const plan = planMergedUnits([mango()], [room({ Room: "2024", Building: "VICTORIA" }), room({ Room: "2025" })], opts);
+    expect(plan.units[0].keep.room).toBe("2024");
+  });
+});
+
+describe("patchOperations", () => {
+  const plan = planMergedUnits([mango()], [room({ Room: "2024", Note: "ห้องมุม" }), room({ Room: "2025" })], { project: "MARINA GOLDEN BAY VICTORIA" });
+
+  it("ปิดห้องที่ถูกกลืนก่อน แล้วจึงเปลี่ยนรหัสห้องที่เก็บไว้", () => {
+    const ops = patchOperations({ units: plan.units });
+    expect(ops.map((o) => o.kinds[0])).toEqual(["close", "merge"]);
+    expect(ops[0].body.Status).toBe(CLOSED_STATUS);
+    expect(ops[0].body.Note).toBe("รวมเข้ากับห้อง 2024-2025 ตาม Mango | NO ACTIVE");
+    expect(ops[1].body.Room).toBe("2024-2025");
+    expect(ops[1].body.Note).toBe("ห้องมุม | รวมห้อง 2024+2025 เป็นยูนิตเดียวตาม Mango");
+  });
+
+  it("ห้องเดียวที่ต้องทั้งเปลี่ยนชื่ออาคารและรวมห้อง ได้คำสั่งเดียว", () => {
+    // สองคำสั่งต่อห้องจะชน 409 เพราะ version ขยับไปแล้วหลังคำสั่งแรก
+    const ops = patchOperations({ units: plan.units, buildingChanges: [{ id: "id-2024", version: 1, project: "P", room: "2024", from: "VICTORIA", to: "MGB" }] });
+    expect(ops).toHaveLength(2);
+    const keep = ops.find((o) => o.id === "id-2024");
+    expect(keep.kinds.sort()).toEqual(["building", "merge"]);
+    expect(keep.body).toMatchObject({ Room: "2024-2025", Building: "MGB" });
+  });
+
+  it("ห้องที่ไม่มีอะไรเติมในหมายเหตุ ไม่ส่งช่อง Note ไปด้วย", () => {
+    const ops = patchOperations({ buildingChanges: [{ id: "id-622", version: 3, project: "P", room: "622", from: "VICTORIA", to: "MGB" }] });
+    expect(ops).toEqual([{ id: "id-622", version: 3, label: "P/VICTORIA/622", body: { Building: "MGB" }, kinds: ["building"], order: 2 }]);
+  });
+
+  it("รันซ้ำไม่เติมหมายเหตุซ้ำ", () => {
+    const already = planMergedUnits(
+      [mango()],
+      [room({ Room: "2024", Note: "ห้องมุม | รวมห้อง 2024+2025 เป็นยูนิตเดียวตาม Mango" }), room({ Room: "2025" })],
+      { project: "MARINA GOLDEN BAY VICTORIA" },
+    );
+    const ops = patchOperations({ units: already.units });
+    expect(ops.find((o) => o.kinds.includes("merge")).body.Note).toBeUndefined();
+  });
+});

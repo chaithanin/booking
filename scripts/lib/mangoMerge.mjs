@@ -130,6 +130,19 @@ export function quotaPrices(room, price, mode = "ratio") {
   return { PriceTC: to };
 }
 
+/**
+ * ตัวอักษรนำหน้ารหัสห้อง เช่น "A819" → "A" · "2024" → ""
+ *
+ * LOVEIT ใช้รหัสแบบ A819 / B1201 (ตัวอักษรคือตึก) ส่วน Mango เก็บรหัสห้องรวมเป็น
+ * "819-820" เฉยๆ ถ้าเอามาใช้ตรงๆ ห้องรวมจะกลายเป็นห้องเดียวในโครงการที่ไม่มีตัวอักษรนำหน้า
+ * ผิดจากห้องอื่นทั้งโครงการ และหลุดลำดับเวลาเรียง (compareRoomCodes เรียงตามคำนำหน้าก่อน)
+ *
+ * จึงคงตัวอักษรของห้องที่เก็บไว้ → "A819-820" ซึ่งยังจับคู่กับ Mango ได้
+ * เพราะ comparableCode() ตัดตัวอักษรนำหน้าออกทั้งสองฝั่งอยู่แล้ว
+ * โครงการที่รหัสห้องเป็นตัวเลขล้วน (Marina) ไม่มีคำนำหน้า ผลจึงเหมือนเดิมทุกประการ
+ */
+export const codePrefix = (code) => (String(code ?? "").trim().toUpperCase().match(/^[A-Z]+/) ?? [""])[0];
+
 /** คีย์ค้นห้อง: โครงการ + อาคาร + รหัสห้องแบบเทียบได้ (ชื่ออาคารต้องถูกแปลงให้ตรงกันมาก่อน) */
 const keyOf = (project, building, room) =>
   `${txt(project).toLowerCase()}::${txt(building).toUpperCase()}::${comparableCode(room)}`;
@@ -297,14 +310,16 @@ export function planMergedUnits(mangoRows, bookingRooms, opts = {}) {
     const keepEntry = withData[0] ?? holders[0] ?? present[0];
     const keep = keepEntry.room;
     const absorb = present.filter((f) => f.room.id !== keep.id).map((f) => f.room);
+    /** รหัสที่จะเขียนลงห้องจริง — คงตัวอักษรตึกของห้องที่เก็บไว้ (LOVEIT: A819 → A819-820) */
+    const newCode = `${codePrefix(keep.Room)}${combined}`;
 
     // ขนาดและราคาจาก Mango — ไม่มีก็ไม่เขียน (ไม่เดา) แต่รายงานไว้
     const size = numOf(m.Size);
     const price = numOf(m.Price);
-    const keepBody = { Room: combined, ...sizePriceBody(m, keep, priceMode) };
+    const keepBody = { Room: newCode, ...sizePriceBody(m, keep, priceMode) };
 
     units.push({
-      project: keep.Project, building: keep.Building, code: combined, parts,
+      project: keep.Project, building: keep.Building, code: newCode, parts,
       mango: { size, price, status: txt(m.Status) || null, type: txt(m.Type) || null },
       missingParts: missing,
       sharedSale,
@@ -316,14 +331,14 @@ export function planMergedUnits(mangoRows, bookingRooms, opts = {}) {
         body: keepBody,
         // ข้อความที่จะ "เติม" ลงหมายเหตุ (ไม่ใช่ทับ) — รวมเป็นหมายเหตุจริงที่ patchOperations()
         note: keep.Note ?? "",
-        noteAdd: [`รวมห้อง ${parts.join("+")} เป็นยูนิตเดียวตาม Mango`],
+        noteAdd: [`รวมห้อง ${present.map((f) => f.room.Room).join("+")} เป็นยูนิตเดียวตาม Mango`],
         before: { size: numOf(keep.SizeValue ?? keep.Size), priceTC: numOf(keep.PriceTC ?? keep.Price) },
       },
       close: absorb.map((r) => ({
         id: r.id, version: r.version, room: r.Room, status: r.Status,
         body: { Status: CLOSED_STATUS },
         note: r.Note ?? "",
-        noteAdd: [`รวมเข้ากับห้อง ${combined} ตาม Mango`, CLOSED_NOTE],
+        noteAdd: [`รวมเข้ากับห้อง ${newCode} ตาม Mango`, CLOSED_NOTE],
       })),
     });
   }

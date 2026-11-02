@@ -4,7 +4,7 @@ import { ACTIVE_STATUSES } from "./mangoSync.mjs";
 import {
   CLOSED_NOTE, CLOSED_STATUS, SELLABLE_STATUSES, appendNote, codeMarkedInactive, hasCustomerData,
   holdsBooking, isMergedCode, mergedParts, patchOperations, planBuildingRenames, planMergedUnits,
-  planOrphanClosures, quotaPrices, saleFingerprint, summarizeMergePlan,
+  planOrphanClosures, quotaPrices, saleFingerprint, sizePriceBody, summarizeMergePlan,
 } from "./mangoMerge.mjs";
 
 /** ห้องฝั่ง Booking แบบย่อ — ใส่เฉพาะช่องที่แผนใช้ */
@@ -200,10 +200,25 @@ describe("planMergedUnits", () => {
     expect(plan.units[0].keep.hasCustomerData).toBe(true);
   });
 
-  it("Booking รวมไว้แล้ว → ไม่ต้องทำอะไร", () => {
+  it("Booking รวมไว้แล้วและขนาด/ราคาตรงกัน → ไม่ต้องทำอะไร", () => {
+    const whole = room({ Room: "2024-2025", Size: "72", SizeValue: 72, PriceTC: 7000000, Price: 7000000 });
+    const plan = planMergedUnits([mango()], [whole], opts);
+    expect(plan.units).toEqual([]);
+    expect(plan.align).toEqual([]);
+    expect(plan.alreadyMerged[0]).toMatchObject({ code: "2024-2025", room: "2024-2025" });
+  });
+
+  it("Booking รวมไว้แล้วแต่ขนาด/ราคายังเป็นของห้องเดี่ยว → แก้เฉพาะสองช่องนั้น", () => {
+    // ไม่ต้องรันตัวซิงก์ทั้งโครงการ ซึ่งจะแตะราคาทุกห้องที่ต่างกัน (Marina 213 ห้อง)
     const plan = planMergedUnits([mango()], [room({ Room: "2024-2025" })], opts);
     expect(plan.units).toEqual([]);
-    expect(plan.alreadyMerged[0]).toMatchObject({ code: "2024-2025", room: "2024-2025" });
+    expect(plan.alreadyMerged).toEqual([]);
+    expect(plan.align).toHaveLength(1);
+    expect(plan.align[0].body).toEqual({ Size: 72, PriceTC: 7000000, PriceFQ: 7560000, PriceTQ: 7000000 });
+    expect(plan.align[0].body.Room).toBeUndefined();
+    const ops = patchOperations({ align: plan.align });
+    expect(ops[0].kinds).toEqual(["align"]);
+    expect(ops[0].body.Note).toBeUndefined();
   });
 
   it("มีทั้งห้องรวมและห้องย่อย → ข้อมูลซ้ำกันเอง ไม่แตะ", () => {
@@ -350,5 +365,25 @@ describe("planOrphanClosures", () => {
     for (const st of SELLABLE_STATUSES) {
       expect(planOrphanClosures([r({ Room: "1409 NO ACTIVE", Status: st })], { project: P }).close[0].body.Status).toBe(CLOSED_STATUS);
     }
+  });
+});
+
+
+describe("sizePriceBody", () => {
+  const cur = room({ Size: "36", SizeValue: 36, PriceTC: 3000000, Price: 3000000, PriceFQ: 3240000, PriceTQ: 3000000 });
+
+  it("ค่าตรงกันอยู่แล้วไม่เขียน", () => {
+    expect(sizePriceBody({ Size: 36, Price: 3000000 }, cur)).toEqual({});
+  });
+  it("ต่างกันไม่ถึงเกณฑ์ไม่เขียน (0.01 ตร.ม. · 1 บาท)", () => {
+    expect(sizePriceBody({ Size: 36.005, Price: 3000000.4 }, cur)).toEqual({});
+  });
+  it("Mango ไม่ส่งค่ามาไม่เขียน", () => {
+    expect(sizePriceBody({ Size: "", Price: 0 }, cur)).toEqual({});
+    expect(sizePriceBody({}, cur)).toEqual({});
+  });
+  it("ต่างกันจริงเขียนเฉพาะช่องที่ต่าง", () => {
+    expect(sizePriceBody({ Size: 72, Price: 3000000 }, cur)).toEqual({ Size: 72 });
+    expect(sizePriceBody({ Size: 36, Price: 7000000 }, cur)).toEqual({ PriceTC: 7000000, PriceFQ: 7560000, PriceTQ: 7000000 });
   });
 });

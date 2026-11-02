@@ -170,14 +170,15 @@ try {
   const bld = planBuildingRenames(rooms, BUILDING_RENAME, { project: PROJECT });
   const plan = planMergedUnits(mangoRows, bld.rooms, { project: PROJECT, priceMode: PRICE_MODE });
   const orphans = CLOSE_ORPHANS ? planOrphanClosures(bld.rooms, { project: PROJECT }) : { close: [], alreadyClosed: [] };
-  const ops = patchOperations({ buildingChanges: bld.changes, units: plan.units, orphanClosures: orphans.close });
+  const ops = patchOperations({ buildingChanges: bld.changes, units: plan.units, align: plan.align, orphanClosures: orphans.close });
   const s = summarizeMergePlan(plan);
 
   log("");
   log(`แผน (โครงการ ${PROJECT}, PRICE_MODE=${PRICE_MODE})`);
   log(`  เปลี่ยนชื่ออาคาร ${bld.changes.length} ห้อง · รวมเป็นยูนิตเดียว ${s.units} ยูนิต (เปลี่ยนรหัส ${s.rename} ห้อง + ปิด ${s.close} ห้อง)`);
   log(`  ปิดห้องที่ถูกกลืนไปก่อนหน้านี้แต่ยังปิดไม่สนิท ${orphans.close.length} ห้อง (ปิดสนิทอยู่แล้ว ${orphans.alreadyClosed.length} ห้อง)`);
-  log(`  Mango รวมไว้แล้วและ Booking ตรงกันอยู่ ${s.alreadyMerged} ยูนิต · ต้องให้คนตัดสิน ${s.conflicts} ยูนิต · Booking ไม่มีห้องเลย ${s.notInBooking} ยูนิต`);
+  log(`  ยูนิตที่รวมไว้แล้วแต่ขนาด/ราคายังไม่ตรง Mango ${s.align} ยูนิต · ตรงกันอยู่แล้วทุกอย่าง ${s.alreadyMerged} ยูนิต`);
+  log(`  ต้องให้คนตัดสิน ${s.conflicts} ยูนิต · Booking ไม่มีห้องเลย ${s.notInBooking} ยูนิต`);
   log(`  รวมคำสั่งที่จะยิง ${ops.length} ห้อง`);
 
   if (bld.changes.length) {
@@ -202,6 +203,16 @@ try {
     }
   }
 
+  if (plan.align.length) {
+    log("");
+    log(`  ยูนิตที่รวมไว้แล้ว แต่ขนาด/ราคายังเป็นของห้องเดี่ยว (แก้เฉพาะสองช่องนี้ ไม่แตะอย่างอื่น):`);
+    for (const a of plan.align) {
+      const sz = a.body.Size === undefined ? "ตรงแล้ว" : `${a.before.size ?? "—"} → ${a.body.Size}`;
+      const pr = a.body.PriceTC === undefined ? "ตรงแล้ว" : `${money(a.before.priceTC)} → ${money(a.body.PriceTC)}`;
+      log(`    ${a.room}: ขนาด ${sz} ตร.ม. · ราคา ${pr} บาท`);
+    }
+  }
+
   if (orphans.close.length) {
     log("");
     log(`  ห้องที่ถูกกลืนไปก่อนหน้านี้แล้ว (รหัสห้องมีคำว่า NO ACTIVE) แต่ยังปิดไม่สนิท ${orphans.close.length} ห้อง:`);
@@ -222,14 +233,14 @@ try {
     log(`  ℹ Mango มีห้องรวมที่ Booking ไม่มีห้องย่อยเลย ${plan.notInBooking.length} ยูนิต (ไม่สร้างห้องใหม่ให้): ${plan.notInBooking.map((n) => n.code).join(", ")}`);
   }
   if (plan.alreadyMerged.length) {
-    log(`  ℹ รวมไว้ตรงกันอยู่แล้ว ${plan.alreadyMerged.length} ยูนิต: ${plan.alreadyMerged.map((a) => a.room).join(", ")}`);
+    log(`  ℹ รวมไว้และตรงกันทุกอย่างแล้ว ${plan.alreadyMerged.length} ยูนิต: ${plan.alreadyMerged.map((a) => a.room).join(", ")}`);
   }
 
   if (REPORT) {
     writeFileSync(REPORT, JSON.stringify({
       generatedAt: new Date().toISOString(), apply: APPLY, project: PROJECT, priceMode: PRICE_MODE,
       buildingRename: BUILDING_RENAME, closedStatus: CLOSED_STATUS, closedNote: CLOSED_NOTE,
-      summary: s, buildingChanges: bld.changes, units: plan.units, conflicts: plan.conflicts,
+      summary: s, buildingChanges: bld.changes, units: plan.units, align: plan.align, conflicts: plan.conflicts,
       orphanClosures: orphans.close, orphanAlreadyClosed: orphans.alreadyClosed,
       alreadyMerged: plan.alreadyMerged, notInBooking: plan.notInBooking,
       operations: ops.map((o) => ({ room: o.label, kinds: o.kinds, body: o.body })),

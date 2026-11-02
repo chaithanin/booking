@@ -210,6 +210,7 @@ export function planMergedUnits(mangoRows, bookingRooms, opts = {}) {
   };
 
   const units = [];
+  const align = [];
   const alreadyMerged = [];
   const conflicts = [];
   const notInBooking = [];
@@ -238,7 +239,17 @@ export function planMergedUnits(mangoRows, bookingRooms, opts = {}) {
         });
         continue;
       }
-      alreadyMerged.push({ project: m.Project, building: m.Building, code: combined, room: whole.Room, status: whole.Status });
+      // รหัสห้องตรงแล้ว แต่ขนาด/ราคาอาจยังเป็นของห้องเดี่ยว — ปรับให้ตรง Mango ด้วย
+      // ทำที่นี่แทนการรันตัวซิงก์ทั้งโครงการ เพราะตัวซิงก์จะแตะราคาทุกห้องที่ต่างกัน (Marina 213 ห้อง)
+      // ส่วนที่ผู้ดูแลระบบสั่งคือ "ขนาดราคาเอาจาก Mango" ของ **ห้องที่รวมแล้ว** เท่านั้น
+      const body = sizePriceBody(m, whole, priceMode);
+      const entry = {
+        project: m.Project, building: whole.Building, code: combined, room: whole.Room, status: whole.Status,
+        mango: { size: numOf(m.Size), price: numOf(m.Price), status: txt(m.Status) || null },
+        before: { size: numOf(whole.SizeValue ?? whole.Size), priceTC: numOf(whole.PriceTC ?? whole.Price) },
+      };
+      if (Object.keys(body).length) align.push({ ...entry, id: whole.id, version: whole.version, body });
+      else alreadyMerged.push(entry);
       continue;
     }
 
@@ -275,9 +286,7 @@ export function planMergedUnits(mangoRows, bookingRooms, opts = {}) {
     // ขนาดและราคาจาก Mango — ไม่มีก็ไม่เขียน (ไม่เดา) แต่รายงานไว้
     const size = numOf(m.Size);
     const price = numOf(m.Price);
-    const keepBody = { Room: combined };
-    if (size !== null && size > 0) keepBody.Size = size;
-    if (price !== null && price > 0) Object.assign(keepBody, quotaPrices(keep, price, priceMode));
+    const keepBody = { Room: combined, ...sizePriceBody(m, keep, priceMode) };
 
     units.push({
       project: keep.Project, building: keep.Building, code: combined, parts,
@@ -304,7 +313,25 @@ export function planMergedUnits(mangoRows, bookingRooms, opts = {}) {
     });
   }
 
-  return { units, alreadyMerged, conflicts, notInBooking };
+  return { units, align, alreadyMerged, conflicts, notInBooking };
+}
+
+/**
+ * ช่องขนาด/ราคาที่ต้องเขียน เมื่อเทียบกับค่าที่ห้องมีอยู่แล้ว
+ * Mango ไม่ส่งค่ามา หรือค่าตรงกันอยู่แล้ว → ไม่เขียนช่องนั้น (ไม่เดา ไม่ทำให้ version ขยับเปล่าๆ)
+ * เกณฑ์ "เท่ากัน" เดียวกับ planRoomSync(): พื้นที่ต่างไม่ถึง 0.01 ตร.ม. · ราคาต่างไม่ถึง 1 บาท
+ */
+export function sizePriceBody(mangoRow, room, priceMode = "ratio") {
+  const body = {};
+  const size = numOf(mangoRow?.Size);
+  const curSize = numOf(room?.SizeValue ?? room?.Size);
+  if (size !== null && size > 0 && (curSize === null || Math.abs(size - curSize) >= 0.01)) body.Size = size;
+  const price = numOf(mangoRow?.Price);
+  const curTC = numOf(room?.PriceTC ?? room?.Price);
+  if (price !== null && price > 0 && (curTC === null || Math.abs(Math.round(price) - curTC) >= 1)) {
+    Object.assign(body, quotaPrices(room, price, priceMode));
+  }
+  return body;
 }
 
 /**
@@ -315,7 +342,7 @@ export function planMergedUnits(mangoRows, bookingRooms, opts = {}) {
  * ลำดับสำคัญ: **ปิดห้องที่ถูกกลืนก่อน** แล้วจึงเปลี่ยนรหัสห้องที่เก็บไว้
  * ถ้าทำกลับกันแล้วคำสั่งปิดพลาด จะเหลือห้องที่ยังเปิดขายคู่กับยูนิตรวม = เสี่ยงขายซ้ำ
  */
-export function patchOperations({ buildingChanges = [], units = [], orphanClosures = [] } = {}) {
+export function patchOperations({ buildingChanges = [], units = [], align = [], orphanClosures = [] } = {}) {
   const ops = new Map();
   /**
    * @param entry {{id, version, body, note?, noteAdd?}} ส่วนของแผนที่จะเขียนลงห้องนี้
@@ -341,6 +368,9 @@ export function patchOperations({ buildingChanges = [], units = [], orphanClosur
   for (const u of units) {
     add(u.keep, `${u.project}/${u.building}/${u.keep.room}`, "merge", 1);
   }
+  for (const a of align) {
+    add(a, `${a.project}/${a.building}/${a.room}`, "align", 1);
+  }
   for (const b of buildingChanges) {
     add({ id: b.id, version: b.version, body: { Building: b.to } }, `${b.project}/${b.from}/${b.room}`, "building", 2);
   }
@@ -359,6 +389,7 @@ export const summarizeMergePlan = (plan) => ({
   rename: plan.units.length,
   close: plan.units.reduce((s, u) => s + u.close.length, 0),
   sharedSale: plan.units.filter((u) => u.sharedSale).length,
+  align: plan.align.length,
   alreadyMerged: plan.alreadyMerged.length,
   conflicts: plan.conflicts.length,
   notInBooking: plan.notInBooking.length,

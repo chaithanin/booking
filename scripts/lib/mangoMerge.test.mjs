@@ -2,8 +2,9 @@ import { describe, expect, it } from "vitest";
 import { INACTIVE_NOTE } from "../../server/lib/rooms";
 import { ACTIVE_STATUSES } from "./mangoSync.mjs";
 import {
-  CLOSED_NOTE, CLOSED_STATUS, appendNote, holdsBooking, isMergedCode, mergedParts,
-  patchOperations, planBuildingRenames, planMergedUnits, quotaPrices, summarizeMergePlan,
+  CLOSED_NOTE, CLOSED_STATUS, SELLABLE_STATUSES, appendNote, codeMarkedInactive, hasCustomerData,
+  holdsBooking, isMergedCode, mergedParts, patchOperations, planBuildingRenames, planMergedUnits,
+  planOrphanClosures, quotaPrices, saleFingerprint, summarizeMergePlan,
 } from "./mangoMerge.mjs";
 
 /** ห้องฝั่ง Booking แบบย่อ — ใส่เฉพาะช่องที่แผนใช้ */
@@ -149,7 +150,7 @@ describe("planMergedUnits", () => {
     expect(plan.units[0].close.map((c) => c.room)).toEqual(["2024"]);
   });
 
-  it("มีการจองค้างสองห้อง → ไม่เดา รายงานให้คนตัดสิน", () => {
+  it("ใบจองคนละรายสองห้อง → ไม่เดา รายงานให้คนตัดสิน", () => {
     const plan = planMergedUnits(
       [mango()],
       [room({ Room: "2024", Status: "Booked", BookingID: "BK-1" }), room({ Room: "2025", Status: "Reserved", BookingID: "BK-2" })],
@@ -157,6 +158,46 @@ describe("planMergedUnits", () => {
     );
     expect(plan.units).toEqual([]);
     expect(plan.conflicts[0]).toMatchObject({ reason: "two-bookings", code: "2024-2025" });
+    // ไม่พิมพ์ชื่อลูกค้าออกรายงาน บอกแค่เลขที่จอง
+    expect(plan.conflicts[0].detail).toContain("BK-1");
+  });
+
+  it("ใบจองใบเดียวกันกระจายอยู่ทุกห้อง → รวมได้ ใบจองไม่หาย", () => {
+    // ยูนิตที่ขายรวมไปแล้วมักถูกบันทึกเป็นใบจองใบเดียวกระจายอยู่ทุกห้องย่อย
+    const sale = { Status: "Booked", Customer: "คุณเอ", Mobile: "081-234-5678", BookingID: "BK-7" };
+    const plan = planMergedUnits(
+      [mango({ Room: "4501-4502-4503" })],
+      ["4501", "4502", "4503"].map((r) => room({ Room: r, ...sale })),
+      opts,
+    );
+    expect(plan.conflicts).toEqual([]);
+    expect(plan.units).toHaveLength(1);
+    expect(plan.units[0].sharedSale).toBe(true);
+    expect(plan.units[0].keep.room).toBe("4501");
+    expect(plan.units[0].close.map((c) => c.room)).toEqual(["4502", "4503"]);
+    expect(summarizeMergePlan(plan)).toMatchObject({ units: 1, sharedSale: 1 });
+  });
+
+  it("ไม่ว่างเพราะตัวซิงก์เขียนสถานะไว้เฉยๆ (ไม่มีข้อมูลลูกค้า) → รวมได้ ไม่มีอะไรต้องรักษา", () => {
+    const plan = planMergedUnits(
+      [mango({ Room: "4601-4602-4603" })],
+      ["4601", "4602", "4603"].map((r) => room({ Room: r, Status: "Reserved" })),
+      opts,
+    );
+    expect(plan.conflicts).toEqual([]);
+    expect(plan.units[0].keep.room).toBe("4601");
+    expect(plan.units[0].sharedSale).toBe(false);
+  });
+
+  it("มีข้อมูลลูกค้าห้องเดียว → เก็บห้องนั้น ไม่ถือเป็นใบจองซ้อน", () => {
+    const plan = planMergedUnits(
+      [mango()],
+      [room({ Room: "2024", Status: "Reserved" }), room({ Room: "2025", Status: "Booked", BookingID: "BK-3" })],
+      opts,
+    );
+    expect(plan.conflicts).toEqual([]);
+    expect(plan.units[0].keep.room).toBe("2025");
+    expect(plan.units[0].keep.hasCustomerData).toBe(true);
   });
 
   it("Booking รวมไว้แล้ว → ไม่ต้องทำอะไร", () => {
@@ -243,5 +284,71 @@ describe("patchOperations", () => {
     );
     const ops = patchOperations({ units: already.units });
     expect(ops.find((o) => o.kinds.includes("merge")).body.Note).toBeUndefined();
+  });
+});
+
+
+describe("saleFingerprint / hasCustomerData", () => {
+  it("เบอร์โทรที่เขียนต่างรูปแบบถือเป็นใบเดียวกัน", () => {
+    expect(saleFingerprint(room({ Mobile: "081-234-5678", BookingID: "bk-1" })))
+      .toBe(saleFingerprint(room({ Mobile: "0812345678", BookingID: "BK-1" })));
+  });
+  it("สถานะไม่ว่างเฉยๆ ไม่ใช่ข้อมูลลูกค้า", () => {
+    expect(hasCustomerData(room({ Status: "Booked" }))).toBe(false);
+    expect(hasCustomerData(room({ BookingID: "BK-1" }))).toBe(true);
+  });
+});
+
+describe("codeMarkedInactive", () => {
+  it("จับรหัสห้องที่คนทำเครื่องหมายไว้ รวมถึงที่สะกดผิดในข้อมูลจริง", () => {
+    for (const c of ["1409 NO ACTIVE", "2005- NO ACTIVE", "2203 -NO ACTIVE", "907 NO ACTICE", "1503 NO ACTVE", "622 (NOT ACTIVE)"]) {
+      expect(codeMarkedInactive(c), c).toBe(true);
+    }
+  });
+  it("ไม่จับรหัสห้องปกติ", () => {
+    for (const c of ["1409", "2024-2025", "4501-4502-4503", "A115", ""]) expect(codeMarkedInactive(c), c).toBe(false);
+  });
+});
+
+describe("planOrphanClosures", () => {
+  const P = "MARINA GOLDEN BAY VICTORIA";
+  const r = (over) => room({ Project: P, ...over });
+
+  it("ห้องที่ทำเครื่องหมายไว้ในรหัสห้องแต่สถานะยังขายได้ → ปิดให้สนิท", () => {
+    // เครื่องหมายในรหัสห้องไม่มีโค้ดส่วนไหนอ่าน หน้าจองดูแต่สถานะ จึงยังกดจองได้
+    const plan = planOrphanClosures([r({ Room: "1409 NO ACTIVE", Status: "Available", Note: "" })], { project: P });
+    expect(plan.close).toHaveLength(1);
+    expect(plan.close[0].body).toEqual({ Status: CLOSED_STATUS });
+    expect(plan.close[0].noteAdd).toEqual([CLOSED_NOTE]);
+    expect(plan.close[0].sellable).toBe(true);
+  });
+
+  it("สถานะปิดอยู่แล้วแต่หมายเหตุยังไม่มีคำว่า NO ACTIVE → เติมหมายเหตุอย่างเดียว", () => {
+    // ไม่มีคำนี้ในหมายเหตุ unifiedStatus() จะไม่คืน NO_ACTIVE แล้วรายงานจะนับห้องนี้เป็น "จอง"
+    const plan = planOrphanClosures([r({ Room: "1409 NO ACTIVE", Status: "Reserved", Note: "ห้องมุม" })], { project: P });
+    expect(plan.close[0].body).toEqual({});
+    const ops = patchOperations({ orphanClosures: plan.close });
+    expect(ops[0].body).toEqual({ Note: "ห้องมุม | NO ACTIVE" });
+  });
+
+  it("ปิดสนิทอยู่แล้วไม่แตะ", () => {
+    const plan = planOrphanClosures([r({ Room: "1409 NO ACTIVE", Status: "Reserved", Note: "NO ACTIVE" })], { project: P });
+    expect(plan.close).toEqual([]);
+    expect(plan.alreadyClosed).toHaveLength(1);
+  });
+
+  it("ห้องปกติไม่เกี่ยว แม้สถานะว่าง", () => {
+    expect(planOrphanClosures([r({ Room: "1409", Status: "Available" })], { project: P }).close).toEqual([]);
+  });
+
+  it("ไม่แตะโครงการอื่น", () => {
+    expect(planOrphanClosures([r({ Room: "1409 NO ACTIVE", Project: "OLYMPUS" })], { project: P }).close).toEqual([]);
+  });
+
+  it("สถานะที่ถือว่ายังขายได้ตรงกับที่หน้าจองยอมให้กด", () => {
+    expect(SELLABLE_STATUSES).toEqual(["Available", "Waiting Payment"]);
+    for (const st of SELLABLE_STATUSES) {
+      expect(planOrphanClosures([r({ Room: "1409 NO ACTIVE", Status: st })], { project: P }).close[0].body.Status).toBe(CLOSED_STATUS);
+    }
   });
 });

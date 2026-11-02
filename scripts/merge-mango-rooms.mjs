@@ -44,7 +44,7 @@ import { applyMapStatuses } from "./lib/mangoSync.mjs";
 import { credentialProblem, mangoCredentialProblem } from "./lib/bookingAuth.mjs";
 import {
   CLOSED_NOTE, CLOSED_STATUS, DEFAULT_MAX_ROOMS, DEFAULT_MAX_UNITS,
-  patchOperations, planBuildingRenames, planMergedUnits, summarizeMergePlan,
+  SELLABLE_STATUSES, patchOperations, planBuildingRenames, planMergedUnits, planOrphanClosures, summarizeMergePlan,
 } from "./lib/mangoMerge.mjs";
 
 const env = (k, d = "") => (process.env[k] ?? d).trim();
@@ -63,6 +63,8 @@ const CONFIRM_PHRASE = "รวมห้องตาม Mango";
 const MAX_UNITS = Number(env("MAX_UNITS", String(DEFAULT_MAX_UNITS)));
 const MAX_ROOMS = Number(env("MAX_ROOMS", String(DEFAULT_MAX_ROOMS)));
 const REPORT = env("REPORT");
+/** ปิดห้องที่ถูกกลืนไปก่อนหน้านี้แต่ยังปิดไม่สนิท (รหัสห้องมีคำว่า NO ACTIVE) — ปิดด้วย CLOSE_ORPHANS=0 */
+const CLOSE_ORPHANS = !["0", "false", "no"].includes(env("CLOSE_ORPHANS").toLowerCase());
 /** ชื่ออาคารที่ต้องแก้ให้ตรงกับ Mango — ค่าเริ่มต้นเป็นเคสของ Marina ปิดด้วย BUILDING_RENAME=none */
 function parseBuildingRename(raw) {
   if (raw.toLowerCase() === "none") return {};
@@ -82,6 +84,7 @@ const BUILDING_RENAME = parseBuildingRename(env("BUILDING_RENAME"));
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 const money = (n) => (n === null || n === undefined ? "—" : Number(n).toLocaleString("en-US"));
+const SELLABLE_LABEL = SELLABLE_STATUSES.join(" / ");
 
 const mangoProblem = mangoCredentialProblem({ user: MANGO_USER, password: MANGO_PASS });
 if (mangoProblem) { console.error(mangoProblem); process.exit(2); }
@@ -166,12 +169,14 @@ try {
   // 3. แผน — แก้ชื่ออาคารก่อน แล้วจับคู่ห้องรวมบนชื่ออาคารที่แก้แล้ว
   const bld = planBuildingRenames(rooms, BUILDING_RENAME, { project: PROJECT });
   const plan = planMergedUnits(mangoRows, bld.rooms, { project: PROJECT, priceMode: PRICE_MODE });
-  const ops = patchOperations({ buildingChanges: bld.changes, units: plan.units });
+  const orphans = CLOSE_ORPHANS ? planOrphanClosures(bld.rooms, { project: PROJECT }) : { close: [], alreadyClosed: [] };
+  const ops = patchOperations({ buildingChanges: bld.changes, units: plan.units, orphanClosures: orphans.close });
   const s = summarizeMergePlan(plan);
 
   log("");
   log(`แผน (โครงการ ${PROJECT}, PRICE_MODE=${PRICE_MODE})`);
   log(`  เปลี่ยนชื่ออาคาร ${bld.changes.length} ห้อง · รวมเป็นยูนิตเดียว ${s.units} ยูนิต (เปลี่ยนรหัส ${s.rename} ห้อง + ปิด ${s.close} ห้อง)`);
+  log(`  ปิดห้องที่ถูกกลืนไปก่อนหน้านี้แต่ยังปิดไม่สนิท ${orphans.close.length} ห้อง (ปิดสนิทอยู่แล้ว ${orphans.alreadyClosed.length} ห้อง)`);
   log(`  Mango รวมไว้แล้วและ Booking ตรงกันอยู่ ${s.alreadyMerged} ยูนิต · ต้องให้คนตัดสิน ${s.conflicts} ยูนิต · Booking ไม่มีห้องเลย ${s.notInBooking} ยูนิต`);
   log(`  รวมคำสั่งที่จะยิง ${ops.length} ห้อง`);
 
@@ -191,8 +196,20 @@ try {
       log(`        ขนาด ${k.before.size ?? "—"} → ${u.mango.size ?? "ไม่เปลี่ยน (Mango ไม่ส่งมา)"} ตร.ม. · ราคา ${money(k.before.priceTC)} → ${u.mango.price ? money(Math.round(u.mango.price)) : "ไม่เปลี่ยน (Mango ไม่ส่งมา)"} บาท`);
       log(`        ปิดห้อง ${u.close.map((c) => `${c.room} (${c.status} → ${CLOSED_STATUS})`).join(", ") || "(ไม่มี)"}`);
       log(`        สถานะยูนิตนี้ที่ Mango: ${u.mango.status ?? "?"} · แบบห้องที่ Mango: ${u.mango.type ?? "?"} (สคริปต์นี้ไม่แก้แบบห้องและไม่แก้สถานะ)`);
+      // ยูนิตที่ขายรวมไปแล้วมักบันทึกเป็นใบจองใบเดียวกระจายอยู่ทุกห้องย่อย — บอกให้เห็นว่าเป็นกรณีนั้น
+      if (u.sharedSale) log(`        ℹ ทุกห้องในยูนิตนี้เป็นใบจองเดียวกัน (${u.holders.map((h) => `${h.room}=${h.status}`).join(", ")}) การรวมไม่ทำให้ใบจองหาย`);
       if (u.missingParts.length) log(`        ⚠ Booking ไม่มีห้อง ${u.missingParts.join(", ")} — รวมจากห้องที่มีเท่านั้น`);
     }
+  }
+
+  if (orphans.close.length) {
+    log("");
+    log(`  ห้องที่ถูกกลืนไปก่อนหน้านี้แล้ว (รหัสห้องมีคำว่า NO ACTIVE) แต่ยังปิดไม่สนิท ${orphans.close.length} ห้อง:`);
+    for (const o of orphans.close) {
+      const why = [o.sellable ? `สถานะยังขายได้ (${o.status}) → ${CLOSED_STATUS}` : null, !o.noteMarked ? `หมายเหตุยังไม่มีคำว่า ${CLOSED_NOTE}` : null].filter(Boolean).join(" · ");
+      log(`    ${o.room}: ${why}`);
+    }
+    log(`    เครื่องหมายในรหัสห้องไม่มีโค้ดส่วนไหนอ่าน — หน้าจองดูแต่สถานะ จึงยังกดจองได้ถ้าสถานะเป็น ${SELLABLE_LABEL}`);
   }
 
   if (plan.conflicts.length) {
@@ -213,6 +230,7 @@ try {
       generatedAt: new Date().toISOString(), apply: APPLY, project: PROJECT, priceMode: PRICE_MODE,
       buildingRename: BUILDING_RENAME, closedStatus: CLOSED_STATUS, closedNote: CLOSED_NOTE,
       summary: s, buildingChanges: bld.changes, units: plan.units, conflicts: plan.conflicts,
+      orphanClosures: orphans.close, orphanAlreadyClosed: orphans.alreadyClosed,
       alreadyMerged: plan.alreadyMerged, notInBooking: plan.notInBooking,
       operations: ops.map((o) => ({ room: o.label, kinds: o.kinds, body: o.body })),
     }, null, 2));

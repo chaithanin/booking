@@ -33,6 +33,9 @@ export const CLOSED_STATUS = "Reserved";
 /** คำที่ทำให้ unifiedStatus() คืน NO_ACTIVE — ต้องตรงกับ INACTIVE_NOTE ใน server/lib/rooms.ts */
 export const CLOSED_NOTE = "NO ACTIVE";
 
+/** สถานะที่หน้าจองยอมให้กดเลือกได้ (src/App.tsx, RoomDetailsModal) — "ปิดห้อง" คือพาออกจากสองค่านี้ */
+export const SELLABLE_STATUSES = ["Available", "Waiting Payment"];
+
 /**
  * ค่าเริ่มต้นของ MAX_* ในตัวรัน (กันแผนบานปลาย ไม่ใช่เป้าหมาย)
  * Marina รอบแรก: 11 ยูนิต · แก้ห้องทั้งหมด 44 ห้อง (รวมห้อง 26 + แก้ชื่ออาคาร 18) เผื่อไว้เล็กน้อย
@@ -68,8 +71,26 @@ export const isMergedCode = (code) => mergedParts(code).length > 1;
 /** ห้องนี้มีการจอง/ข้อมูลลูกค้าค้างอยู่ไหม — ใช้เลือกว่าจะเก็บห้องไหนไว้เป็นยูนิตรวม */
 export function holdsBooking(room) {
   if (ACTIVE_STATUSES.includes(txt(room?.Status))) return true;
-  return !!(txt(room?.Customer) || txt(room?.Mobile) || txt(room?.BookingID));
+  return hasCustomerData(room);
 }
+
+/** ห้องนี้มีข้อมูลลูกค้าจริงไหม (ไม่ใช่แค่สถานะที่ตัวซิงก์เขียนไว้) */
+export const hasCustomerData = (room) => !!(txt(room?.Customer) || txt(room?.Mobile) || txt(room?.BookingID));
+
+/**
+ * ลายนิ้วมือของใบจอง — ใช้ตัดสินว่าห้องหลายห้องเป็น "การขายครั้งเดียวกัน" หรือคนละราย
+ * ไม่พิมพ์ชื่อลูกค้าออก log ที่ไหน ใช้แค่เทียบกันเอง
+ */
+export const saleFingerprint = (room) =>
+  [txt(room?.BookingID).toUpperCase(), txt(room?.Customer).toLowerCase(), txt(room?.Mobile).replace(/\D/g, "")].join("::");
+
+/**
+ * รหัสห้องที่ถูกทำเครื่องหมายว่าไม่ขายแล้ว เช่น "1409 NO ACTIVE", "2005- NO ACTIVE"
+ * ครอบคลุมการสะกดผิดที่พบในข้อมูลจริงด้วย ("907 NO ACTICE", "NO ACTVE")
+ * กว้างกว่า INACTIVE_SUFFIX ใน server/lib/rooms.ts เพราะตัวนั้นใช้กับ "ชื่อโครงการ" ที่สะกดมาตรฐานกว่า
+ */
+export const MARKED_INACTIVE_CODE = /[\s\-–—(]+(?:NO|NOT|IN)\s*ACT/i;
+export const codeMarkedInactive = (code) => MARKED_INACTIVE_CODE.test(String(code ?? ""));
 
 /** เติมข้อความลงหมายเหตุแบบไม่ซ้ำ และไม่ให้ยาวเกินขอบเขตของ API (2000 ตัวอักษร) */
 export function appendNote(current, ...additions) {
@@ -127,6 +148,37 @@ export function planBuildingRenames(rooms, renames = {}, opts = {}) {
     renamed.push({ ...r, Building: to });
   }
   return { changes, rooms: renamed };
+}
+
+/**
+ * ห้องที่ "ถูกกลืนไปแล้ว" ตามรหัสห้อง แต่ยังปิดไม่สนิท
+ *
+ * ที่มา: Marina มีห้อง 7 ห้องที่คนเคยทำเครื่องหมายไว้ในรหัสห้องเอง ("1409 NO ACTIVE",
+ * "2005- NO ACTIVE", "907 NO ACTICE") เพราะถูกรวมไปกับห้องข้างๆ แล้ว
+ * แต่เครื่องหมายอยู่แค่ในรหัสห้อง ซึ่ง**ไม่มีโค้ดส่วนไหนอ่าน** — หน้าจองดูแต่ `Status`
+ * และรายงานดู `Note` ผ่าน unifiedStatus() ห้องพวกนี้จึงยังกดจองได้ถ้าสถานะเป็น Available
+ *
+ * แผนนี้ปิดให้สนิท: ตั้งสถานะเป็น Reserved (ถ้ายังขายได้) และเติม NO ACTIVE ลงหมายเหตุ
+ * ไม่แก้รหัสห้อง — เป็นร่องรอยที่คนเคยทำไว้ และยังใช้ไล่เทียบกับของเดิมได้
+ */
+export function planOrphanClosures(rooms, opts = {}) {
+  const only = opts.project ? txt(opts.project).toLowerCase() : null;
+  const close = [];
+  const alreadyClosed = [];
+  for (const r of rooms ?? []) {
+    if (only && txt(r.Project).toLowerCase() !== only) continue;
+    if (!codeMarkedInactive(r.Room)) continue;
+    const sellable = SELLABLE_STATUSES.includes(txt(r.Status));
+    const noteMarked = txt(r.Note).toUpperCase().includes(CLOSED_NOTE);
+    if (!sellable && noteMarked) { alreadyClosed.push({ project: r.Project, room: r.Room, status: r.Status }); continue; }
+    close.push({
+      id: r.id, version: r.version, project: r.Project, building: r.Building, room: r.Room, status: r.Status,
+      sellable, noteMarked,
+      body: sellable ? { Status: CLOSED_STATUS } : {},
+      note: r.Note ?? "", noteAdd: [CLOSED_NOTE],
+    });
+  }
+  return { close, alreadyClosed };
 }
 
 /**
@@ -195,17 +247,28 @@ export function planMergedUnits(mangoRows, bookingRooms, opts = {}) {
       continue;
     }
 
-    // เลือกห้องที่จะเก็บไว้เป็นยูนิตรวม — ห้องที่ถือการจองอยู่ต้องเป็นห้องที่เก็บ
+    // เลือกห้องที่จะเก็บไว้เป็นยูนิตรวม — ห้องที่ถือข้อมูลลูกค้าต้องเป็นห้องที่เก็บ
     // ไม่งั้นข้อมูลลูกค้าจะไปค้างอยู่บนห้องที่ถูกปิด
     const holders = present.filter((f) => holdsBooking(f.room));
-    if (holders.length > 1) {
+    /**
+     * ห้องที่มีข้อมูลลูกค้าจริง — ต่างจากห้องที่แค่สถานะไม่ว่าง
+     * ยูนิตที่ขายรวมไปแล้วมักถูกบันทึกเป็นใบจองใบเดียวกระจายอยู่ทุกห้องย่อย
+     * ถ้าใบจองเดียวกันทั้งหมด การรวมไม่ทำให้ใบจองหาย จึงรวมได้
+     * ส่วนห้องที่ "ไม่ว่าง" เพราะตัวซิงก์เขียนสถานะไว้เฉยๆ ไม่มีอะไรต้องรักษา
+     */
+    const withData = present.filter((f) => hasCustomerData(f.room));
+    const prints = new Set(withData.map((f) => saleFingerprint(f.room)));
+    if (prints.size > 1) {
+      const ids = withData.map((f) => `${f.room.Room}=${txt(f.room.BookingID) || "ไม่มีเลขที่จอง"}`).join(", ");
       conflicts.push({
         reason: "two-bookings", project: m.Project, building: m.Building, code: combined,
-        detail: `มีการจองค้างอยู่ ${holders.length} ห้อง (${holders.map((f) => `${f.room.Room}=${f.room.Status}`).join(", ")}) — รวมแล้วจะเหลือใบจองเดียว ต้องตัดสินด้วยคนก่อน`,
+        rooms: withData.map((f) => ({ room: f.room.Room, status: f.room.Status, bookingId: txt(f.room.BookingID) })),
+        detail: `มีใบจองคนละรายอยู่ ${withData.length} ห้อง (${ids}) — รวมแล้วจะเหลือใบเดียว ต้องตัดสินด้วยคนก่อน`,
       });
       continue;
     }
-    const keepEntry = holders[0] ?? present[0];
+    const sharedSale = withData.length > 1;
+    const keepEntry = withData[0] ?? holders[0] ?? present[0];
     const keep = keepEntry.room;
     const absorb = present.filter((f) => f.room.id !== keep.id).map((f) => f.room);
 
@@ -220,9 +283,12 @@ export function planMergedUnits(mangoRows, bookingRooms, opts = {}) {
       project: keep.Project, building: keep.Building, code: combined, parts,
       mango: { size, price, status: txt(m.Status) || null, type: txt(m.Type) || null },
       missingParts: missing,
+      sharedSale,
+      holders: holders.map((f) => ({ room: f.room.Room, status: f.room.Status })),
       keep: {
         id: keep.id, version: keep.version, room: keep.Room, status: keep.Status,
         heldBooking: holdsBooking(keep),
+        hasCustomerData: hasCustomerData(keep),
         body: keepBody,
         // ข้อความที่จะ "เติม" ลงหมายเหตุ (ไม่ใช่ทับ) — รวมเป็นหมายเหตุจริงที่ patchOperations()
         note: keep.Note ?? "",
@@ -249,7 +315,7 @@ export function planMergedUnits(mangoRows, bookingRooms, opts = {}) {
  * ลำดับสำคัญ: **ปิดห้องที่ถูกกลืนก่อน** แล้วจึงเปลี่ยนรหัสห้องที่เก็บไว้
  * ถ้าทำกลับกันแล้วคำสั่งปิดพลาด จะเหลือห้องที่ยังเปิดขายคู่กับยูนิตรวม = เสี่ยงขายซ้ำ
  */
-export function patchOperations({ buildingChanges = [], units = [] } = {}) {
+export function patchOperations({ buildingChanges = [], units = [], orphanClosures = [] } = {}) {
   const ops = new Map();
   /**
    * @param entry {{id, version, body, note?, noteAdd?}} ส่วนของแผนที่จะเขียนลงห้องนี้
@@ -270,6 +336,8 @@ export function patchOperations({ buildingChanges = [], units = [] } = {}) {
   for (const u of units) {
     for (const c of u.close) add(c, `${u.project}/${u.building}/${c.room}`, "close", 0);
   }
+  // ปิดห้องที่ถูกกลืนไปก่อนหน้านี้แล้วแต่ยังปิดไม่สนิท — ทำก่อนเหมือนกัน เป็นการปิดล้วนๆ
+  for (const o of orphanClosures) add(o, `${o.project}/${o.building}/${o.room}`, "orphan", 0);
   for (const u of units) {
     add(u.keep, `${u.project}/${u.building}/${u.keep.room}`, "merge", 1);
   }
@@ -290,6 +358,7 @@ export const summarizeMergePlan = (plan) => ({
   units: plan.units.length,
   rename: plan.units.length,
   close: plan.units.reduce((s, u) => s + u.close.length, 0),
+  sharedSale: plan.units.filter((u) => u.sharedSale).length,
   alreadyMerged: plan.alreadyMerged.length,
   conflicts: plan.conflicts.length,
   notInBooking: plan.notInBooking.length,

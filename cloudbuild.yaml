@@ -70,8 +70,15 @@ steps:
       # ไม่ตั้ง = เก็บลงฐานข้อมูลเหมือนเดิม (ทำงานได้ แต่ DB บวมและหน้าเว็บโหลดช้ากว่าที่ควร)
       - --update-env-vars=TRUST_PROXY_HOPS=1,GCS_BUCKET=ctn-booking-unit-images
       - --service-account=${_SERVICE_ACCOUNT}@${PROJECT_ID}.iam.gserviceaccount.com
-      - --min-instances=0
-      - --max-instances=3
+      # min-instances=1 — คงไว้หนึ่ง instance ตลอดเวลา ไม่ให้ยุบลงศูนย์
+      #   เหตุ: cold start ของ instance แรกช้าพอที่ผู้ใช้จะเจอหน้าค้าง และตอนมีคนเข้าพร้อมกัน
+      #   Cloud Run เคยตอบ 429 "aborted after waiting too long for an available instance"
+      #   ข้อแลกเปลี่ยน: มีค่าใช้จ่ายตลอดเวลาแม้ไม่มีคนใช้ (instance ไม่ยุบ)
+      # max-instances=10 — เพดานเดิมคือ 3 ซึ่งตอน peak ไม่พอและเกิด 429
+      #   ตั้งเป็น 10 ไว้มีหัวให้หายใจ แต่ยังเป็นเพดานกันค่าใช้จ่ายบานปลาย
+      # ตั้งไว้ที่นี่ ไม่ใช่ตั้งสดด้วย gcloud run services update — ค่าที่ตั้งสดจะหายทุกครั้งที่ deploy
+      - --min-instances=1
+      - --max-instances=10
       - --memory=512Mi
       - --cpu=1
 

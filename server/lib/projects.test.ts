@@ -9,6 +9,22 @@ describe("unified status", () => {
     expect(unifiedStatus({ status: "Waiting Payment", note: "" })).toBe("BOOKED");
     expect(unifiedStatus({ status: "Booked", note: "" })).toBe("SOLD");
     expect(unifiedStatus({ status: "Available", note: "NO ACTIVE" })).toBe("NO_ACTIVE");
+    // เงื่อนไขการขายที่พนักงานพิมพ์เอง ไม่ใช่สถานะห้อง — OLYMPUS มี 38 ห้องแบบนี้ (2 พ.ย. 2026)
+    // เคยถูกรายงานเป็น MAINTENANCE ทั้งหมด ทั้งที่เป็นห้องขายปกติ
+    for (const note of [
+      "- Rental Guarantee 7% for 2 Years - 5 year book keeping free. The Developer taking care. - Free 1 year Maintenance fee.",
+      "Free 1 year maintenance",
+      "Maintenance fee 1 Year",
+      "- 5 year book keeping free. - No Assignment fee. - No need to show TT3.",
+      "Do not need to pay Sinking Fund, Free 1 Year Maintenance",
+    ]) {
+      expect(unifiedStatus({ status: "Booked", note }), note.slice(0, 40)).toBe("SOLD");
+    }
+    // คำสถานะที่อยู่ต้นแท็กยังอ่านได้เหมือนเดิม
+    expect(unifiedStatus({ status: "Booked", note: "ห้องมุม | NO ACTIVE" })).toBe("NO_ACTIVE");
+    expect(unifiedStatus({ status: "Available", note: "MAINTENANCE - ซ่อมแอร์" })).toBe("MAINTENANCE");
+    expect(unifiedStatus({ status: "Available", note: "BLOCKED - under renovation" })).toBe("BLOCKED");
+    expect(unifiedStatus({ status: "Booked", note: "รวมเข้ากับห้อง 906-907 ตาม Mango | NO ACTIVE" })).toBe("NO_ACTIVE");
     expect(unifiedStatus({ status: "Available", note: "blocked by owner" })).toBe("BLOCKED");
     expect(unifiedStatus({ status: "Booked", note: "Maintenance" })).toBe("MAINTENANCE");
   });

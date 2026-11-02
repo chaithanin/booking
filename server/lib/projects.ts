@@ -20,11 +20,34 @@ export type UnifiedStatus = (typeof UNIFIED_STATUSES)[number];
  *   Waiting Payment → BOOKED (จองแล้วรอชำระ), Booked → SOLD (ขายแล้ว)
  * หมายเหตุในห้องที่มีคำว่า NO ACTIVE / BLOCKED / MAINTENANCE จะทับสถานะเหล่านี้
  */
+/**
+ * หมายเหตุของห้องเป็นข้อความอิสระ ส่วนใหญ่เป็น**เงื่อนไขการขาย**ที่พนักงานพิมพ์เอง
+ * จึงต้องอ่านคำสถานะเฉพาะเมื่ออยู่**ต้นแท็ก** (หมายเหตุคั่นแท็กด้วย "|") ไม่ใช่ที่ไหนก็ได้
+ *
+ * เคสจริงที่พบ 2 พ.ย. 2026: OLYMPUS มี 38 ห้องที่หมายเหตุเขียนว่า
+ * "Free 1 year Maintenance fee" ซึ่งถูกรายงานเป็น MAINTENANCE มาตลอด
+ * ทั้งที่เป็นห้องขายปกติ — กระทบหน้า Project Management และ API ที่ส่งต่อให้ระบบอื่น
+ *
+ * ที่ผ่าน: "NO ACTIVE" · "BLOCKED - under renovation" · "ห้องมุม | NO ACTIVE"
+ * ที่ไม่ผ่าน: "Free 1 year Maintenance fee" · "No Assignment fee"
+ */
+const statusTag = (note: unknown, re: RegExp): boolean =>
+  String(note ?? "").split("|").some((tag) => re.test(tag.trim()));
+
+/**
+ * "MAINTENANCE" เข้มกว่าคำอื่น — ต้องเป็นทั้งแท็ก หรือตามด้วยเครื่องหมายคั่น
+ * เพราะ "Maintenance fee 1 Year" เป็นเงื่อนไขการขายที่พบบ่อยมาก ไม่ใช่สถานะห้อง
+ * ส่วน BLOCKED / NO ACTIVE ไม่เคยโผล่ในเงื่อนไขการขาย จึงยอมให้ตามด้วยคำได้
+ * ("blocked by owner" ยังนับเป็น BLOCKED เหมือนเดิม)
+ */
+const TAG_MAINTENANCE = /^MAINTENANCE(?:$|\s*[-–—:;,.()/])/i;
+const TAG_BLOCKED = /^BLOCKED\b/i;
+const TAG_INACTIVE = /^(?:NO\s*ACT(?:IVE|ICE|VE)?|NOT\s*ACTIVE|IN\s*ACTIVE)\b/i;
+
 export function unifiedStatus(room: Pick<DbRoom, "status" | "note">): UnifiedStatus {
-  const note = String(room.note || "").toUpperCase();
-  if (/\bMAINTENANCE\b/.test(note)) return "MAINTENANCE";
-  if (/\bBLOCKED\b/.test(note)) return "BLOCKED";
-  if (/\bNO\s*ACTIVE\b|\bINACTIVE\b/.test(note)) return "NO_ACTIVE";
+  if (statusTag(room.note, TAG_MAINTENANCE)) return "MAINTENANCE";
+  if (statusTag(room.note, TAG_BLOCKED)) return "BLOCKED";
+  if (statusTag(room.note, TAG_INACTIVE)) return "NO_ACTIVE";
   switch (room.status) {
     case "Booked": return "SOLD";
     case "Waiting Payment": return "BOOKED";

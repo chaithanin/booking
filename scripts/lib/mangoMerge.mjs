@@ -27,6 +27,16 @@
  */
 import { ACTIVE_STATUSES, comparableCode } from "./mangoSync.mjs";
 
+/**
+ * ช่องที่รับค่าจาก Mango ตอนรวมห้อง — เลือกได้ผ่าน env FIELDS ของตัวรัน
+ *
+ * การปิดห้องที่ถูกกลืนและการเปลี่ยนรหัสห้องเป็นรหัสรวมไม่อยู่ในนี้ เพราะเป็นตัวงานเอง
+ * แยกขนาดกับราคาออกมาได้ เผื่อกรณีที่ต้องรีบปิดช่องขายซ้ำก่อนแต่ยังไม่ได้ตรวจราคา
+ * (เคสจริง 2 พ.ย. 2026: Harmonia มี 11 ห้องที่ถูกกลืนแล้วยังกดจองได้ ขณะที่ราคา
+ *  ของ 7 ยูนิตรวมต่างจาก Mango มากถึง 41% ซึ่งต้องให้ฝ่ายขายยืนยันก่อน)
+ */
+export const MERGEABLE_FIELDS = ["size", "price"];
+
 /** สถานะที่ใช้ "ปิด" ห้องที่ถูกกลืน — ดูเหตุผลที่หัวไฟล์ */
 export const CLOSED_STATUS = "Reserved";
 
@@ -211,6 +221,7 @@ export function planOrphanClosures(rooms, opts = {}) {
 export function planMergedUnits(mangoRows, bookingRooms, opts = {}) {
   const only = opts.project ? txt(opts.project).toLowerCase() : null;
   const priceMode = opts.priceMode ?? "ratio";
+  const fields = opts.fields ?? MERGEABLE_FIELDS;
 
   const byKey = new Map();
   /** รหัสห้อง → ห้องทั้งหมดที่ใช้รหัสนี้ในโครงการเดียวกัน (ไว้เผื่อชื่ออาคารไม่ตรง) */
@@ -270,7 +281,7 @@ export function planMergedUnits(mangoRows, bookingRooms, opts = {}) {
       // รหัสห้องตรงแล้ว แต่ขนาด/ราคาอาจยังเป็นของห้องเดี่ยว — ปรับให้ตรง Mango ด้วย
       // ทำที่นี่แทนการรันตัวซิงก์ทั้งโครงการ เพราะตัวซิงก์จะแตะราคาทุกห้องที่ต่างกัน (Marina 213 ห้อง)
       // ส่วนที่ผู้ดูแลระบบสั่งคือ "ขนาดราคาเอาจาก Mango" ของ **ห้องที่รวมแล้ว** เท่านั้น
-      const body = sizePriceBody(m, whole, priceMode);
+      const body = sizePriceBody(m, whole, priceMode, fields);
       const entry = {
         project: m.Project, building: whole.Building, code: combined, room: whole.Room, status: whole.Status, closedParts,
         mango: { size: numOf(m.Size), price: numOf(m.Price), status: txt(m.Status) || null },
@@ -316,7 +327,7 @@ export function planMergedUnits(mangoRows, bookingRooms, opts = {}) {
     // ขนาดและราคาจาก Mango — ไม่มีก็ไม่เขียน (ไม่เดา) แต่รายงานไว้
     const size = numOf(m.Size);
     const price = numOf(m.Price);
-    const keepBody = { Room: newCode, ...sizePriceBody(m, keep, priceMode) };
+    const keepBody = { Room: newCode, ...sizePriceBody(m, keep, priceMode, fields) };
 
     units.push({
       project: keep.Project, building: keep.Building, code: newCode, parts,
@@ -351,15 +362,20 @@ export function planMergedUnits(mangoRows, bookingRooms, opts = {}) {
  * Mango ไม่ส่งค่ามา หรือค่าตรงกันอยู่แล้ว → ไม่เขียนช่องนั้น (ไม่เดา ไม่ทำให้ version ขยับเปล่าๆ)
  * เกณฑ์ "เท่ากัน" เดียวกับ planRoomSync(): พื้นที่ต่างไม่ถึง 0.01 ตร.ม. · ราคาต่างไม่ถึง 1 บาท
  */
-export function sizePriceBody(mangoRow, room, priceMode = "ratio") {
+export function sizePriceBody(mangoRow, room, priceMode = "ratio", fields = MERGEABLE_FIELDS) {
+  const want = new Set(fields ?? []);
   const body = {};
-  const size = numOf(mangoRow?.Size);
-  const curSize = numOf(room?.SizeValue ?? room?.Size);
-  if (size !== null && size > 0 && (curSize === null || Math.abs(size - curSize) >= 0.01)) body.Size = size;
-  const price = numOf(mangoRow?.Price);
-  const curTC = numOf(room?.PriceTC ?? room?.Price);
-  if (price !== null && price > 0 && (curTC === null || Math.abs(Math.round(price) - curTC) >= 1)) {
-    Object.assign(body, quotaPrices(room, price, priceMode));
+  if (want.has("size")) {
+    const size = numOf(mangoRow?.Size);
+    const curSize = numOf(room?.SizeValue ?? room?.Size);
+    if (size !== null && size > 0 && (curSize === null || Math.abs(size - curSize) >= 0.01)) body.Size = size;
+  }
+  if (want.has("price")) {
+    const price = numOf(mangoRow?.Price);
+    const curTC = numOf(room?.PriceTC ?? room?.Price);
+    if (price !== null && price > 0 && (curTC === null || Math.abs(Math.round(price) - curTC) >= 1)) {
+      Object.assign(body, quotaPrices(room, price, priceMode));
+    }
   }
   return body;
 }

@@ -32,6 +32,8 @@
  *                                    ต้องมีสิทธิ์ room.view, room.edit, room.price_edit, room.status_edit
  *   PROJECT="MARINA GOLDEN BAY VICTORIA"   โครงการเดียวต่อรอบ (ค่าเริ่มต้นนี้)
  *   BUILDING_RENAME="VICTORIA=MGB"   ชื่ออาคารที่ต้องแก้ให้ตรง Mango (none = ไม่แก้)
+ *   FIELDS=size,price                ช่องที่รับค่าจาก Mango (ค่าเริ่มต้นทั้งสอง)
+ *                                    FIELDS=none = รวมห้องและปิดห้องที่ถูกกลืนอย่างเดียว ไม่แตะขนาด/ราคา
  *   PRICE_MODE=ratio|tc|all          Mango มีราคาเดียว แต่ Booking แยก TC/FQ/TQ (ค่าเริ่มต้น ratio)
  *   APPLY=1 CONFIRM="รวมห้องตาม Mango"    เขียนจริง
  *   MAX_UNITS=15 MAX_ROOMS=40        กันพลาด แผนใหญ่กว่านี้หยุดไว้ก่อน (0 = ไม่จำกัด)
@@ -44,7 +46,7 @@ import { applyMapStatuses } from "./lib/mangoSync.mjs";
 import { credentialProblem, mangoCredentialProblem } from "./lib/bookingAuth.mjs";
 import {
   CLOSED_NOTE, CLOSED_STATUS, DEFAULT_MAX_ROOMS, DEFAULT_MAX_UNITS,
-  SELLABLE_STATUSES, patchOperations, planBuildingRenames, planMergedUnits, planOrphanClosures, summarizeMergePlan,
+  MERGEABLE_FIELDS, SELLABLE_STATUSES, patchOperations, planBuildingRenames, planMergedUnits, planOrphanClosures, summarizeMergePlan,
 } from "./lib/mangoMerge.mjs";
 
 const env = (k, d = "") => (process.env[k] ?? d).trim();
@@ -63,6 +65,15 @@ const CONFIRM_PHRASE = "รวมห้องตาม Mango";
 const MAX_UNITS = Number(env("MAX_UNITS", String(DEFAULT_MAX_UNITS)));
 const MAX_ROOMS = Number(env("MAX_ROOMS", String(DEFAULT_MAX_ROOMS)));
 const REPORT = env("REPORT");
+/**
+ * ช่องที่รับค่าจาก Mango — ค่าเริ่มต้นคือขนาดและราคา
+ * FIELDS=none รวมห้องและปิดห้องที่ถูกกลืนอย่างเดียว ไม่แตะขนาด/ราคาเลย
+ * ใช้เมื่อต้องรีบปิดช่องขายซ้ำ แต่ยังไม่ได้ตรวจว่าราคาของ Mango ถูกต้อง
+ */
+const FIELDS = ["none", "0", "no"].includes(env("FIELDS").toLowerCase()) ? []
+  : env("FIELDS") ? env("FIELDS").split(",").map((f) => f.trim().toLowerCase()).filter((f) => MERGEABLE_FIELDS.includes(f))
+  : MERGEABLE_FIELDS;
+
 /** ปิดห้องที่ถูกกลืนไปก่อนหน้านี้แต่ยังปิดไม่สนิท (รหัสห้องมีคำว่า NO ACTIVE) — ปิดด้วย CLOSE_ORPHANS=0 */
 const CLOSE_ORPHANS = !["0", "false", "no"].includes(env("CLOSE_ORPHANS").toLowerCase());
 /** ชื่ออาคารที่ต้องแก้ให้ตรงกับ Mango — ค่าเริ่มต้นเป็นเคสของ Marina ปิดด้วย BUILDING_RENAME=none */
@@ -168,13 +179,13 @@ try {
 
   // 3. แผน — แก้ชื่ออาคารก่อน แล้วจับคู่ห้องรวมบนชื่ออาคารที่แก้แล้ว
   const bld = planBuildingRenames(rooms, BUILDING_RENAME, { project: PROJECT });
-  const plan = planMergedUnits(mangoRows, bld.rooms, { project: PROJECT, priceMode: PRICE_MODE });
+  const plan = planMergedUnits(mangoRows, bld.rooms, { project: PROJECT, priceMode: PRICE_MODE, fields: FIELDS });
   const orphans = CLOSE_ORPHANS ? planOrphanClosures(bld.rooms, { project: PROJECT }) : { close: [], alreadyClosed: [] };
   const ops = patchOperations({ buildingChanges: bld.changes, units: plan.units, align: plan.align, orphanClosures: orphans.close });
   const s = summarizeMergePlan(plan);
 
   log("");
-  log(`แผน (โครงการ ${PROJECT}, PRICE_MODE=${PRICE_MODE})`);
+  log(`แผน (โครงการ ${PROJECT}, รับค่าจาก Mango: ${FIELDS.join(" + ") || "ไม่รับเลย (รวมห้องและปิดห้องเท่านั้น)"}${FIELDS.includes("price") ? `, PRICE_MODE=${PRICE_MODE}` : ""})`);
   log(`  เปลี่ยนชื่ออาคาร ${bld.changes.length} ห้อง · รวมเป็นยูนิตเดียว ${s.units} ยูนิต (เปลี่ยนรหัส ${s.rename} ห้อง + ปิด ${s.close} ห้อง)`);
   log(`  ปิดห้องที่ถูกกลืนไปก่อนหน้านี้แต่ยังปิดไม่สนิท ${orphans.close.length} ห้อง (ปิดสนิทอยู่แล้ว ${orphans.alreadyClosed.length} ห้อง)`);
   log(`  ยูนิตที่รวมไว้แล้วแต่ขนาด/ราคายังไม่ตรง Mango ${s.align} ยูนิต · ตรงกันอยู่แล้วทุกอย่าง ${s.alreadyMerged} ยูนิต`);
@@ -245,7 +256,7 @@ try {
 
   if (REPORT) {
     writeFileSync(REPORT, JSON.stringify({
-      generatedAt: new Date().toISOString(), apply: APPLY, project: PROJECT, priceMode: PRICE_MODE,
+      generatedAt: new Date().toISOString(), apply: APPLY, project: PROJECT, priceMode: PRICE_MODE, fields: FIELDS,
       buildingRename: BUILDING_RENAME, closedStatus: CLOSED_STATUS, closedNote: CLOSED_NOTE,
       summary: s, buildingChanges: bld.changes, units: plan.units, align: plan.align, conflicts: plan.conflicts,
       orphanClosures: orphans.close, orphanAlreadyClosed: orphans.alreadyClosed,

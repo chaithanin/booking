@@ -4,7 +4,7 @@ import { ACTIVE_STATUSES } from "./mangoSync.mjs";
 import {
   CLOSED_NOTE, CLOSED_STATUS, SELLABLE_STATUSES, appendNote, codeMarkedInactive, hasCustomerData,
   holdsBooking, isMergedCode, mergedParts, patchOperations, planBuildingRenames, planMergedUnits,
-  codePrefix, isClosedRoom, planOrphanClosures, quotaPrices, saleFingerprint, sizePriceBody, summarizeMergePlan,
+  MERGEABLE_FIELDS, codePrefix, isClosedRoom, planOrphanClosures, quotaPrices, saleFingerprint, sizePriceBody, summarizeMergePlan,
 } from "./mangoMerge.mjs";
 
 /** ห้องฝั่ง Booking แบบย่อ — ใส่เฉพาะช่องที่แผนใช้ */
@@ -465,5 +465,44 @@ describe("รหัสห้องรวมคงตัวอักษรตึ�
       { project: "MARINA GOLDEN BAY VICTORIA" },
     );
     expect(plan.units[0].keep.body.Room).toBe("2024-2025");
+  });
+});
+
+
+describe("FIELDS — เลือกได้ว่าจะรับขนาด/ราคาจาก Mango ไหม", () => {
+  /**
+   * เคสจริง (Harmonia 2 พ.ย. 2026): ต้องรีบปิด 11 ห้องที่ถูกกลืนแล้วยังกดจองได้
+   * แต่ราคาของยูนิตรวม 7 ยูนิตต่างจาก Mango มากถึง 41% ซึ่งยังไม่ได้ตรวจ
+   */
+  const opts = { project: "MARINA GOLDEN BAY VICTORIA" };
+  const pair = () => [room({ Room: "2024" }), room({ Room: "2025" })];
+
+  it("ค่าเริ่มต้นรับทั้งขนาดและราคา", () => {
+    expect(MERGEABLE_FIELDS).toEqual(["size", "price"]);
+    const plan = planMergedUnits([mango()], pair(), opts);
+    expect(plan.units[0].keep.body).toMatchObject({ Room: "2024-2025", Size: 72, PriceTC: 7000000 });
+  });
+
+  it("FIELDS=[] รวมห้องและปิดห้องอย่างเดียว ไม่แตะขนาด/ราคา", () => {
+    const plan = planMergedUnits([mango()], pair(), { ...opts, fields: [] });
+    expect(plan.units[0].keep.body).toEqual({ Room: "2024-2025" });
+    expect(plan.units[0].close[0].body).toEqual({ Status: CLOSED_STATUS });
+  });
+
+  it("FIELDS=[size] รับแต่ขนาด", () => {
+    const plan = planMergedUnits([mango()], pair(), { ...opts, fields: ["size"] });
+    expect(plan.units[0].keep.body).toEqual({ Room: "2024-2025", Size: 72 });
+  });
+
+  it("ยูนิตที่รวมไว้แล้วก็ไม่ถูกแตะเมื่อปิดทั้งสองช่อง", () => {
+    // ขนาด/ราคาไม่ตรง Mango แต่ FIELDS ว่าง จึงไม่มีอะไรต้องแก้
+    const plan = planMergedUnits([mango()], [room({ Room: "2024-2025" })], { ...opts, fields: [] });
+    expect(plan.align).toEqual([]);
+    expect(plan.alreadyMerged).toHaveLength(1);
+  });
+
+  it("การปิดห้องที่ถูกกลืนไม่ขึ้นกับ FIELDS", () => {
+    const plan = planOrphanClosures([room({ Project: "MARINA GOLDEN BAY VICTORIA", Room: "1409 NO ACTIVE", Status: "Available" })], opts);
+    expect(plan.close[0].body).toEqual({ Status: CLOSED_STATUS });
   });
 });

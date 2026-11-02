@@ -430,6 +430,30 @@ describe("ห้องที่ถูกปิดไว้ไม่รับค�
     expect(plan.missingInMango).toEqual([]);
   });
 
+  it("เงื่อนไขการขายในหมายเหตุไม่ใช่สถานะห้อง — ต้องซิงก์ตามปกติ", () => {
+    // OLYMPUS มี 38 ห้องที่หมายเหตุเขียนว่า "Free 1 year Maintenance fee" (2 พ.ย. 2026)
+    // เกณฑ์เดิมจับคำที่ไหนก็ได้ในข้อความ ห้องพวกนี้จึงถูกกันไม่ให้ซิงก์ทั้งหมด
+    const notes = [
+      "- Rental Guarantee 7% for 2 Years - 5 year book keeping free. - Free 1 year Maintenance fee.",
+      "Free 1 year maintenance",
+      "Maintenance fee 1 Year",
+      "- 5 year book keeping free. - No Assignment fee. - No need to show TT3.",
+      "Free Maintenance fee 3 years, Free Electric meter fee, transfer fee 0.01%",
+    ];
+    for (const note of notes) {
+      const plan = planRoomSync([mango("A101", "Reserved")], [booking("A101", "Booked", { Note: note })], { fields: ["status"] });
+      expect(plan.skippedInactive, note.slice(0, 40)).toEqual([]);
+      expect(plan.updates, note.slice(0, 40)).toHaveLength(1);
+    }
+  });
+
+  it("คำสถานะที่อยู่ต้นแท็กยังกันได้เหมือนเดิม", () => {
+    for (const note of ["NO ACTIVE", "ห้องมุม | NO ACTIVE", "BLOCKED - under renovation", "MAINTENANCE"]) {
+      const plan = planRoomSync([mango("A101", "Available")], [booking("A101", "Booked", { Note: note })], { fields: ["status"] });
+      expect(plan.skippedInactive, note).toHaveLength(1);
+    }
+  });
+
   it("ห้องปกติยังซิงก์ตามเดิม และคำว่า NO ACTION ไม่ถือว่าปิด", () => {
     const plan = planRoomSync(
       [mango("2026", "Available"), mango("2027", "Booked")],

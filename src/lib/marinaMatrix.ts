@@ -80,8 +80,11 @@ export function matrixStatusLabel(status: string): MatrixStatus {
 /**
  * คำที่บอกว่าห้องถูกปิด ไม่ใช่ยูนิตที่ขายอยู่ — ครอบคลุมการสะกดผิดที่มีในข้อมูลจริง
  * ("NO ACTICE", "NO ACTVE") แต่ไม่ไปจับคำอย่าง "NO ACTION REQUIRED"
+ *
+ * **ต้องอยู่ต้นแท็ก** หมายเหตุคั่นแท็กด้วย "|" และส่วนใหญ่เป็นเงื่อนไขการขายที่พิมพ์เอง
+ * เช่น "Free 1 year Maintenance fee" ซึ่งต้องไม่ถูกตีว่าเป็นห้องปิด
  */
-const INACTIVE_WORD = /\bNO\s*ACT(IVE|ICE|VE)?\b|\bIN\s*ACTIVE\b|\bBLOCKED\b|\bMAINTENANCE\b/i;
+const INACTIVE_WORD = /^(?:(?:NO\s*ACT(?:IVE|ICE|VE)?|NOT\s*ACTIVE|IN\s*ACTIVE|BLOCKED)\b|MAINTENANCE(?:$|\s*[-–—:;,.()/]))/i;
 
 /**
  * ห้องนี้ถูกปิด ไม่ขายแล้วใช่ไหม
@@ -95,7 +98,8 @@ const INACTIVE_WORD = /\bNO\s*ACT(IVE|ICE|VE)?\b|\bIN\s*ACTIVE\b|\bBLOCKED\b|\bM
  * ดูทั้งหมายเหตุ (กติกาเดียวกับ unifiedStatus ฝั่งเซิร์ฟเวอร์) และรหัสห้อง
  */
 export function isInactiveMarinaRoom(room: any): boolean {
-  return INACTIVE_WORD.test(String(room?.Note ?? "")) || /[\s\-–—(]+(?:NO|NOT|IN)\s*ACT/i.test(String(room?.Room ?? ""));
+  const tags = String(room?.Note ?? "").split("|").map((t) => t.trim()).filter(Boolean);
+  return tags.some((t) => INACTIVE_WORD.test(t)) || /[\s\-–—(]+(?:NO|NOT|IN)\s*ACT/i.test(String(room?.Room ?? ""));
 }
 
 function placeRooms(floorRooms: any[]): { left: MatrixCell[]; right: MatrixCell[] } {

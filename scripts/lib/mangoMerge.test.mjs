@@ -4,7 +4,7 @@ import { ACTIVE_STATUSES } from "./mangoSync.mjs";
 import {
   CLOSED_NOTE, CLOSED_STATUS, SELLABLE_STATUSES, appendNote, codeMarkedInactive, hasCustomerData,
   holdsBooking, isMergedCode, mergedParts, patchOperations, planBuildingRenames, planMergedUnits,
-  isClosedRoom, planOrphanClosures, quotaPrices, saleFingerprint, sizePriceBody, summarizeMergePlan,
+  codePrefix, isClosedRoom, planOrphanClosures, quotaPrices, saleFingerprint, sizePriceBody, summarizeMergePlan,
 } from "./mangoMerge.mjs";
 
 /** ห้องฝั่ง Booking แบบย่อ — ใส่เฉพาะช่องที่แผนใช้ */
@@ -422,5 +422,48 @@ describe("isClosedRoom", () => {
     expect(isClosedRoom(room({ Status: "Waiting Payment", Note: CLOSED_NOTE }))).toBe(false);
     // ไม่มีคำในหมายเหตุ = รายงานยังนับเป็นห้องขาย ยังไม่ปิดสนิท
     expect(isClosedRoom(room({ Status: CLOSED_STATUS, Note: "" }))).toBe(false);
+  });
+});
+
+
+describe("รหัสห้องรวมคงตัวอักษรตึกไว้ (LOVEIT)", () => {
+  const P = "Project LOVEIT";
+  const lv = (Room, over = {}) => ({
+    id: `id-${Room}`, version: 1, Project: P, Building: "A", Floor: "8", Room,
+    Status: "Available", Size: "35.72", SizeValue: 35.72,
+    Price: 3568428, PriceTC: 3568428, PriceFQ: 3568428, PriceTQ: 3568428,
+    Type: "1 Bedroom", Note: "", Customer: "", Mobile: "", BookingID: "", ...over,
+  });
+  // Mango เก็บรหัสห้องรวมเป็น "819-820" ไม่มีตัวอักษรตึก
+  const mg = { Project: P, Building: "A", Room: "819-820", Type: "2 Bedroom", Price: 7858400, Size: 71.44, Status: "Booked" };
+
+  it("คงตัวอักษรของห้องที่เก็บไว้ ไม่ใช่ใช้รหัสของ Mango ตรงๆ", () => {
+    const plan = planMergedUnits([mg], [lv("A819"), lv("A820")], { project: P });
+    expect(plan.units[0].keep.body.Room).toBe("A819-820");
+    expect(plan.units[0].code).toBe("A819-820");
+    expect(plan.units[0].close[0].noteAdd[0]).toContain("A819-820");
+    expect(plan.units[0].keep.noteAdd[0]).toBe("รวมห้อง A819+A820 เป็นยูนิตเดียวตาม Mango");
+  });
+
+  it("รหัสใหม่ยังจับคู่กับ Mango ได้ — รันซ้ำไม่รวมซ้ำ", () => {
+    const merged = lv("A819-820", { Size: "71.44", SizeValue: 71.44, PriceTC: 7858400, Price: 7858400, PriceFQ: 7858400, PriceTQ: 7858400 });
+    const closed = lv("A820", { Status: CLOSED_STATUS, Note: `รวมเข้ากับห้อง A819-820 ตาม Mango | ${CLOSED_NOTE}` });
+    const plan = planMergedUnits([mg], [merged, closed], { project: P });
+    expect(plan.units).toEqual([]);
+    expect(plan.conflicts).toEqual([]);
+    expect(plan.align).toEqual([]);
+    expect(plan.alreadyMerged[0]).toMatchObject({ code: "819-820", room: "A819-820", closedParts: ["A820"] });
+  });
+
+  it("โครงการที่รหัสเป็นตัวเลขล้วนไม่เปลี่ยนพฤติกรรม", () => {
+    expect(codePrefix("2024")).toBe("");
+    expect(codePrefix("A819")).toBe("A");
+    expect(codePrefix("APOLLO323")).toBe("APOLLO");
+    const plan = planMergedUnits(
+      [mango()],
+      [room({ Room: "2024" }), room({ Room: "2025" })],
+      { project: "MARINA GOLDEN BAY VICTORIA" },
+    );
+    expect(plan.units[0].keep.body.Room).toBe("2024-2025");
   });
 });

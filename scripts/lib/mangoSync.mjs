@@ -14,9 +14,18 @@ export const ACTIVE_STATUSES = ["Pending", "Waiting Payment", "Reserved", "Booke
 /**
  * คำที่บอกว่าห้องถูกปิด ไม่ใช่ยูนิตที่ขายอยู่
  * ครอบคลุมการสะกดผิดที่มีในข้อมูลจริง ("907 NO ACTICE", "1503 NO ACTVE")
- * แต่ไม่ไปจับคำอย่าง "NO ACTION REQUIRED"
+ *
+ * **ต้องอยู่ต้นแท็ก** หมายเหตุของห้องคั่นแท็กด้วย "|" และส่วนใหญ่เป็นเงื่อนไขการขาย
+ * ที่ผู้ใช้พิมพ์เอง ถ้าจับคำที่ไหนก็ได้ในข้อความจะพังทันที — OLYMPUS มี 38 ห้องที่เขียนว่า
+ * "Free 1 year Maintenance fee" ซึ่งเคยถูกตีว่าเป็นห้องปิดทั้งหมด (พบ 2 พ.ย. 2026)
+ *
+ * ที่ผ่าน: "NO ACTIVE" · "BLOCKED - under renovation" · "ห้องมุม | NO ACTIVE"
+ * ที่ไม่ผ่าน: "Free 1 year Maintenance fee" · "NO ACTION REQUIRED"
  */
-const INACTIVE_MARK = /\bNO\s*ACT(IVE|ICE|VE)?\b|\bIN\s*ACTIVE\b|\bBLOCKED\b|\bMAINTENANCE\b/i;
+const INACTIVE_MARK = /^(?:(?:NO\s*ACT(?:IVE|ICE|VE)?|NOT\s*ACTIVE|IN\s*ACTIVE|BLOCKED)\b|MAINTENANCE(?:$|\s*[-–—:;,.()/]))/i;
+
+/** หมายเหตุหนึ่งช่อง → แท็กที่คั่นด้วย "|" ตัดช่องว่างหัวท้าย */
+const noteTags = (note) => String(note ?? "").split("|").map((t) => t.trim()).filter(Boolean);
 
 /**
  * ห้องฝั่ง Booking ที่ถูกปิดไว้ — ดูทั้งหมายเหตุและรหัสห้อง
@@ -32,7 +41,7 @@ const INACTIVE_MARK = /\bNO\s*ACT(IVE|ICE|VE)?\b|\bIN\s*ACTIVE\b|\bBLOCKED\b|\bM
  * จะเปิดห้องกลับมาขาย ให้ลบคำว่า NO ACTIVE ออกจากหมายเหตุก่อน (ตั้งใจให้ต้องทำด้วยมือ)
  */
 export const isInactiveRoom = (room) =>
-  INACTIVE_MARK.test(String(room?.Note ?? "")) || /[\s\-–—(]+(?:NO|NOT|IN)\s*ACT/i.test(String(room?.Room ?? ""));
+  noteTags(room?.Note).some((t) => INACTIVE_MARK.test(t)) || /[\s\-–—(]+(?:NO|NOT|IN)\s*ACT/i.test(String(room?.Room ?? ""));
 
 /** ฟิลด์ที่ซิงก์ได้ (เลือกผ่าน env FIELDS) */
 export const SYNCABLE_FIELDS = ["price", "status", "layout", "size"];

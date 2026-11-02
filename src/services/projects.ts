@@ -182,11 +182,19 @@ export const STATUS_COLORS: Record<string, { fill: string; text: string; label: 
 };
 
 /** สถานะห้องในระบบ → สถานะกลาง (ตรรกะเดียวกับ server/lib/projects.ts) */
+/**
+ * กติกาเดียวกับ unifiedStatus() ฝั่งเซิร์ฟเวอร์ (server/lib/projects.ts)
+ * คำสถานะนับเฉพาะเมื่ออยู่ต้นแท็ก (หมายเหตุคั่นแท็กด้วย "|") เพราะหมายเหตุส่วนใหญ่
+ * เป็นเงื่อนไขการขายที่พิมพ์เอง เช่น "Free 1 year Maintenance fee" ซึ่งต้องไม่ถูกนับ
+ */
+const hasStatusTag = (note: string | undefined, re: RegExp): boolean =>
+  String(note || '').split('|').some((tag) => re.test(tag.trim()));
+
 export function unifiedStatusOf(room: { Status?: string; Note?: string }): keyof typeof STATUS_COLORS {
-  const note = String(room.Note || '').toUpperCase();
-  if (/\bMAINTENANCE\b/.test(note)) return 'MAINTENANCE';
-  if (/\bBLOCKED\b/.test(note)) return 'BLOCKED';
-  if (/\bNO\s*ACTIVE\b|\bINACTIVE\b/.test(note)) return 'NO_ACTIVE';
+  // MAINTENANCE เข้มกว่าคำอื่น — "Maintenance fee 1 Year" เป็นเงื่อนไขการขาย ไม่ใช่สถานะห้อง
+  if (hasStatusTag(room.Note, /^MAINTENANCE(?:$|\s*[-–—:;,.()/])/i)) return 'MAINTENANCE';
+  if (hasStatusTag(room.Note, /^BLOCKED\b/i)) return 'BLOCKED';
+  if (hasStatusTag(room.Note, /^(?:NO\s*ACT(?:IVE|ICE|VE)?|NOT\s*ACTIVE|IN\s*ACTIVE)\b/i)) return 'NO_ACTIVE';
   switch (room.Status) {
     case 'Booked': return 'SOLD';
     case 'Waiting Payment': return 'BOOKED';

@@ -544,6 +544,8 @@ describe("mangoRowsToBooking project filter", () => {
 describe("ชื่อโครงการที่มีอักขระมองไม่เห็น", () => {
   it("Marina ของ Mango (MG3) แปลเป็นชื่อฝั่ง Booking ได้", async () => {
     const { bookingProjectOf } = await import("./mangoProbe.mjs");
+    // Mango (MG3) เรียกสั้น ๆ ว่า "Marina Golden Bay" — Victoria อยู่ที่ชื่อบริษัท
+    expect(bookingProjectOf("Marina Golden Bay")).toBe("MARINA GOLDEN BAY VICTORIA");
     expect(bookingProjectOf("Marina Golden Bay Victoria")).toBe("MARINA GOLDEN BAY VICTORIA");
     expect(bookingProjectOf("marina golden bay victoria")).toBe("MARINA GOLDEN BAY VICTORIA");
   });

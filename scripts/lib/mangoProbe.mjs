@@ -642,6 +642,15 @@ export const MANGO_PROJECT_MAP = {
   "lumina luxury pool villa": "Project LUMINA",
   // อยู่คนละบริษัทใน Mango — ต้องล็อกอินด้วย MANGO_MAINCODE=MG3
   // (บริษัท มาริน่า โกลเด้น เบย์ วิคทอเรีย จำกัด) ไม่งั้นไม่เห็นโครงการนี้เลย
+  //
+  // Mango เรียกโครงการสั้น ๆ ว่า "Marina Golden Bay" — คำว่า Victoria อยู่ที่ชื่อบริษัท
+  // ไม่ใช่ชื่อโครงการ ส่วนฝั่ง Booking ใช้ชื่อเต็มว่า MARINA GOLDEN BAY VICTORIA
+  //
+  // ข้อจำกัดที่ต้องรู้: ตารางนี้เทียบด้วย "ชื่อโครงการ" อย่างเดียว ไม่ได้ดูว่าล็อกอิน
+  // บริษัทไหนอยู่ ถ้าวันหนึ่งเอา MG5 (เอลย่า) หรือ MG6 (เจนีวา) เข้าระบบด้วย แล้ว
+  // โครงการของบริษัทนั้นก็ชื่อ "Marina Golden Bay" เหมือนกัน ตารางนี้จะแยกไม่ออก
+  // และจะตีว่าเป็นวิคทอเรียทั้งหมด — ถึงตอนนั้นต้องทำกุญแจเป็น maincode + ชื่อ
+  "marina golden bay": "MARINA GOLDEN BAY VICTORIA",
   "marina golden bay victoria": "MARINA GOLDEN BAY VICTORIA",
 };
 

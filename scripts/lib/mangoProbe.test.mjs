@@ -482,3 +482,95 @@ describe("indexMapStatuses: พื้นที่", () => {
     expect(idx.sizeByBuildingCode.size).toBe(0);
   });
 });
+
+describe("projectCodesFor", () => {
+  const rooms = [
+    { project: "Olympus City Garden", projectCode: "OLY" },
+    { project: "Olympus City Garden", projectCode: "OLY2" },
+    { project: "MARINA GOLDEN BAY VICTORIA", projectCode: "MGB" },
+    { project: "Love it Wongamat Beach Pattaya - D", projectCode: "LVT" },
+    { project: "", projectCode: "" },
+  ];
+
+  it("เอาเฉพาะรหัสของโครงการที่ขอมา", async () => {
+    const { projectCodesFor } = await import("./mangoProbe.mjs");
+    const got = projectCodesFor(rooms, ["MARINA GOLDEN BAY VICTORIA"]);
+    expect(got.codes).toEqual(["MGB"]);
+    expect(got.unknown).toEqual([]);
+  });
+
+  it("โครงการเดียวที่มีหลายรหัส เอามาครบ", async () => {
+    const { projectCodesFor } = await import("./mangoProbe.mjs");
+    expect(projectCodesFor(rooms, ["OLYMPUS"]).codes.sort()).toEqual(["OLY", "OLY2"]);
+  });
+
+  it("แปลงชื่อดิบของ Mango เป็นชื่อฝั่ง Booking ก่อนเทียบ", async () => {
+    const { projectCodesFor } = await import("./mangoProbe.mjs");
+    expect(projectCodesFor(rooms, ["Project LOVEIT"]).codes).toEqual(["LVT"]);
+  });
+
+  it("ตัวพิมพ์กับช่องว่างซ้ำไม่ทำให้หาไม่เจอ", async () => {
+    const { projectCodesFor } = await import("./mangoProbe.mjs");
+    expect(projectCodesFor(rooms, ["  marina   golden bay victoria "]).codes).toEqual(["MGB"]);
+  });
+
+  it("ชื่อที่ไม่มีใน Mango ต้องฟ้อง ไม่ใช่เงียบแล้วคืนรายการว่าง", async () => {
+    const { projectCodesFor } = await import("./mangoProbe.mjs");
+    const got = projectCodesFor(rooms, ["Project HARMONIA"]);
+    expect(got.codes).toEqual([]);
+    expect(got.unknown).toEqual(["Project HARMONIA"]);
+    expect(got.available).toContain("MARINA GOLDEN BAY VICTORIA");
+  });
+
+  it("ไม่ระบุโครงการ = ทุกรหัส", async () => {
+    const { projectCodesFor } = await import("./mangoProbe.mjs");
+    expect(projectCodesFor(rooms, null).codes.sort()).toEqual(["LVT", "MGB", "OLY", "OLY2"]);
+  });
+
+  it("ไม่มีห้องเลยก็ไม่พัง", async () => {
+    const { projectCodesFor } = await import("./mangoProbe.mjs");
+    expect(projectCodesFor([], ["OLYMPUS"])).toEqual({ codes: [], matched: [], unknown: ["OLYMPUS"], available: [] });
+  });
+});
+
+describe("mangoRowsToBooking project filter", () => {
+  it("ตัวพิมพ์ไม่ตรงก็ยังกรองเจอ — เดิมเทียบแบบตรงตัวจึงคืนศูนย์แถวเงียบ ๆ", async () => {
+    const { mangoRowsToBooking } = await import("./mangoProbe.mjs");
+    const preview = [{ Project: "MARINA GOLDEN BAY VICTORIA", Room: "1203", Status: "0" }];
+    expect(mangoRowsToBooking(preview, { onlyProjects: ["marina golden bay victoria"] }).rows).toHaveLength(1);
+  });
+});
+
+describe("ชื่อโครงการที่มีอักขระมองไม่เห็น", () => {
+  it("Marina ของ Mango (MG3) แปลเป็นชื่อฝั่ง Booking ได้", async () => {
+    const { bookingProjectOf } = await import("./mangoProbe.mjs");
+    // Mango (MG3) เรียกสั้น ๆ ว่า "Marina Golden Bay" — Victoria อยู่ที่ชื่อบริษัท
+    expect(bookingProjectOf("Marina Golden Bay")).toBe("MARINA GOLDEN BAY VICTORIA");
+    expect(bookingProjectOf("Marina Golden Bay Victoria")).toBe("MARINA GOLDEN BAY VICTORIA");
+    expect(bookingProjectOf("marina golden bay victoria")).toBe("MARINA GOLDEN BAY VICTORIA");
+  });
+
+  it("ช่องว่างไม่ตัดบรรทัดและอักขระความกว้างศูนย์ไม่ทำให้จับคู่พลาด", async () => {
+    const { projectCodesFor } = await import("./mangoProbe.mjs");
+    const rooms = [{ project: "Marina Golden Bay  Victoria​", projectCode: "MG3P" }];
+    const got = projectCodesFor(rooms, ["MARINA GOLDEN BAY VICTORIA"]);
+    expect(got.codes).toEqual(["MG3P"]);
+    expect(got.unknown).toEqual([]);
+  });
+
+  it("กรองแถวของ Marina ได้แม้ชื่อสะกดคนละตัวพิมพ์", async () => {
+    const { mangoRowsToBooking } = await import("./mangoProbe.mjs");
+    const preview = [{ Project: "Marina Golden Bay Victoria", Room: "1203", Status: "0" }];
+    const { rows } = mangoRowsToBooking(preview, { onlyProjects: ["MARINA GOLDEN BAY VICTORIA"] });
+    expect(rows).toHaveLength(1);
+    expect(rows[0].Project).toBe("MARINA GOLDEN BAY VICTORIA");
+  });
+});
+
+describe("ชื่อตึกของ Marina", () => {
+  it("Mango เรียก VICTORIA ส่วน Booking เก็บเป็น MGB — ต้องแปลงให้จับคู่ได้", async () => {
+    const { mangoRowsToBooking } = await import("./mangoProbe.mjs");
+    const { rows } = mangoRowsToBooking([{ Project: "Marina Golden Bay", Building: "VICTORIA", Room: "601", Status: "0" }]);
+    expect(rows[0]).toMatchObject({ Project: "MARINA GOLDEN BAY VICTORIA", Building: "MGB", Room: "601" });
+  });
+});

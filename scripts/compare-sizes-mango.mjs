@@ -27,7 +27,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import { existsSync, readFileSync } from "node:fs";
 import { createMangoClient } from "./lib/mangoClient.mjs";
-import { analyzeUnits, indexMapStatuses, mangoRowsToBooking, mapDataRows } from "./lib/mangoProbe.mjs";
+import { analyzeUnits, indexMapStatuses, mangoRowsToBooking, mapDataRows, projectCodesFor } from "./lib/mangoProbe.mjs";
 import { writeXlsx } from "./lib/xlsx.mjs";
 import { credentialProblem, mangoCredentialProblem } from "./lib/bookingAuth.mjs";
 
@@ -82,7 +82,14 @@ try {
   log(`Mango ชุดธุรกรรม: ${mangoRows.length} ห้อง`);
 
   // พื้นที่จากหน้าผังโครงการ (land_space_final) — ดึงทีละรหัสโครงการ
-  const codes = [...new Set(study.rooms.map((r) => String(r.projectCode ?? "").trim()).filter(Boolean))];
+  // เฉพาะโครงการที่ขอมา — ดูเหตุผลที่ projectCodesFor ใน lib/mangoProbe
+  const picked = projectCodesFor(study.rooms, PROJECTS);
+  if (picked.unknown.length) {
+    log(`⚠ ไม่พบโครงการใน Mango: ${picked.unknown.join(", ")}`);
+    log(`   ชื่อโครงการที่ Mango มี: ${picked.available.join(" · ") || "(ไม่มี)"}`);
+  }
+  if (PROJECTS && !picked.matched.length) throw new Error("ไม่มีโครงการที่ขอมาตรงกับ Mango สักรายการ — หยุดไว้ก่อน");
+  const codes = picked.codes;
   const mapSizeByBuildingCode = new Map();
   const mapSizeByCode = new Map();
   let mapSizeKey = "";

@@ -19,16 +19,17 @@ describe("resolveAvailability", () => {
     expect(r.status).toBe("Available");
   });
   it("ห้องที่มีใบจองแล้วไม่ผ่าน และบอกสถานะจริง", () => {
-    // ใบจอง (B) แมปเป็น Booked ตั้งแต่ 6 ต.ค. 2026 — ว่างเท่านั้นคือว่าง
+    // ใบจอง (B) แมปเป็น Reserved ตั้งแต่ 2 พ.ย. 2026 — แยก "จองไว้" ออกจาก "ขายแล้ว"
+    // แต่ยังไม่ผ่านเหมือนเดิม: ว่างเท่านั้นที่ออกใบเสนอราคาได้
     const r = resolveAvailability(index, "A102", "A");
     expect(r.available).toBe(false);
-    expect(r.status).toBe("Booked");
-    expect(r.reason).toContain("Booked");
+    expect(r.status).toBe("Reserved");
+    expect(r.reason).toContain("Reserved");
   });
-  it("Holding ก็ไม่ผ่าน และขึ้นว่าขายแล้ว", () => {
+  it("Holding ก็ไม่ผ่าน และขึ้นว่าจองไว้", () => {
     const r = resolveAvailability(index, "888");
     expect(r.available).toBe(false);
-    expect(r.status).toBe("Booked");
+    expect(r.status).toBe("Reserved");
   });
   it("แยกห้องเลขเดียวกันคนละอาคารได้", () => {
     expect(resolveAvailability(index, "101", "A").available).toBe(true);

@@ -27,7 +27,7 @@ import { formatTally, tallyFloor } from "./lib/floorCounts";
 import { filterRoomsBySearch, matchesBedroomFilter } from "./lib/roomSearch";
 import { ImageLightbox } from "./components/ImageLightbox";
 import { fetchPublicFloorPlans } from "./services/projects";
-import { getMarinaFloorMap, getMarinaPlanUrl, isMarinaRoom } from "./marina";
+import { getMarinaFloorMap, getMarinaPlanUrl, isInactiveMarinaRoom, isMarinaRoom } from "./marina";
 import { HARMONIA_FLOORS, HARMONIA_PROJECT_NAME, getHarmoniaFloorMap, getHarmoniaPlanUrl, harmoniaFloor } from "./harmonia";
 import { OLYMPUS_FLOORS, OLYMPUS_PROJECT_NAME, getOlympusFloorMap, getOlympusPlanUrl, olympusBuildingOf, olympusFloor } from "./olympus";
 import { useT } from "./i18n";
@@ -1648,7 +1648,8 @@ export default function App() {
     if (!range) return [];
     const counts = new Map<number, number>();
     for (const r of visibleRooms) {
-      if (!isMarinaRoom(r)) continue;
+      // ห้องที่ถูกกลืนไปกับห้องรวมแล้วไม่ใช่ยูนิตบนผัง — ไม่นับ และไม่วางหมุดให้ (ดู marinaFloorRooms)
+      if (!isMarinaRoom(r) || isInactiveMarinaRoom(r)) continue;
       const f = getRoomFloorNumber(r);
       if (f === null || f < range.from || f > range.to) continue;
       counts.set(f, (counts.get(f) || 0) + 1);
@@ -1663,9 +1664,14 @@ export default function App() {
     );
   }, [isMarinaTab, selectedFloorRange, marinaFloorsInRange]);
 
+  /**
+   * ห้องของชั้นที่เลือก — ตัดห้องที่ถูกปิดออก
+   * หลังรวมห้องตาม Mango ห้องที่ถูกกลืน ("2025") ยังอยู่ในฐานข้อมูลเพื่อไม่ให้ประวัติหาย
+   * แต่ชี้ไปที่ตำแหน่งเดียวกับยูนิตรวม ("2024-2025") หมุดบนผังจึงทับกันพอดี
+   */
   const marinaFloorRooms = useMemo(() => {
     if (selectedMarinaFloor === null) return [] as Room[];
-    return filteredRooms.filter((r) => isMarinaRoom(r) && getRoomFloorNumber(r) === selectedMarinaFloor);
+    return filteredRooms.filter((r) => isMarinaRoom(r) && !isInactiveMarinaRoom(r) && getRoomFloorNumber(r) === selectedMarinaFloor);
   }, [filteredRooms, selectedMarinaFloor]);
   const marinaFloorMap = useMemo(
     () => (selectedMarinaFloor === null ? {} : getMarinaFloorMap(selectedMarinaFloor, marinaFloorRooms)),

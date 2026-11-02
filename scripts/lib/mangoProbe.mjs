@@ -640,6 +640,18 @@ export const MANGO_PROJECT_MAP = {
   "olympus city garden": "OLYMPUS",
   "love it wongamat beach pattaya - d": "Project LOVEIT",
   "lumina luxury pool villa": "Project LUMINA",
+  // อยู่คนละบริษัทใน Mango — ต้องล็อกอินด้วย MANGO_MAINCODE=MG3
+  // (บริษัท มาริน่า โกลเด้น เบย์ วิคทอเรีย จำกัด) ไม่งั้นไม่เห็นโครงการนี้เลย
+  //
+  // Mango เรียกโครงการสั้น ๆ ว่า "Marina Golden Bay" — คำว่า Victoria อยู่ที่ชื่อบริษัท
+  // ไม่ใช่ชื่อโครงการ ส่วนฝั่ง Booking ใช้ชื่อเต็มว่า MARINA GOLDEN BAY VICTORIA
+  //
+  // ข้อจำกัดที่ต้องรู้: ตารางนี้เทียบด้วย "ชื่อโครงการ" อย่างเดียว ไม่ได้ดูว่าล็อกอิน
+  // บริษัทไหนอยู่ ถ้าวันหนึ่งเอา MG5 (เอลย่า) หรือ MG6 (เจนีวา) เข้าระบบด้วย แล้ว
+  // โครงการของบริษัทนั้นก็ชื่อ "Marina Golden Bay" เหมือนกัน ตารางนี้จะแยกไม่ออก
+  // และจะตีว่าเป็นวิคทอเรียทั้งหมด — ถึงตอนนั้นต้องทำกุญแจเป็น maincode + ชื่อ
+  "marina golden bay": "MARINA GOLDEN BAY VICTORIA",
+  "marina golden bay victoria": "MARINA GOLDEN BAY VICTORIA",
 };
 
 /** ชื่ออาคารใน Mango → ชื่อที่ใช้ใน Booking (วิลล่า Lumina รวมเป็นอาคารเดียว) */
@@ -648,6 +660,10 @@ export const MANGO_BUILDING_MAP = {
   BLISSLOVE: "LUMINA",
   COSMICA: "LUMINA",
   AUPHORIA: "LUMINA",
+  // Marina (MG3): Mango เรียกตึกว่า VICTORIA ส่วน Booking เก็บเป็น MGB
+  // เลขห้องตรงกันทุกห้อง ต่างแค่ชื่อตึก ซึ่งอยู่ในกุญแจจับคู่ ก่อนหน้านี้จึง
+  // จับคู่ได้ 18 ห้องจาก ~700 และรายงานออกมาเหมือนข้อมูลสองฝั่งไม่เกี่ยวกันเลย
+  VICTORIA: "MGB",
 };
 
 /** แบบห้องภาษาไทยของ Mango → ชื่อประเภทที่ Booking ใช้ */
@@ -663,6 +679,72 @@ export const MANGO_TYPE_MAP = {
 };
 
 const mapName = (map, value, key = String(value ?? "").trim()) => map[key] ?? map[key.toLowerCase()] ?? map[key.toUpperCase()] ?? key;
+
+/**
+ * ชื่อโครงการฝั่ง Booking ของชื่อดิบที่ Mango ส่งมา
+ *
+ * ชื่อที่ไม่มีในตารางแปลคืน**ชื่อเดิม** ไม่ใช่ชื่อที่ถูกแปลงเป็นตัวพิมพ์เล็ก — เดิมคืนตัวพิมพ์เล็ก
+ * เพราะใช้คีย์ค้นเป็นค่าสำรอง ทำให้โครงการที่ยังไม่ได้ใส่ในตาราง (เช่น Marina) ออกมาเป็น
+ * "marina golden bay victoria" แล้วตัวกรองที่เทียบตรงตัวก็หาไม่เจอสักแถว แต่ไม่มีอะไรฟ้อง
+ */
+export const bookingProjectOf = (raw) => {
+  const name = String(raw ?? "").trim();
+  return MANGO_PROJECT_MAP[name] ?? MANGO_PROJECT_MAP[name.toLowerCase()] ?? MANGO_PROJECT_MAP[name.toUpperCase()] ?? MANGO_PROJECT_MAP[projectKey(name)] ?? name;
+};
+
+/**
+ * เทียบชื่อโครงการแบบไม่สนตัวพิมพ์ ช่องว่างซ้ำ และอักขระที่มองไม่เห็น
+ *
+ * ชื่อที่คัดลอกมาจากหน้าเว็บมักมีช่องว่างไม่ตัดบรรทัด (U+00A0) หรืออักขระความกว้างศูนย์
+ * (U+200B–U+200D, U+FEFF) ติดมาด้วย ซึ่งมองด้วยตาไม่เห็นเลย แล้วชื่อสองชื่อที่ดู
+ * เหมือนกันทุกตัวอักษรก็ไม่เท่ากัน — เทียบแล้วไม่ตรงโดยไม่มีใครบอกได้ว่าทำไม
+ */
+const projectKey = (v) =>
+  String(v ?? "")
+    .normalize("NFKC")
+    .replace(/[\u200B-\u200D\uFEFF]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+export const sameProjectName = (a, b) => projectKey(a) === projectKey(b);
+
+/**
+ * รหัสโครงการใน Mango ที่ตรงกับรายชื่อโครงการฝั่ง Booking
+ *
+ * เดิมผู้เรียกเอารหัสของ **ทุก** โครงการไปดึงผัง แล้วรวมเป็นก้อนเดียว ทั้งที่ขอมาโครงการเดียว
+ * ผลคือสองอย่าง: ยอดนับสถานะที่พิมพ์ออกมาเป็นของทั้ง Mango ไม่ใช่โครงการที่ถาม
+ * และดัชนีสำรองที่ใช้รหัสห้องล้วน ๆ ("ใครมาก่อนได้ก่อน") ทำให้ห้องรหัสซ้ำข้ามโครงการ
+ * หยิบสถานะของอีกโครงการมาใส่ได้
+ *
+ * @param {Array} studyRooms  study.rooms จาก analyzeUnits ({ project, projectCode })
+ * @param {string[]|null} onlyProjects ชื่อโครงการฝั่ง Booking · null = ทุกโครงการ
+ * @returns {{ codes: string[], matched: string[], unknown: string[], available: string[] }}
+ *          unknown = ชื่อที่ขอมาแต่ไม่มีใน Mango · available = ชื่อโครงการที่ Mango มีจริง
+ */
+export function projectCodesFor(studyRooms, onlyProjects = null) {
+  const list = Array.isArray(studyRooms) ? studyRooms : [];
+  const byName = new Map();
+  for (const r of list) {
+    const code = String(r?.projectCode ?? "").trim();
+    if (!code) continue;
+    const name = bookingProjectOf(r?.project);
+    if (!byName.has(name)) byName.set(name, new Set());
+    byName.get(name).add(code);
+  }
+  const available = [...byName.keys()].sort();
+  if (!onlyProjects?.length) return { codes: [...new Set(list.map((r) => String(r?.projectCode ?? "").trim()).filter(Boolean))], matched: available, unknown: [], available };
+
+  const codes = new Set();
+  const matched = [];
+  const unknown = [];
+  for (const want of onlyProjects) {
+    const hit = available.find((name) => sameProjectName(name, want));
+    if (!hit) { unknown.push(want); continue; }
+    matched.push(hit);
+    for (const c of byName.get(hit)) codes.add(c);
+  }
+  return { codes: [...codes], matched, unknown, available };
+}
 
 /**
  * รหัสห้องแบบ Booking: คอนโดใช้เลขห้องตามเดิม (ระบบนำเข้าจะเติมรหัสตึกให้เองเมื่อเลขซ้ำข้ามตึก)
@@ -686,9 +768,9 @@ export function mangoRowsToBooking(previewRows, opts = {}) {
   const skipped = { unmappedProject: 0, noRoom: 0, otherProject: 0 };
   for (const r of previewRows) {
     const rawProject = String(r.Project ?? r.project ?? "").trim();
-    const project = mapName(MANGO_PROJECT_MAP, rawProject, rawProject.toLowerCase());
+    const project = bookingProjectOf(rawProject);
     if (project === rawProject && !Object.values(MANGO_PROJECT_MAP).includes(project)) skipped.unmappedProject++;
-    if (onlyProjects && !onlyProjects.includes(project)) { skipped.otherProject++; continue; }
+    if (onlyProjects?.length && !onlyProjects.some((p) => sameProjectName(p, project))) { skipped.otherProject++; continue; }
     const room = mangoRoomCode(project, r.Room ?? r.room);
     if (!room) { skipped.noRoom++; continue; }
     const building = mapName(MANGO_BUILDING_MAP, r.Building ?? r.building, String(r.Building ?? r.building ?? "").trim().toUpperCase());

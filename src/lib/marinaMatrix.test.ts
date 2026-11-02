@@ -70,6 +70,61 @@ describe("buildMarinaMatrix", () => {
     expect(matrixStatusLabel("Booked")).toBe("SOLD");
     expect(matrixStatusLabel("Waiting Payment")).toBe("BOOKED");
     expect(matrixStatusLabel("Pending")).toBe("HOLDING");
-    expect(summarizeMatrix(rooms)).toEqual({ AVAILABLE: 7, HOLDING: 1, RESERVED: 1, BOOKED: 1, SOLD: 4 });
+    expect(summarizeMatrix(rooms)).toEqual({ AVAILABLE: 7, HOLDING: 1, RESERVED: 1, BOOKED: 1, SOLD: 4, INACTIVE: 0 });
+  });
+});
+
+describe("ห้องที่ถูกกลืนไปกับห้องรวม (ปิดไม่ขายแล้ว)", () => {
+  /**
+   * หลังรวมห้องตาม Mango (2 พ.ย. 2026) ฐานข้อมูลมีทั้งห้องรวม "2024-2025" และห้องเดิม "2025"
+   * ที่ถูกปิดไว้ (สคริปต์ไม่ลบห้อง เพื่อไม่ให้ประวัติหาย) ห้องที่ถูกปิดจึงไปทับช่องที่
+   * ห้องรวมกินไปแล้ว ทำให้แถวนั้นมี 15 ช่องขณะที่แถวอื่นมี 14 ช่อง — ตารางเบี้ยวทั้งอาคาร
+   */
+  const closed = (Room: string, partner: string) =>
+    room(Room, "Reserved", { Note: `รวมเข้ากับห้อง ${partner} ตาม Mango | NO ACTIVE` });
+
+  const rooms = [
+    room("2024-2025", "Booked", { Size: "59.70" }), closed("2025", "2024-2025"),
+    room("4501-4502-4503", "Booked", { Size: "95.08" }), closed("4502", "4501-4502-4503"), closed("4503", "4501-4502-4503"),
+    room("2004-2005", "Booked", { Size: "58.14" }), room("2005- NO ACTIVE", "Reserved", { Note: "NO ACTIVE" }),
+    room("906-907", "Booked", { Size: "58.14" }), room("907 NO ACTICE", "Reserved", { Note: "NO ACTIVE" }),
+    room("2001"), room("2002"),
+  ];
+  const rows = buildMarinaMatrix(rooms);
+  const byKey = Object.fromEntries(rows.map((r) => [r.key, r]));
+
+  /** จำนวน <td> ที่แถวนี้จะพิมพ์ออกมา — ช่อง covered ไม่พิมพ์ ช่องห้องพิมพ์ช่องเดียวแต่กิน span */
+  const columns = (cells: typeof byKey["20"]["left"]) =>
+    cells.reduce((n, c) => n + (c.kind === "covered" ? 0 : c.kind === "unit" ? c.span : 1), 0);
+
+  it("ทุกแถวต้องกว้าง 14 ช่องเท่ากันทั้งสองฝั่ง", () => {
+    for (const r of rows.filter((x) => x.kind === "units")) {
+      expect(columns(r.left), `ฝั่งซ้ายชั้น ${r.key}`).toBe(14);
+      expect(columns(r.right), `ฝั่งขวาชั้น ${r.key}`).toBe(14);
+    }
+  });
+
+  it("ห้องรวมยังกินสองช่องและห้องที่ถูกปิดไม่มาแทรก", () => {
+    const f20 = byKey["20"];
+    expect(f20.left[9]).toMatchObject({ kind: "unit", code: "2024-2025", span: 2 });
+    expect(f20.left[10]).toMatchObject({ kind: "covered" });
+  });
+
+  it("ห้องรวมสามห้องกินสามช่อง", () => {
+    const f45 = byKey["45"];
+    expect(f45.right[0]).toMatchObject({ kind: "unit", code: "4501-4502-4503", span: 3 });
+    expect(f45.right[1]).toMatchObject({ kind: "covered" });
+    expect(f45.right[2]).toMatchObject({ kind: "covered" });
+  });
+
+  it("ขนาดของช่องห้องรวมไม่ถูกนับซ้ำกับห้องที่ถูกปิด", () => {
+    const cell = byKey["20"].left[9];
+    expect(cell.kind === "unit" && cell.size).toBe(59.7);
+  });
+
+  it("ห้องที่ปิดแล้วไม่ถูกนับเป็นห้องจองในสรุป", () => {
+    const sum = summarizeMatrix(rooms);
+    expect(sum.RESERVED).toBe(0);
+    expect(sum.INACTIVE).toBe(5); // 2025, 4502, 4503, "2005- NO ACTIVE", "907 NO ACTICE"
   });
 });

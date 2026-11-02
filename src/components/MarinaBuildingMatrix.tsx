@@ -22,6 +22,8 @@ const STATUS_STYLE: Record<string, string> = {
   RESERVED: 'bg-sky-400 text-white border-sky-500',
   BOOKED: 'bg-orange-400 text-white border-orange-500',
   SOLD: 'bg-red-600 text-white border-red-700',
+  // ห้องที่ถูกกลืนไปกับห้องรวมแล้ว หรือถูกปิดด้วยเหตุอื่น — ไม่ใช่ยูนิตที่ขายอยู่
+  INACTIVE: 'bg-slate-200 text-slate-500 border-slate-300',
 };
 
 const LEGEND: { key: string; label: string; cls: string }[] = [
@@ -30,7 +32,20 @@ const LEGEND: { key: string; label: string; cls: string }[] = [
   { key: 'RESERVED', label: 'RESERVED', cls: STATUS_STYLE.RESERVED },
   { key: 'BOOKED', label: 'BOOKED', cls: STATUS_STYLE.BOOKED },
   { key: 'SOLD', label: 'SOLD', cls: STATUS_STYLE.SOLD },
+  { key: 'INACTIVE', label: 'INACTIVE', cls: STATUS_STYLE.INACTIVE },
 ];
+
+/**
+ * รหัสห้องรวมยาวกว่าช่องที่มี ("4501-4502-4503" ยาว 14 ตัวใน 3 ช่อง = 138px)
+ * ย่อขนาดตัวอักษรตามจำนวนตัวอักษรต่อช่อง เพื่อไม่ให้ตัวหนังสือล้นออกนอกกรอบ
+ * (ช่องกว้าง 46px ต่อหนึ่ง span — ประมาณ 8 ตัวอักษรที่ 10px, 11 ตัวที่ 8px)
+ */
+const codeSizeCls = (code: string, span: number): string => {
+  const perCell = code.length / Math.max(1, span);
+  if (perCell <= 8) return 'text-[10px]';
+  if (perCell <= 11) return 'text-[8px]';
+  return 'text-[7px]';
+};
 
 const fmtPrice = (n: number) => (n > 0 ? Math.round(n).toLocaleString('en-US') : '');
 const fmtSize = (n: number) => (n > 0 ? n.toFixed(2) : '');
@@ -51,7 +66,7 @@ const UnitCell: React.FC<{ cell: Extract<MatrixCell, { kind: 'unit' }>; selected
         selected && 'ring-2 ring-[#c9a84c] ring-inset shadow-[0_0_0_2px_#fff_inset]',
       )}
     >
-      <span className="text-[10px] font-black tracking-tight whitespace-nowrap">{cell.code}</span>
+      <span className={cn('font-black tracking-tight whitespace-nowrap', codeSizeCls(cell.code, cell.span))}>{cell.code}</span>
       <span className="text-[8px] font-semibold opacity-90">{fmtSize(cell.size)}</span>
       <span className="text-[8px] font-bold whitespace-nowrap">{cell.status === 'AVAILABLE' ? fmtPrice(cell.price) : cell.status}</span>
     </button>

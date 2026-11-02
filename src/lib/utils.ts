@@ -200,7 +200,14 @@ export function getStatusColor(status: string, room?: any) {
 export function parseRoomCode(room: any): { prefix: string; floor: number; unit: number } {
   const code = String(room?.Room ?? "").toUpperCase().trim();
   const prefix = code.replace(/[0-9].*$/, "");
-  const digits = code.replace(/[^0-9]/g, "");
+  /**
+   * ห้องรวมใช้ **รหัสแรก** เป็นตัวแทน เช่น "2024-2025" → 2024 (ชั้น 20 ยูนิต 24)
+   * ถ้าอ่านตัวเลขทั้งก้อนติดกันจะได้ "20242025" แล้วชั้นกลายเป็น 202420
+   * ซึ่งทำให้ห้องรวมหลุดออกจากช่วงชั้นและไปอยู่ท้ายสุดเวลาเรียงลำดับ
+   * (ตรงกับที่ Building Matrix วางช่องไว้ — marinaMatrix.ts ใช้รหัสแรกเหมือนกัน)
+   */
+  const firstSegment = code.split(/\s*[-\/]\s*/)[0];
+  const digits = (firstSegment.replace(/[^0-9]/g, "") || code.replace(/[^0-9]/g, ""));
   const floorCol = parseInt(String(room?.Floor ?? "").replace(/[^0-9]/g, ""), 10);
   let floor = isNaN(floorCol) ? NaN : floorCol;
   let unit = NaN;

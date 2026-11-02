@@ -23,6 +23,17 @@ describe("parseRoomCode", () => {
     expect(parseRoomCode({ Room: "A101" })).toMatchObject({ prefix: "A", floor: 1, unit: 1 });
     expect(parseRoomCode({ Room: "B1205" })).toMatchObject({ prefix: "B", floor: 12, unit: 5 });
   });
+  it("ห้องรวมใช้รหัสแรกเป็นตัวแทน ไม่อ่านตัวเลขทั้งก้อนติดกัน", () => {
+    // "20242025" ทั้งก้อนจะได้ชั้น 202420 ซึ่งหลุดออกจากช่วงชั้นและไปอยู่ท้ายสุดเวลาเรียง
+    expect(parseRoomCode({ Room: "2024-2025" })).toMatchObject({ floor: 20, unit: 24 });
+    expect(parseRoomCode({ Room: "4501-4502-4503" })).toMatchObject({ floor: 45, unit: 1 });
+    expect(parseRoomCode({ Room: "4926 - 4927 - 4928" })).toMatchObject({ floor: 49, unit: 26 });
+    // คอลัมน์ Floor ยังมาก่อนเหมือนเดิม
+    expect(parseRoomCode({ Room: "2024-2025", Floor: "20" })).toMatchObject({ floor: 20, unit: 24 });
+    // ห้องที่คนทำเครื่องหมายไว้ในรหัสห้อง ยังอ่านเลขห้องเดิมได้
+    expect(parseRoomCode({ Room: "2005- NO ACTIVE" })).toMatchObject({ floor: 20, unit: 5 });
+    expect(parseRoomCode({ Room: "907 NO ACTICE" })).toMatchObject({ floor: 9, unit: 7 });
+  });
 });
 
 describe("compareRoomCodes", () => {

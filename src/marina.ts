@@ -270,8 +270,25 @@ export function getMarinaPlanUrl(floor: number, units: string[] = []): string | 
   return key ? `${MARINA_PLAN_BASE}/F${key}.jpg` : undefined;
 }
 
-/** เลขห้อง 2 หลักท้ายของรหัสห้อง เช่น 927 → "27", 1004 → "04" */
-export const marinaUnit = (r: any): string => String(r?.Room ?? "").replace(/[^0-9]/g, "").slice(-2).padStart(2, "0");
+/**
+ * เลขห้อง 2 หลักท้ายของรหัสห้อง เช่น 927 → "27", 1004 → "04"
+ *
+ * ห้องรวมใช้**รหัสแรก** เช่น "2024-2025" → "24" ไม่ใช่ "25"
+ *   - เป็นช่องเริ่มต้นของยูนิตรวม ตรงกับที่ Building Matrix วางช่องไว้ (marinaMatrix.ts)
+ *   - ถ้าอ่านตัวเลขทั้งก้อนติดกัน "20242025" จะได้ "25" ซึ่งเป็นห้องที่ถูกกลืนไปแล้ว
+ *     และทำให้หมุดของยูนิตรวมไปทับหมุดของห้องนั้นพอดี
+ */
+export const marinaUnit = (r: any): string => {
+  const first = String(r?.Room ?? "").split(/\s*[-/]\s*/)[0];
+  const digits = (first.replace(/[^0-9]/g, "") || String(r?.Room ?? "").replace(/[^0-9]/g, ""));
+  return digits.slice(-2).padStart(2, "0");
+};
+
+/**
+ * ห้องที่ถูกปิด ไม่ใช่ยูนิตที่ขายอยู่ — กติกาเดียวกับ Building Matrix
+ * Marina มี 22 ห้องที่ถูกกลืนไปกับห้องรวมแล้ว ถ้าเอามาวางบนผังด้วย หมุดจะทับกับยูนิตรวม
+ */
+export { isInactiveMarinaRoom } from "./lib/marinaMatrix";
 
 /** พิกัดจุดห้องของชั้นนั้น โดยใช้รหัสห้องเต็ม (เช่น "927") เป็น key ให้ FloorPlan ใช้ได้ทันที */
 export function getMarinaFloorMap(floor: number, rooms: any[]): RoomMap {

@@ -640,6 +640,9 @@ export const MANGO_PROJECT_MAP = {
   "olympus city garden": "OLYMPUS",
   "love it wongamat beach pattaya - d": "Project LOVEIT",
   "lumina luxury pool villa": "Project LUMINA",
+  // อยู่คนละบริษัทใน Mango — ต้องล็อกอินด้วย MANGO_MAINCODE=MG3
+  // (บริษัท มาริน่า โกลเด้น เบย์ วิคทอเรีย จำกัด) ไม่งั้นไม่เห็นโครงการนี้เลย
+  "marina golden bay victoria": "MARINA GOLDEN BAY VICTORIA",
 };
 
 /** ชื่ออาคารใน Mango → ชื่อที่ใช้ใน Booking (วิลล่า Lumina รวมเป็นอาคารเดียว) */
@@ -673,11 +676,23 @@ const mapName = (map, value, key = String(value ?? "").trim()) => map[key] ?? ma
  */
 export const bookingProjectOf = (raw) => {
   const name = String(raw ?? "").trim();
-  return MANGO_PROJECT_MAP[name] ?? MANGO_PROJECT_MAP[name.toLowerCase()] ?? MANGO_PROJECT_MAP[name.toUpperCase()] ?? name;
+  return MANGO_PROJECT_MAP[name] ?? MANGO_PROJECT_MAP[name.toLowerCase()] ?? MANGO_PROJECT_MAP[name.toUpperCase()] ?? MANGO_PROJECT_MAP[projectKey(name)] ?? name;
 };
 
-/** เทียบชื่อโครงการแบบไม่สนตัวพิมพ์และช่องว่างซ้ำ */
-const projectKey = (v) => String(v ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+/**
+ * เทียบชื่อโครงการแบบไม่สนตัวพิมพ์ ช่องว่างซ้ำ และอักขระที่มองไม่เห็น
+ *
+ * ชื่อที่คัดลอกมาจากหน้าเว็บมักมีช่องว่างไม่ตัดบรรทัด (U+00A0) หรืออักขระความกว้างศูนย์
+ * (U+200B–U+200D, U+FEFF) ติดมาด้วย ซึ่งมองด้วยตาไม่เห็นเลย แล้วชื่อสองชื่อที่ดู
+ * เหมือนกันทุกตัวอักษรก็ไม่เท่ากัน — เทียบแล้วไม่ตรงโดยไม่มีใครบอกได้ว่าทำไม
+ */
+const projectKey = (v) =>
+  String(v ?? "")
+    .normalize("NFKC")
+    .replace(/[\u200B-\u200D\uFEFF]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
 export const sameProjectName = (a, b) => projectKey(a) === projectKey(b);
 
 /**

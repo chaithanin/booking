@@ -540,3 +540,27 @@ describe("mangoRowsToBooking project filter", () => {
     expect(mangoRowsToBooking(preview, { onlyProjects: ["marina golden bay victoria"] }).rows).toHaveLength(1);
   });
 });
+
+describe("ชื่อโครงการที่มีอักขระมองไม่เห็น", () => {
+  it("Marina ของ Mango (MG3) แปลเป็นชื่อฝั่ง Booking ได้", async () => {
+    const { bookingProjectOf } = await import("./mangoProbe.mjs");
+    expect(bookingProjectOf("Marina Golden Bay Victoria")).toBe("MARINA GOLDEN BAY VICTORIA");
+    expect(bookingProjectOf("marina golden bay victoria")).toBe("MARINA GOLDEN BAY VICTORIA");
+  });
+
+  it("ช่องว่างไม่ตัดบรรทัดและอักขระความกว้างศูนย์ไม่ทำให้จับคู่พลาด", async () => {
+    const { projectCodesFor } = await import("./mangoProbe.mjs");
+    const rooms = [{ project: "Marina Golden Bay  Victoria​", projectCode: "MG3P" }];
+    const got = projectCodesFor(rooms, ["MARINA GOLDEN BAY VICTORIA"]);
+    expect(got.codes).toEqual(["MG3P"]);
+    expect(got.unknown).toEqual([]);
+  });
+
+  it("กรองแถวของ Marina ได้แม้ชื่อสะกดคนละตัวพิมพ์", async () => {
+    const { mangoRowsToBooking } = await import("./mangoProbe.mjs");
+    const preview = [{ Project: "Marina Golden Bay Victoria", Room: "1203", Status: "0" }];
+    const { rows } = mangoRowsToBooking(preview, { onlyProjects: ["MARINA GOLDEN BAY VICTORIA"] });
+    expect(rows).toHaveLength(1);
+    expect(rows[0].Project).toBe("MARINA GOLDEN BAY VICTORIA");
+  });
+});

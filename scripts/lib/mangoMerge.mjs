@@ -74,6 +74,14 @@ export function holdsBooking(room) {
   return hasCustomerData(room);
 }
 
+/**
+ * ห้องนี้ถูก "ปิด" เรียบร้อยแล้วไหม — ตามนิยามที่สคริปต์นี้ใช้เขียน
+ * ต้องครบทั้งสองอย่าง: สถานะพาออกจากกลุ่มที่กดจองได้ และหมายเหตุมีคำที่ unifiedStatus() อ่าน
+ * ใช้ตัดสินว่าห้องย่อยที่ยังเหลืออยู่ข้างห้องรวมคือ "ปลายทางที่ถูกต้อง" หรือ "ข้อมูลซ้ำที่ต้องตัดสิน"
+ */
+export const isClosedRoom = (room) =>
+  !SELLABLE_STATUSES.includes(txt(room?.Status)) && txt(room?.Note).toUpperCase().includes(CLOSED_NOTE);
+
 /** ห้องนี้มีข้อมูลลูกค้าจริงไหม (ไม่ใช่แค่สถานะที่ตัวซิงก์เขียนไว้) */
 export const hasCustomerData = (room) => !!(txt(room?.Customer) || txt(room?.Mobile) || txt(room?.BookingID));
 
@@ -231,20 +239,27 @@ export function planMergedUnits(mangoRows, bookingRooms, opts = {}) {
 
     // Booking มีห้องรวมอยู่แล้ว
     if (whole) {
-      if (present.length) {
-        // มีทั้งห้องรวมและห้องย่อย — ซ้ำกันเอง ไม่เดาว่าอันไหนจริง
+      /**
+       * ห้องย่อยที่ยังเหลืออยู่ข้างห้องรวมเป็นเรื่องปกติ — สคริปต์นี้ไม่ลบห้อง มันปิดไว้
+       * ("2025" ยังชื่อ "2025" อยู่ข้าง "2024-2025") จึงไม่ใช่ข้อมูลซ้ำถ้าปิดเรียบร้อยแล้ว
+       * เตือนเฉพาะห้องที่ยังปิดไม่สนิท ซึ่งเป็นห้องที่ยังกดจองได้จริงหรือรายงานยังนับเป็นห้องขาย
+       */
+      const stillOpen = present.filter((f) => !isClosedRoom(f.room));
+      if (stillOpen.length) {
         conflicts.push({
           reason: "duplicate", project: m.Project, building: m.Building, code: combined,
-          detail: `Booking มีทั้งห้องรวม ${whole.Room} และห้องย่อย ${present.map((f) => f.room.Room).join(", ")} — ต้องตัดสินด้วยคนก่อน`,
+          rooms: stillOpen.map((f) => ({ room: f.room.Room, status: f.room.Status, note: txt(f.room.Note) })),
+          detail: `Booking มีห้องรวม ${whole.Room} อยู่แล้ว แต่ห้องย่อย ${stillOpen.map((f) => `${f.room.Room} (${f.room.Status})`).join(", ")} ยังปิดไม่สนิท — ต้องตัดสินด้วยคนก่อน`,
         });
         continue;
       }
+      const closedParts = present.map((f) => f.room.Room);
       // รหัสห้องตรงแล้ว แต่ขนาด/ราคาอาจยังเป็นของห้องเดี่ยว — ปรับให้ตรง Mango ด้วย
       // ทำที่นี่แทนการรันตัวซิงก์ทั้งโครงการ เพราะตัวซิงก์จะแตะราคาทุกห้องที่ต่างกัน (Marina 213 ห้อง)
       // ส่วนที่ผู้ดูแลระบบสั่งคือ "ขนาดราคาเอาจาก Mango" ของ **ห้องที่รวมแล้ว** เท่านั้น
       const body = sizePriceBody(m, whole, priceMode);
       const entry = {
-        project: m.Project, building: whole.Building, code: combined, room: whole.Room, status: whole.Status,
+        project: m.Project, building: whole.Building, code: combined, room: whole.Room, status: whole.Status, closedParts,
         mango: { size: numOf(m.Size), price: numOf(m.Price), status: txt(m.Status) || null },
         before: { size: numOf(whole.SizeValue ?? whole.Size), priceTC: numOf(whole.PriceTC ?? whole.Price) },
       };

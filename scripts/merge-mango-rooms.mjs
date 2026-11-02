@@ -233,7 +233,14 @@ try {
     log(`  ℹ Mango มีห้องรวมที่ Booking ไม่มีห้องย่อยเลย ${plan.notInBooking.length} ยูนิต (ไม่สร้างห้องใหม่ให้): ${plan.notInBooking.map((n) => n.code).join(", ")}`);
   }
   if (plan.alreadyMerged.length) {
+    // แยกให้เห็นว่ายูนิตไหนมีห้องย่อยที่ถูกปิดไว้ข้างๆ — เป็นปลายทางที่สคริปต์นี้เขียนไว้
+    // และเป็นการยืนยันกลับว่าห้องที่ถูกกลืนทุกห้องยัง "ปิดสนิท" อยู่จริงในรอบถัดๆ ไป
+    const withParts = plan.alreadyMerged.filter((a) => a.closedParts?.length);
     log(`  ℹ รวมไว้และตรงกันทุกอย่างแล้ว ${plan.alreadyMerged.length} ยูนิต: ${plan.alreadyMerged.map((a) => a.room).join(", ")}`);
+    if (withParts.length) {
+      const rooms = withParts.reduce((n, a) => n + a.closedParts.length, 0);
+      log(`    ในนั้น ${withParts.length} ยูนิตมีห้องย่อยที่ปิดไว้ข้างๆ รวม ${rooms} ห้อง (ยืนยันว่ายังปิดสนิท): ${withParts.map((a) => `${a.room}←${a.closedParts.join("+")}`).join(" · ")}`);
+    }
   }
 
   if (REPORT) {

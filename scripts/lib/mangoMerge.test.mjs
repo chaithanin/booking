@@ -4,7 +4,7 @@ import { ACTIVE_STATUSES } from "./mangoSync.mjs";
 import {
   CLOSED_NOTE, CLOSED_STATUS, SELLABLE_STATUSES, appendNote, codeMarkedInactive, hasCustomerData,
   holdsBooking, isMergedCode, mergedParts, patchOperations, planBuildingRenames, planMergedUnits,
-  planOrphanClosures, quotaPrices, saleFingerprint, sizePriceBody, summarizeMergePlan,
+  isClosedRoom, planOrphanClosures, quotaPrices, saleFingerprint, sizePriceBody, summarizeMergePlan,
 } from "./mangoMerge.mjs";
 
 /** ห้องฝั่ง Booking แบบย่อ — ใส่เฉพาะช่องที่แผนใช้ */
@@ -221,10 +221,34 @@ describe("planMergedUnits", () => {
     expect(ops[0].body.Note).toBeUndefined();
   });
 
-  it("มีทั้งห้องรวมและห้องย่อย → ข้อมูลซ้ำกันเอง ไม่แตะ", () => {
-    const plan = planMergedUnits([mango()], [room({ Room: "2024-2025" }), room({ Room: "2025" })], opts);
+  it("มีห้องรวมแล้ว และห้องย่อยปิดเรียบร้อย → ปลายทางที่ถูกต้อง รันซ้ำไม่เตือน", () => {
+    // สคริปต์นี้ไม่ลบห้อง มันปิดไว้ "2025" จึงยังชื่อ "2025" อยู่ข้าง "2024-2025" ตลอดไป
+    const whole = room({ Room: "2024-2025", Size: "72", SizeValue: 72, PriceTC: 7000000, Price: 7000000 });
+    const closed = room({ Room: "2025", Status: CLOSED_STATUS, Note: `รวมเข้ากับห้อง 2024-2025 ตาม Mango | ${CLOSED_NOTE}` });
+    const plan = planMergedUnits([mango()], [whole, closed], opts);
+    expect(plan.conflicts).toEqual([]);
     expect(plan.units).toEqual([]);
-    expect(plan.conflicts[0]).toMatchObject({ reason: "duplicate" });
+    expect(plan.align).toEqual([]);
+    expect(plan.alreadyMerged[0]).toMatchObject({ code: "2024-2025", closedParts: ["2025"] });
+  });
+
+  it("มีห้องรวมแล้ว แต่ห้องย่อยยังปิดไม่สนิท → เตือน เพราะยังกดจองได้", () => {
+    const whole = room({ Room: "2024-2025" });
+    for (const open of [room({ Room: "2025", Status: "Available", Note: CLOSED_NOTE }), room({ Room: "2025", Status: CLOSED_STATUS, Note: "" })]) {
+      const plan = planMergedUnits([mango()], [whole, open], opts);
+      expect(plan.units).toEqual([]);
+      expect(plan.conflicts[0]).toMatchObject({ reason: "duplicate" });
+      expect(plan.conflicts[0].detail).toContain("2025");
+    }
+  });
+
+  it("ห้องรวมที่ปิดห้องย่อยแล้ว ยังตรวจขนาด/ราคาต่อ", () => {
+    const whole = room({ Room: "2024-2025" }); // ขนาด/ราคายังเป็นของห้องเดี่ยว
+    const closed = room({ Room: "2025", Status: CLOSED_STATUS, Note: CLOSED_NOTE });
+    const plan = planMergedUnits([mango()], [whole, closed], opts);
+    expect(plan.conflicts).toEqual([]);
+    expect(plan.align).toHaveLength(1);
+    expect(plan.align[0].body).toMatchObject({ Size: 72, PriceTC: 7000000 });
   });
 
   it("Booking ไม่มีห้องย่อยเลย → รายงานอย่างเดียว ไม่สร้างห้องใหม่", () => {
@@ -385,5 +409,18 @@ describe("sizePriceBody", () => {
   it("ต่างกันจริงเขียนเฉพาะช่องที่ต่าง", () => {
     expect(sizePriceBody({ Size: 72, Price: 3000000 }, cur)).toEqual({ Size: 72 });
     expect(sizePriceBody({ Size: 36, Price: 7000000 }, cur)).toEqual({ PriceTC: 7000000, PriceFQ: 7560000, PriceTQ: 7000000 });
+  });
+});
+
+
+describe("isClosedRoom", () => {
+  it("ต้องครบทั้งสถานะและหมายเหตุ", () => {
+    expect(isClosedRoom(room({ Status: CLOSED_STATUS, Note: CLOSED_NOTE }))).toBe(true);
+    expect(isClosedRoom(room({ Status: "Booked", Note: "ห้องมุม | NO ACTIVE" }))).toBe(true);
+    // สถานะยังกดจองได้ = ยังไม่ปิด ไม่ว่าหมายเหตุจะเขียนอะไรไว้
+    expect(isClosedRoom(room({ Status: "Available", Note: CLOSED_NOTE }))).toBe(false);
+    expect(isClosedRoom(room({ Status: "Waiting Payment", Note: CLOSED_NOTE }))).toBe(false);
+    // ไม่มีคำในหมายเหตุ = รายงานยังนับเป็นห้องขาย ยังไม่ปิดสนิท
+    expect(isClosedRoom(room({ Status: CLOSED_STATUS, Note: "" }))).toBe(false);
   });
 });

@@ -712,7 +712,31 @@ service account `booking-run` มีสิทธิ์อ่าน secret ทั
 ส่วน `Reserved` และ `Booked` ไม่มี นี่เป็นเหตุผลเดียวกับที่ Holding ของ Mango ไม่เคยถูกแมปเป็น
 `Pending` (เดิมแมปเป็น `Reserved` ตอนนี้เป็น `Booked` ตามหัวข้อ 12 — ทั้งสองค่าไม่มีวันหมดอายุ)
 
-## 15. Marina: รวมห้องเป็นยูนิตเดียวตาม Mango
+## 15. โครงการไหนอยู่บริษัทไหนใน Mango
+
+Mango แยกข้อมูลตามบริษัท (`maincode`) ตอนล็อกอิน เข้าผิดบริษัทจะไม่เห็นโครงการนั้นเลย
+และสคริปต์จะหยุดพร้อมพิมพ์ชื่อโครงการที่บริษัทนั้นมีจริงให้ดู
+
+| maincode | บริษัท | โครงการที่มี (ชื่อฝั่ง Mango) | ชื่อฝั่ง Booking |
+| --- | --- | --- | --- |
+| `MG1` | ไชยธนินทร์ | Olympus City Garden · Love It Wongamat Beach Pattaya - D · Lumina Luxury Pool Villa | OLYMPUS · Project LOVEIT · Project LUMINA |
+| `MG2` | ซัน ไลท์ 9 | Harmonia City Garden Pattaya -Diamond | HARMONIA |
+| `MG3` | มาริน่า โกลเด้น เบย์ วิคทอเรีย | Marina Golden Bay | MARINA GOLDEN BAY VICTORIA |
+| `MG4` | โกลบอล ท็อป กรุ๊ป | City Garden Tower 2621 | ยังไม่ได้แมป |
+| `MG5` | มาริน่า เอลย่า | — | — |
+| `MG6` | มาริน่า เจนีวา | — | — |
+
+(สำรวจเมื่อ 2 พ.ย. 2026 ด้วยบัญชี service account ที่ใช้ซิงก์)
+
+**Mango ต่อท้ายชื่อโครงการด้วยชื่อตึกหนึ่งตึก** (`- D`, `-Diamond`) แต่โครงการเดียวนั้น
+ครอบคลุมทุกตึก — LOVEIT ชื่อ "... - D" แต่มีครบทั้ง A/B/C/D เช่นเดียวกับ Harmonia
+อย่าเข้าใจผิดว่า Mango แยกโครงการเป็นรายตึก
+
+ชื่อที่แปลงไว้แล้วอยู่ใน `MANGO_PROJECT_MAP` (`scripts/lib/mangoProbe.mjs`)
+**ตารางนี้เทียบด้วยชื่อโครงการอย่างเดียว ไม่ได้ดูว่าล็อกอินบริษัทไหนอยู่** ถ้าวันหนึ่ง
+มีสองบริษัทที่โครงการชื่อซ้ำกัน ต้องเปลี่ยนกุญแจเป็น maincode + ชื่อ
+
+## 16. Marina: รวมห้องเป็นยูนิตเดียวตาม Mango
 
 `scripts/merge-mango-rooms.mjs` — **ไม่เขียนอะไรจนกว่าจะใส่ `APPLY=1` พร้อม `CONFIRM`**
 

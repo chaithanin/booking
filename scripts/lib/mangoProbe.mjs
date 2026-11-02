@@ -652,6 +652,15 @@ export const MANGO_PROJECT_MAP = {
   // และจะตีว่าเป็นวิคทอเรียทั้งหมด — ถึงตอนนั้นต้องทำกุญแจเป็น maincode + ชื่อ
   "marina golden bay": "MARINA GOLDEN BAY VICTORIA",
   "marina golden bay victoria": "MARINA GOLDEN BAY VICTORIA",
+  // อยู่บริษัท MG2 (ซัน ไลท์ 9) — ต้องล็อกอินด้วย MANGO_MAINCODE=MG2
+  //
+  // Mango ต่อท้ายชื่อโครงการด้วยชื่อตึกหนึ่งตึก ("-Diamond") แต่โครงการเดียวนี้
+  // ครอบคลุมทุกตึก เหมือนที่ LOVEIT ชื่อ "... - D" แล้วมีครบทั้ง A/B/C/D
+  // ฝั่ง Booking เก็บชื่อโครงการสั้นๆ ว่า "HARMONIA" (normalizeImportRow ใน server/lib/rooms.ts)
+  "harmonia city garden pattaya -diamond": "HARMONIA",
+  "harmonia city garden pattaya - diamond": "HARMONIA",
+  "harmonia city garden pattaya": "HARMONIA",
+  "harmonia city garden": "HARMONIA",
 };
 
 /** ชื่ออาคารใน Mango → ชื่อที่ใช้ใน Booking (วิลล่า Lumina รวมเป็นอาคารเดียว) */

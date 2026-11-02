@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BOOKING_FIELDS, CookieJar, coverage, extractEmbeddedJson, extractEndpointHints, extractEndpoints, extractScriptSrcs, fillRate, findStringsContaining, indexLastTransaction, indexMapStatuses, isReadOnlyEndpoint, isVendorScript, mapDataRows, mask, maskRow, parseLoginForm, pickKey, proposeBookingStatus, resolveActionUrl, summarizeColumns, unwrap } from "./mangoProbe.mjs";
+import { BOOKING_FIELDS, bookingProjectOf, CookieJar, coverage, extractEmbeddedJson, extractEndpointHints, extractEndpoints, extractScriptSrcs, fillRate, findStringsContaining, indexLastTransaction, indexMapStatuses, isReadOnlyEndpoint, isVendorScript, mapDataRows, mask, maskRow, parseLoginForm, pickKey, proposeBookingStatus, resolveActionUrl, summarizeColumns, unwrap } from "./mangoProbe.mjs";
 
 const LOGIN_HTML = `<html><body>
 <form id="search" action="/x" method="get"><input type="text" name="q"></form>
@@ -572,5 +572,26 @@ describe("ชื่อตึกของ Marina", () => {
     const { mangoRowsToBooking } = await import("./mangoProbe.mjs");
     const { rows } = mangoRowsToBooking([{ Project: "Marina Golden Bay", Building: "VICTORIA", Room: "601", Status: "0" }]);
     expect(rows[0]).toMatchObject({ Project: "MARINA GOLDEN BAY VICTORIA", Building: "MGB", Room: "601" });
+  });
+});
+
+describe("ชื่อโครงการ Harmonia", () => {
+  // Mango เก็บไว้ที่บริษัท MG2 (ซัน ไลท์ 9) และต่อท้ายชื่อด้วยชื่อตึกหนึ่งตึก
+  // แต่โครงการเดียวนี้ครอบคลุมทุกตึก เหมือน LOVEIT ที่ชื่อ "... - D"
+  it("แปลงชื่อที่ Mango ใช้จริงเป็นชื่อฝั่ง Booking", () => {
+    for (const n of [
+      "Harmonia City Garden Pattaya -Diamond",
+      "HARMONIA CITY GARDEN PATTAYA -DIAMOND",
+      "harmonia city garden pattaya  -diamond",
+      "Harmonia City Garden Pattaya - Diamond",
+      "Harmonia City Garden Pattaya",
+    ]) {
+      expect(bookingProjectOf(n), n).toBe("HARMONIA");
+    }
+  });
+  it("ไม่ไปกระทบโครงการอื่น", () => {
+    expect(bookingProjectOf("Olympus City Garden")).toBe("OLYMPUS");
+    expect(bookingProjectOf("City Garden Tower 2621")).toBe("City Garden Tower 2621"); // ยังไม่ได้แมป
+    expect(bookingProjectOf("Marina Golden Bay")).toBe("MARINA GOLDEN BAY VICTORIA");
   });
 });

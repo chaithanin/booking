@@ -122,6 +122,21 @@ export async function isAdminNow(user: AuthUser): Promise<boolean> {
   return row?.isAdmin === true;
 }
 
+/**
+ * ธง isAdmin / isAgency ตามฐานข้อมูล ไม่ใช่ตามที่ฝังไว้ใน token
+ *
+ * token มีอายุ 7 วัน (TOKEN_TTL) ค่าที่ฝังไว้ข้างในจึงเป็นภาพของตอนล็อกอิน ไม่ใช่ตอนนี้
+ * ใครที่ถูกถอดสิทธิ์ Admin หรือเพิ่งถูกตั้งเป็นเอเจนซี่ จะยังถูกมองด้วยสิทธิ์เดิมจนกว่า
+ * token จะหมดอายุ ถ้าเส้นทางไหนตัดสินใจจากค่าใน token
+ *
+ * ใช้ตัวนี้ทุกครั้งที่ค่าของธงมีผลต่อการตัดสินสิทธิ์ ส่วนค่าใน token ใช้ได้เฉพาะการแสดงผล
+ * บัญชีที่ถูกลบไปแล้วคืน false ทั้งคู่
+ */
+export async function currentFlags(user: AuthUser): Promise<{ isAdmin: boolean; isAgency: boolean }> {
+  const row = await prisma.user.findUnique({ where: { id: user.uid }, select: { isAdmin: true, isAgency: true } });
+  return { isAdmin: row?.isAdmin === true, isAgency: row?.isAgency === true };
+}
+
 export async function userHasFunction(user: AuthUser, fnId: string): Promise<boolean> {
   const [row, perm] = await Promise.all([
     prisma.user.findUnique({ where: { id: user.uid }, select: { isAdmin: true } }),

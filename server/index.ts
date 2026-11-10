@@ -2,7 +2,7 @@ import "dotenv/config";
 import express from "express";
 import path from "node:path";
 import { prisma } from "./db";
-import { blockReadOnlyWrites, getBearer, jwtSecret } from "./auth";
+import { blockReadOnlyWrites, getBearer, jwtSecret, readToken } from "./auth";
 import { authRouter } from "./routes/auth";
 import { roomsRouter } from "./routes/rooms";
 import { roomAdminRouter } from "./routes/roomAdmin";
@@ -53,8 +53,10 @@ async function startServer() {
   });
 
   // จำกัดอัตราการเรียก API ที่เปิดให้คนนอก (/api/rooms ดึงทั้งตารางและคืนสถานะห้องค้างทุกครั้ง)
+  // ข้ามเฉพาะผู้ที่ล็อกอินด้วย token ที่ใช้ได้จริง — เดิมข้ามเมื่อ "มี" header Authorization เฉย ๆ
+  // ซึ่งแนบ Bearer อะไรก็ได้มาก็หลุดการจำกัด แล้วยิงถล่ม /api/rooms ได้ไม่จำกัด
   app.use("/api", (req, res, next) => {
-    if (req.method !== "GET" || getBearer(req)) return next();
+    if (req.method !== "GET" || readToken(getBearer(req))) return next();
     const key = clientIp(req);
     const r = publicApiLimiter.check(key);
     if (r.limited) {

@@ -11,9 +11,15 @@ export const miscRouter = Router();
 
 // ---------- คิวหน้าจอ TV ----------
 
-const QUEUE_PASSWORD = process.env.QUEUE_PASSWORD || "qq";
+/**
+ * รหัสจอคิว — ใน production ต้องตั้งผ่าน env เท่านั้น
+ * เดิมมีค่าสำรอง "qq" ฝังไว้ ซึ่งถ้า --set-secrets ตกหล่น ระบบจะเปิดให้ใครก็ได้สร้าง/ลบคิวด้วยรหัสที่รู้กันทั่ว
+ * ตอนนี้ถ้าไม่ได้ตั้งใน production จะปล่อยค่าว่าง แล้ว queueAuthorized() ปฏิเสธทุกคำขอ (fail closed)
+ * dev ยังใช้ "qq" ได้เพื่อความสะดวก
+ */
+const QUEUE_PASSWORD = process.env.QUEUE_PASSWORD || (process.env.NODE_ENV === "production" ? "" : "qq");
 if (process.env.NODE_ENV === "production" && !process.env.QUEUE_PASSWORD) {
-  console.warn('[queue] QUEUE_PASSWORD ไม่ได้ตั้งค่า กำลังใช้ค่าเริ่มต้น "qq" — ตั้งค่าใน Cloud Run ด้วย');
+  console.error('[queue] QUEUE_PASSWORD ไม่ได้ตั้งค่าใน production — ระบบคิวถูกปิดจนกว่าจะตั้งค่าใน Cloud Run');
 }
 
 /** เทียบแบบ timing-safe เพื่อไม่ให้เดารหัสทีละตัวอักษรจากเวลาตอบกลับ */
@@ -24,9 +30,15 @@ function sameSecret(a: string, b: string): boolean {
   return timingSafeEqual(ba, bb);
 }
 
+/** ตรวจรหัสจอคิว — แยกจาก request เพื่อเขียนเทสได้ รหัสเซิร์ฟเวอร์ว่าง = ปฏิเสธเสมอ (fail closed) */
+export function queueKeyMatches(suppliedKey: string, serverSecret: string): boolean {
+  if (!serverSecret) return false; // ไม่ได้ตั้งรหัส = ปิดระบบคิว ไม่ใช่เปิดให้รหัสว่างผ่าน
+  return sameSecret(suppliedKey, serverSecret);
+}
+
 function queueAuthorized(req: { headers: Record<string, unknown>; body?: { password?: unknown } }): boolean {
   const key = String(req.headers["x-queue-key"] ?? req.body?.password ?? "");
-  return sameSecret(key, QUEUE_PASSWORD);
+  return queueKeyMatches(key, QUEUE_PASSWORD);
 }
 
 /** อ่านคิวได้เมื่อมีรหัสคิว (จอ TV) หรือล็อกอินอยู่ — ไม่เปิดสาธารณะ */
@@ -48,8 +60,8 @@ miscRouter.get("/api/queue", async (req, res) => {
   res.json({ status: "success", data: rows.map((r) => ({ id: r.id, queue: r.queue, counter: r.counter, time: r.time.getTime() })) });
 });
 
-miscRouter.post("/api/queue", async (req, res) => {
-  if (!queueAuthorized(req)) return res.status(401).json({ error: "Unauthorized" });
+miscRouter.post("/api/queue", secretIpLimiter.guard(clientIp), async (req, res) => {
+  if (!queueAuthorized(req)) { secretIpLimiter.hit(clientIp(req)); return res.status(401).json({ error: "Unauthorized" }); }
   const queue = String(req.body?.queue ?? "").trim();
   const counter = Number(req.body?.counter ?? 1);
   if (!queue) return res.status(400).json({ error: "queue required" });
@@ -57,8 +69,8 @@ miscRouter.post("/api/queue", async (req, res) => {
   res.status(201).json({ status: "success", data: { id: row.id, queue: row.queue, counter: row.counter, time: row.time.getTime() } });
 });
 
-miscRouter.delete("/api/queue", async (req, res) => {
-  if (!queueAuthorized(req)) return res.status(401).json({ error: "Unauthorized" });
+miscRouter.delete("/api/queue", secretIpLimiter.guard(clientIp), async (req, res) => {
+  if (!queueAuthorized(req)) { secretIpLimiter.hit(clientIp(req)); return res.status(401).json({ error: "Unauthorized" }); }
   await prisma.queueCall.deleteMany({});
   res.json({ status: "success" });
 });

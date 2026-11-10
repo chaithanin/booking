@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db";
-import { hashPassword, requireAdmin, requireAuth, requireFunction, userHasFunction, type AuthedRequest } from "../auth";
+import { currentFlags, hashPassword, requireAdmin, requireAuth, requireFunction, userHasFunction, type AuthedRequest } from "../auth";
 import { READ_ONLY_FUNCTION } from "../lib/readOnly";
 import { FUNCTION_IDS } from "../../src/services/userPermission";
 
@@ -68,7 +68,9 @@ usersRouter.put("/api/users", requireFunction("admin.users"), async (req: Authed
   if (!list) return res.status(400).json({ error: "users must be an array" });
 
   const me = req.user!.uid;
-  const callerIsAdmin = !!req.user!.isAdmin;
+  // ธง Admin ต้องอ่านจากฐานข้อมูล ไม่ใช่จาก token — ไม่งั้นคนที่เพิ่งถูกถอดสิทธิ์ Admin
+  // แต่ยังมีสิทธิ์ admin.users อยู่ จะตั้งคนอื่น (หรือสร้างบัญชีใหม่) เป็น Admin ได้จนกว่า token จะหมดอายุ
+  const callerIsAdmin = (await currentFlags(req.user!)).isAdmin;
 
   // ตั้งรหัสผ่านใหม่ต้องยาวอย่างน้อย 8 ตัว เท่ากับหน้าเปลี่ยนรหัสผ่านของผู้ใช้เอง (ไม่แตะแถวที่ไม่ได้ตั้งรหัสใหม่)
   const short = list.find((raw: { password?: unknown }) => {
@@ -123,7 +125,7 @@ usersRouter.post("/api/users", requireFunction("admin.users"), async (req: Authe
   const password = String(req.body?.password ?? "");
   if (!id || !name || !password) return res.status(400).json({ error: "id, name and password are required" });
   if (password.length < 8) return res.status(400).json({ error: "Password must be at least 8 characters" });
-  if (!!req.body?.isAdmin && !req.user!.isAdmin) return res.status(403).json({ error: ADMIN_FLAG_DENIED });
+  if (!!req.body?.isAdmin && !(await currentFlags(req.user!)).isAdmin) return res.status(403).json({ error: ADMIN_FLAG_DENIED });
   if (await prisma.user.findUnique({ where: { id } })) return res.status(409).json({ error: "User ID already exists" });
   const user = await prisma.user.create({
     data: { id, name, passwordHash: hashPassword(password), isAdmin: !!req.body?.isAdmin, isAgency: !!req.body?.isAgency },
@@ -146,7 +148,8 @@ usersRouter.delete("/api/users/:id", requireFunction("admin.users"), async (req:
 
 usersRouter.get("/api/users/:id/permissions", requireAuth, async (req: AuthedRequest, res) => {
   const id = String(req.params.id);
-  if (!req.user!.isAdmin && req.user!.uid !== id && !(await userHasFunction(req.user!, "admin.permissions"))) return res.status(403).json({ error: "Forbidden" });
+  // userHasFunction() อ่าน isAdmin จากฐานข้อมูลให้อยู่แล้ว จึงไม่ต้องดูธงใน token ซ้ำ
+  if (req.user!.uid !== id && !(await userHasFunction(req.user!, "admin.permissions"))) return res.status(403).json({ error: "Forbidden" });
   const perm = await prisma.userPermission.findUnique({ where: { userId: id } });
   res.json({ status: "success", data: perm ? { user_id: id, projects: perm.projects, functions: perm.functions } : null });
 });

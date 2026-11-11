@@ -1,12 +1,12 @@
 import { Router } from "express";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db";
-import { requireAuth, requireFunction, type AuthedRequest } from "../auth";
+import { currentFlags, requireAuth, requireFunction, userHasFunction, type AuthedRequest } from "../auth";
 import { checkRoomAvailableInMango, mangoCheckMode } from "../lib/mangoAvailability";
 
 export const quotationsRouter = Router();
 
-const toClient = (q: {
+export const toClient = (q: {
   project: string; quotationNo: string; date: string; agency: string; customerId: string; contactName: string; email: string;
   quota: string; phone: string; status: string; expireDate: string; salesPerson: string; unit: string; remark: string;
   agencyId: string; createdBy: string; createdAt: Date;
@@ -30,14 +30,31 @@ const toClient = (q: {
   created_at: q.createdAt.toISOString(),
 });
 
+/**
+ * ปิดบังข้อมูลลูกค้าในใบเสนอราคา เมื่อผู้เรียกไม่มีสิทธิ์ customer.view
+ * ตารางห้องปิดบังข้อมูลนี้อยู่แล้ว (scopeRooms → maskClientRoom) แต่ใบเสนอราคาเป็นอีกทางหนึ่ง
+ * ที่เข้าถึงชื่อ/อีเมล/เบอร์โทร/รหัสลูกค้าได้ จึงต้องใช้กติกาเดียวกัน
+ * เอเจนซี่ยังเห็นของใบที่ตัวเองออก (ลูกค้าของตัวเอง) — การกรองเจ้าของทำที่ชั้น query อยู่แล้ว
+ */
+export const PRIVATE_QUOTATION_FIELDS = ["CustomerID", "ContactName", "Email", "Phone"] as const;
+export function maskQuotation(q: ReturnType<typeof toClient>): ReturnType<typeof toClient> {
+  return { ...q, CustomerID: "", ContactName: "", Email: "", Phone: "" };
+}
+
 /** รายการใบเสนอราคาที่ออกแล้ว — เอเจนซี่เห็นเฉพาะของตัวเอง */
 quotationsRouter.get("/api/quotations", requireAuth, async (req: AuthedRequest, res) => {
   const user = req.user!;
-  const where = user.isAgency && !user.isAdmin
+  const flags = await currentFlags(user);
+  const isAgencyOnly = flags.isAgency && !flags.isAdmin;
+  const where = isAgencyOnly
     ? { OR: [{ agencyId: user.uid }, { createdBy: user.name }, { createdBy: user.uid }, { agency: { equals: user.name, mode: "insensitive" as const } }] }
     : {};
   const rows = await prisma.quotation.findMany({ where, orderBy: { createdAt: "asc" } });
-  res.json({ status: "success", data: rows.map(toClient) });
+  // เอเจนซี่เห็นได้เฉพาะของตัวเอง (กรองที่ where แล้ว) จึงเห็นข้อมูลลูกค้าของตัวเองได้
+  // ผู้ใช้ภายในที่ไม่มีสิทธิ์ customer.view ให้ปิดบังข้อมูลลูกค้า เหมือนตารางห้อง
+  const canSeeCustomer = flags.isAdmin || isAgencyOnly || (await userHasFunction(user, "customer.view"));
+  const data = rows.map(toClient);
+  res.json({ status: "success", data: canSeeCustomer ? data : data.map(maskQuotation) });
 });
 
 /** ตรวจเลขซ้ำก่อนบันทึก — ต้องมีสิทธิ์ออกใบเสนอราคา ไม่งั้นใช้ไล่เดาเลขที่ออกไปแล้วได้ */

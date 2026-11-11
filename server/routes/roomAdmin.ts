@@ -5,6 +5,7 @@ import { prisma } from "../db";
 import { requireFunction, userHasFunction, type AuthedRequest } from "../auth";
 import { buildBookingEvent, enqueueBookingEvent, scheduleDelivery } from "../lib/webhooks";
 import { canonicalProjectName, normalizeStatus, toClientRoom } from "../lib/rooms";
+import { clientIp } from "../lib/rateLimit";
 import { summarizeRoomImages } from "../../src/lib/roomImages";
 import type { Room as ClientRoomShape } from "../../src/types";
 
@@ -306,7 +307,7 @@ roomAdminRouter.patch("/api/admin/rooms/:id", requireFunction("room.view"), asyn
       await tx.roomAudit.createMany({
         data: audits.map((a) => ({
           roomId: id, roomCode: current.room, project: current.project, field: a.field, oldValue: a.oldValue, newValue: a.newValue,
-          userId: user.uid, userName: user.name || user.uid, ip: String(req.ip || ""),
+          userId: user.uid, userName: user.name || user.uid, ip: clientIp(req),
         })),
       });
       if (data.status !== undefined) {

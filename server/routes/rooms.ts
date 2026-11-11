@@ -1,12 +1,13 @@
 import { Router } from "express";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db";
-import { optionalAuth, requireAdmin, requireAuth, requireFunction, userHasFunction, type AuthUser, type AuthedRequest } from "../auth";
+import { currentFlags, optionalAuth, requireAdmin, requireAuth, requireFunction, userHasFunction, type AuthUser, type AuthedRequest } from "../auth";
 import { createHash } from "node:crypto";
 import { buildBookingEvent, enqueueBookingEvent, scheduleDelivery } from "../lib/webhooks";
 import { FQ_LIMIT_PERCENT, HOLD_STATUSES, INACTIVE_NOTE, ROOM_STATUSES, canonicalProjectName, disambiguateRoomCodes, isQuotaControlled, normalizeImportRow, normalizeStatus, parseStatus, pickProvided, planShortRoomCodes, providedFields, toClientRoom, indexTypeInfo, typeInfoFor } from "../lib/rooms";
 import { buildingResolver, renameRoomsInShapes, type PlanShape } from "../lib/projects";
 import { scopeRooms, type AgencyScope, type ProjectScope, type UnitVisibility } from "../lib/roomScope";
+import { clientIp } from "../lib/rateLimit";
 
 export const roomsRouter = Router();
 
@@ -34,18 +35,22 @@ const BOOKING_FIELDS = ["Customer", "Mobile", "Sale", "Agency", "Quota", "Paymen
  * ดู lib/roomScope.ts สำหรับกติกา — ลอกจากฝั่ง client ทุกข้อเพื่อไม่ให้ผู้ใช้เดิมเห็นน้อยลง
  */
 async function scopeOptionsFor(user: AuthUser) {
-  const [perm, agencyRows] = await Promise.all([
+  // ธง isAdmin / isAgency อ่านจากฐานข้อมูล ไม่ใช่จาก token — ขอบเขตนี้คุมว่าเห็นห้องไหนและ
+  // เห็นข้อมูลลูกค้าไหม ถ้าใช้ค่าใน token คนที่เพิ่งถูกถอดสิทธิ์ Admin จะยังเห็นทุกห้อง+ข้อมูลลูกค้า
+  // ทั้งหมดจนกว่า token อายุ 7 วันจะหมด
+  const [perm, flags] = await Promise.all([
     prisma.userPermission.findUnique({ where: { userId: user.uid } }),
-    user.isAgency ? prisma.agencyPermission.findMany({ where: { agencyId: user.uid } }) : Promise.resolve([]),
+    currentFlags(user),
   ]);
+  const agencyRows = flags.isAgency ? await prisma.agencyPermission.findMany({ where: { agencyId: user.uid } }) : [];
   const functions = (perm?.functions ?? {}) as Record<string, unknown>;
   return {
-    isAdmin: user.isAdmin,
-    isAgency: user.isAgency,
+    isAdmin: flags.isAdmin,
+    isAgency: flags.isAgency,
     projects: perm ? ((perm.projects ?? {}) as Record<string, ProjectScope>) : null,
     agencyScopes: agencyRows.map((r): AgencyScope => ({ projectId: r.projectId, status: r.status, unitVisibility: (r.unitVisibility ?? {}) as UnitVisibility })),
     // ยังไม่ได้ตั้งสิทธิ์ไว้เลย = เห็นได้ (ค่าเริ่มต้นเดียวกับฝั่ง client) ไม่งั้นผู้ใช้เดิมจะมองไม่เห็นข้อมูลที่เคยเห็น
-    canSeeCustomer: user.isAdmin || !perm || functions["customer.view"] === true,
+    canSeeCustomer: flags.isAdmin || !perm || functions["customer.view"] === true,
   };
 }
 
@@ -237,7 +242,7 @@ roomsRouter.post("/api/rooms/update", requireAuth, async (req: AuthedRequest, re
       if (isBookingAction && lockActive && fresh.lockedBy !== user.uid) {
         throw Object.assign(new Error("Room is currently being booked by someone else."), { status: 409 });
       }
-      if (isBookingAction && fresh.status !== "Available" && !user.isAdmin && fresh.lockedBy !== user.uid) {
+      if (isBookingAction && fresh.status !== "Available" && !scope.isAdmin && fresh.lockedBy !== user.uid) {
         throw Object.assign(new Error(`Room ${roomCode} is not available (${fresh.status}).`), { status: 409 });
       }
 
@@ -315,7 +320,7 @@ roomsRouter.post("/api/rooms/update", requireAuth, async (req: AuthedRequest, re
         await tx.roomAudit.createMany({
           data: audited.map(([field, oldValue, newValue]) => ({
             roomId: fresh.id, roomCode: fresh.room, project: fresh.project, field, oldValue, newValue,
-            userId: user.uid, userName: user.name || user.uid, ip: String(req.ip || ""),
+            userId: user.uid, userName: user.name || user.uid, ip: clientIp(req),
           })),
         });
       }
@@ -626,7 +631,7 @@ roomsRouter.post("/api/admin/rooms/renumber", requireFunction("room.edit"), asyn
     for (const r of plan.renames) await tx.room.update({ where: { id: r.id! }, data: { room: `~tmp~${r.id}` } });
     for (const r of plan.renames) {
       await tx.room.update({ where: { id: r.id! }, data: { room: r.to, updatedBy: user.name || user.uid, version: { increment: 1 } } });
-      await tx.roomAudit.create({ data: { roomId: r.id!, roomCode: r.to, project: rooms[0].project, field: "room", oldValue: r.from, newValue: r.to, userId: user.uid, userName: user.name || user.uid, ip: String(req.ip || "") } });
+      await tx.roomAudit.create({ data: { roomId: r.id!, roomCode: r.to, project: rooms[0].project, field: "room", oldValue: r.from, newValue: r.to, userId: user.uid, userName: user.name || user.uid, ip: clientIp(req) } });
     }
     // รหัสอาคารใน Project Management ต้องตรงกัน ไม่งั้นการนำเข้าครั้งหน้าจะกลับไปใช้รหัสยาว
     const p = await tx.project.findFirst({ where: { name: { equals: rooms[0].project, mode: "insensitive" } }, select: { id: true } });

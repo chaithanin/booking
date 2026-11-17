@@ -29,6 +29,8 @@
  *                                            ratio คงสัดส่วนโควตาเดิม (FQ ใหม่ = ราคาใหม่ × FQ เดิม ÷ TC เดิม)
  *                                            tc เขียนเฉพาะราคาหลัก+TC ไม่แตะ FQ/TQ
  *                                            all เขียนราคาเดียวกันทุกโควตา (ส่วนต่างโควตาหายไป)
+ *   PRICE_SCOPE=available|all              ห้องที่รับราคาจาก Mango — available (ค่าเริ่มต้น) เฉพาะห้องที่ยังว่าง
+ *                                          ห้องที่ขาย/จองแล้วคงราคาเดิมและถูกรายงานไว้ · all = ทุกห้อง
  *   PRICE_SHEET=path.xlsx                  ใบราคาที่ export จากหน้า Project Unit Price ของ Mango — แหล่งเดียวของ asking_price2
  *                                          (ราคาโควตาไทย) เพราะชุดข้อมูลที่ดึงสดมีแค่ asking_price · ไม่ใส่ = เทียบได้เฉพาะ FQ
  *   REPORT=path.json                       เขียนรายงานละเอียดเป็นไฟล์
@@ -37,7 +39,7 @@
 import { writeFileSync } from "node:fs";
 import { createMangoClient } from "./lib/mangoClient.mjs";
 import { analyzeUnits, indexMapStatuses, mangoRowsToBooking, mapDataRows, projectCodesFor } from "./lib/mangoProbe.mjs";
-import { DEFAULT_PRICE_MODE, PRICE_MODES, SYNCABLE_FIELDS, applyMapStatuses, planRoomSync, splitUnmatched, summarizePlan } from "./lib/mangoSync.mjs";
+import { DEFAULT_PRICE_MODE, DEFAULT_PRICE_SCOPE, PRICE_MODES, PRICE_SCOPES, SYNCABLE_FIELDS, applyMapStatuses, planRoomSync, splitUnmatched, summarizePlan } from "./lib/mangoSync.mjs";
 import { credentialProblem } from "./lib/bookingAuth.mjs";
 import { promptMissingCredentials } from "./lib/promptCredentials.mjs";
 import { overlayPriceSheet, priceSheetRecords } from "./lib/mangoPriceSheet.mjs";
@@ -84,6 +86,7 @@ const PROJECTS = env("PROJECTS") ? env("PROJECTS").split(",").map((s) => s.trim(
 const DEFAULT_FIELDS = ["status"];
 const FIELDS = env("FIELDS") ? env("FIELDS").split(",").map((s) => s.trim().toLowerCase()).filter((f) => SYNCABLE_FIELDS.includes(f)) : DEFAULT_FIELDS;
 const PRICE_MODE = PRICE_MODES.includes(env("PRICE_MODE").toLowerCase()) ? env("PRICE_MODE").toLowerCase() : DEFAULT_PRICE_MODE;
+const PRICE_SCOPE = PRICE_SCOPES.includes(env("PRICE_SCOPE").toLowerCase()) ? env("PRICE_SCOPE").toLowerCase() : DEFAULT_PRICE_SCOPE;
 const REPORT = env("REPORT");
 const MAX_CONFLICTS = Number(env("MAX_CONFLICTS", "50"));
 /** ใช้ mapeditor/mapdata เป็นตัวตัดสินสถานะ (ปิดด้วย MAP_STATUS=0) — ชุดธุรกรรมไม่มี Holding */
@@ -215,7 +218,7 @@ try {
   }
 
   // 3. แผนการอัปเดต
-  const plan = planRoomSync(mangoRows, rooms, { fields: FIELDS, priceMode: PRICE_MODE });
+  const plan = planRoomSync(mangoRows, rooms, { fields: FIELDS, priceMode: PRICE_MODE, priceScope: PRICE_SCOPE });
   const s = summarizePlan(plan);
   log(`Plan (fields: ${FIELDS.join(", ")}, price mode: ${PRICE_MODE}): update ${s.update}, unchanged ${s.unchanged}, overwrite active bookings ${s.conflicts}, stale customer data ${s.staleCustomer}, only in Mango ${s.missingInBooking}, only in Booking ${s.missingInMango}`);
   // ห้องที่ถูกปิดไว้ (ถูกกลืนไปกับห้องรวมแล้ว) — ไม่รับค่าจาก Mango เลย ไม่งั้นจะกลับมากดจองได้
@@ -232,6 +235,15 @@ try {
     log(`  ⚠ overwrite ${c.project}/${c.building}/${c.room}: ${c.bookingStatus} → ${c.mangoStatus}${ref}`);
   }
   if (plan.conflicts.length > 20) log(`  … and ${plan.conflicts.length - 20} more (see the report file)`);
+  if (FIELDS.includes("price")) {
+    if (PRICE_SCOPE === "all") log("  ราคา: PRICE_SCOPE=all — เขียนราคาทุกห้อง รวมห้องที่ขาย/จองแล้ว");
+    else {
+      const byStatus = {};
+      for (const r of plan.priceSkippedNotAvailable) byStatus[r.status || "?"] = (byStatus[r.status || "?"] || 0) + 1;
+      const detail = Object.entries(byStatus).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join(" · ");
+      log(`  ราคา: แก้เฉพาะห้องว่าง — ข้าม ${plan.priceSkippedNotAvailable.length} ห้องที่ราคาต่างแต่ขาย/จองแล้ว${detail ? ` (${detail})` : ""} คงราคาเดิมไว้ ดูรายการในรายงาน`);
+    }
+  }
   if (FIELDS.includes("price") && PRICE_MODE === "quota") {
     // บอกให้เห็นว่า Mango ส่งราคามาครบสองคอลัมน์จริงไหม — ถ้า asking_price2 เป็น 0 ห้อง แปลว่าชุดข้อมูลไม่มีคอลัมน์นี้ อย่าเพิ่งเขียน
     const has = (v) => Number(String(v ?? "").replace(/[^0-9.-]/g, "")) > 0;
@@ -250,9 +262,9 @@ try {
   if (plan.staleCustomer.length) log(`  ℹ ${plan.staleCustomer.length} rooms become Available but still hold customer data in Booking (this sync never touches customer fields — clear them in Room Management if needed)`);
 
   if (REPORT) {
-    writeFileSync(REPORT, JSON.stringify({ generatedAt: new Date().toISOString(), dryRun: DRY, fields: FIELDS, priceMode: PRICE_MODE, projects: PROJECTS, summary: s,
+    writeFileSync(REPORT, JSON.stringify({ generatedAt: new Date().toISOString(), dryRun: DRY, fields: FIELDS, priceMode: PRICE_MODE, priceScope: PRICE_SCOPE, projects: PROJECTS, summary: s,
       skippedInactive: plan.skippedInactive,
-      mapStatus: mapInfo ? { matched: mapInfo.matched, unmatched: mapInfo.unmatched, unmatchedRows: mapInfo.unmatchedRows, corrected: mapInfo.changedStatus.length, sizeFilled: mapInfo.sizeFilled, unknownStatuses: mapInfo.unknownStatuses, skipped: mapInfo.skipped } : null, byProject: plan.byProject, conflicts: plan.conflicts, staleCustomer: plan.staleCustomer, quotaPriceDrift: plan.quotaPriceDrift, priceSheet, missingThaiPrice: plan.missingThaiPrice, foreignBelowThai: plan.foreignBelowThai, missingInBooking: plan.missingInBooking, missingInMango: plan.missingInMango, updates: plan.updates.map((u) => ({ project: u.project, building: u.building, room: u.room, changed: u.changed })) }, null, 2));
+      mapStatus: mapInfo ? { matched: mapInfo.matched, unmatched: mapInfo.unmatched, unmatchedRows: mapInfo.unmatchedRows, corrected: mapInfo.changedStatus.length, sizeFilled: mapInfo.sizeFilled, unknownStatuses: mapInfo.unknownStatuses, skipped: mapInfo.skipped } : null, byProject: plan.byProject, conflicts: plan.conflicts, staleCustomer: plan.staleCustomer, quotaPriceDrift: plan.quotaPriceDrift, priceSheet, priceSkippedNotAvailable: plan.priceSkippedNotAvailable, missingThaiPrice: plan.missingThaiPrice, foreignBelowThai: plan.foreignBelowThai, missingInBooking: plan.missingInBooking, missingInMango: plan.missingInMango, updates: plan.updates.map((u) => ({ project: u.project, building: u.building, room: u.room, changed: u.changed })) }, null, 2));
     log(`report: ${REPORT}`);
   }
 

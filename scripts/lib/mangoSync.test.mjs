@@ -19,7 +19,7 @@ describe("planRoomSync", () => {
     const plan = planRoomSync(
       [mangoRow({ Price: "2626816.5", Status: "Booked" })],
       [bookingRoom({ Price: 2000000, PriceTC: 2000000, Status: "Available" })],
-      { priceMode: "ratio" },
+      { priceMode: "ratio", priceScope: "all" },
     );
     expect(plan.updates).toHaveLength(1);
     const u = plan.updates[0];
@@ -531,5 +531,86 @@ describe("planRoomSync — โหมด quota (ค่าเริ่มต้น
   it("ไม่เลือกฟิลด์ราคา → ไม่แตะราคาเลย", () => {
     const plan = planRoomSync([mango()], [booking()], { fields: ["status"] });
     expect(summarizePlan(plan)).toMatchObject({ update: 0, unchanged: 1 });
+  });
+});
+
+
+describe("planRoomSync — ราคาเขียนเฉพาะห้องว่าง (priceScope ค่าเริ่มต้น available)", () => {
+  /** ตัวเลขจริง LOVEIT: A304 ขายแล้ว เว็บ 2,704,000 Mango 2,410,200 · C709 ยังว่าง เว็บ 3,060,200 Mango 2,618,200 */
+  const mango = (o = {}) => ({ Project: "Project LOVEIT", Building: "A", Room: "304", Price: "2785120", ThaiPrice: "2410200", Status: "Booked", ...o });
+  const booking = (o = {}) => ({ Project: "Project LOVEIT", Building: "A", Room: "A304", Status: "Booked", Price: 2704000, PriceTC: 2704000, PriceTQ: 2704000, PriceFQ: 2785120, ...o });
+
+  it("ห้องที่ขายแล้ว ราคาต่างก็ไม่เขียน แต่เก็บส่วนต่างไว้ในรายงาน", () => {
+    const plan = planRoomSync([mango()], [booking()], { fields: ["price"] });
+    expect(plan.priceScope).toBe("available");
+    expect(summarizePlan(plan)).toMatchObject({ update: 0, unchanged: 1, priceSkippedNotAvailable: 1 });
+    expect(plan.priceSkippedNotAvailable).toEqual([{
+      project: "Project LOVEIT", building: "A", room: "A304", status: "Booked",
+      changed: { price: { from: 2704000, to: 2410200 }, priceTQ: { from: 2704000, to: 2410200 } },
+    }]);
+  });
+
+  it("ห้องจอง/กันไว้/รอชำระเงิน ก็ไม่เขียนเหมือนกัน", () => {
+    for (const Status of ["Reserved", "Waiting Payment", "Booked"]) {
+      const plan = planRoomSync([mango({ Status })], [booking({ Status })], { fields: ["price"] });
+      expect(plan.updates, Status).toEqual([]);
+      expect(plan.priceSkippedNotAvailable[0].status).toBe(Status);
+    }
+  });
+
+  it("ห้องว่างเขียนตามปกติ", () => {
+    const plan = planRoomSync(
+      [mango({ Building: "C", Room: "709", ThaiPrice: "2618200", Price: "3151490", Status: "Available" })],
+      [booking({ Building: "C", Room: "C709", Status: "Available", Price: 3060200, PriceTC: 3060200, PriceTQ: 3060200, PriceFQ: 3151490 })],
+      { fields: ["price"] },
+    );
+    expect(plan.updates[0].row).toEqual({ Project: "Project LOVEIT", Building: "C", Room: "C709", Price: 2618200, "Price TC": 2618200, "Price TQ": 2618200 });
+    expect(plan.priceSkippedNotAvailable).toEqual([]);
+  });
+
+  it("ราคาตรงอยู่แล้วไม่ถือว่าถูกข้าม", () => {
+    const plan = planRoomSync([mango()], [booking({ Price: 2410200, PriceTC: 2410200, PriceTQ: 2410200 })], { fields: ["price"] });
+    expect(summarizePlan(plan)).toMatchObject({ update: 0, unchanged: 1, priceSkippedNotAvailable: 0 });
+  });
+
+  it("ซิงก์สถานะพร้อมราคา: ดูสถานะหลังซิงก์ — ห้องที่ Mango ปล่อยกลับมาว่างได้ราคาใหม่ ห้องที่เพิ่งขายไม่ได้", () => {
+    const freed = planRoomSync([mango({ Status: "Available" })], [booking({ Status: "Booked" })], { fields: ["status", "price"] });
+    expect(freed.updates[0].row).toMatchObject({ Status: "Available", "Price TC": 2410200, "Price TQ": 2410200 });
+    expect(freed.priceSkippedNotAvailable).toEqual([]);
+
+    const sold = planRoomSync([mango({ Status: "Booked" })], [booking({ Status: "Available" })], { fields: ["status", "price"] });
+    expect(sold.updates[0].changed).toEqual({ status: { from: "Available", to: "Booked" } });
+    expect(sold.updates[0].row).toEqual({ Project: "Project LOVEIT", Building: "A", Room: "A304", Status: "Booked" });
+    expect(sold.priceSkippedNotAvailable).toHaveLength(1);
+  });
+
+  it("ซิงก์ราคาอย่างเดียว: ใช้สถานะฝั่ง Booking ไม่ใช่ของ Mango", () => {
+    const plan = planRoomSync([mango({ Status: "Available" })], [booking({ Status: "Booked" })], { fields: ["price"] });
+    expect(plan.updates).toEqual([]);
+    expect(plan.priceSkippedNotAvailable[0].status).toBe("Booked");
+  });
+
+  it("ห้องที่ข้ามไม่ขึ้นคำเตือนราคา (ไม่มีราคาไทย / ราคาต่างชาติต่ำกว่าราคาไทย) เพราะไม่ได้จะเขียน", () => {
+    const plan = planRoomSync(
+      [mango({ Room: "318", Price: "3090000", ThaiPrice: "3214800" }), mango({ Room: "305", ThaiPrice: "" })],
+      [booking({ Room: "A318", Price: 3572000, PriceTC: 3572000, PriceTQ: 3572000, PriceFQ: 3090000 }), booking({ Room: "A305", PriceFQ: 1 })],
+      { fields: ["price"] },
+    );
+    expect(plan.foreignBelowThai).toEqual([]);
+    expect(plan.missingThaiPrice).toEqual([]);
+    expect(plan.priceSkippedNotAvailable.map((r) => r.room)).toEqual(["A318", "A305"]);
+  });
+
+  it("priceScope all = แบบเดิม เขียนทุกห้อง · ใช้กับโหมดราคาเดิมได้ด้วย", () => {
+    const all = planRoomSync([mango()], [booking()], { fields: ["price"], priceScope: "all" });
+    expect(all.updates[0].row).toMatchObject({ "Price TC": 2410200, "Price TQ": 2410200 });
+    const legacy = planRoomSync([mango()], [booking()], { fields: ["price"], priceMode: "ratio" });
+    expect(legacy.updates).toEqual([]);
+    expect(legacy.priceSkippedNotAvailable).toHaveLength(1);
+  });
+
+  it("ไม่กระทบการซิงก์สถานะและขนาดของห้องที่ขายแล้ว", () => {
+    const plan = planRoomSync([mango({ Status: "Reserved", Size: "27" })], [booking({ SizeValue: 26 })], { fields: ["status", "size", "price"] });
+    expect(plan.updates[0].row).toEqual({ Project: "Project LOVEIT", Building: "A", Room: "A304", Status: "Reserved", Size: "27" });
   });
 });

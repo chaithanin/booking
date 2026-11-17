@@ -63,6 +63,22 @@ export const PRICE_MODES = ["quota", "ratio", "tc", "all"];
 export const DEFAULT_PRICE_MODE = "quota";
 
 /**
+ * ห้องไหนบ้างที่รับราคาจาก Mango
+ *   available (ค่าเริ่มต้น ตามที่ผู้ดูแลระบบสั่ง 17 พ.ย. 2026) เฉพาะห้องที่ยังว่าง (สถานะ Available)
+ *   all       ทุกห้อง รวมห้องที่ขาย/จองแล้ว
+ *
+ * ที่มา: เทียบราคา LOVEIT พบ TC ต่างจาก Mango 188 ห้อง ในนั้น 187 ห้องขายหรือจองไปแล้ว
+ * (Booked 133 · Reserved 54) ราคาบนเว็บของห้องกลุ่มนี้สูงกว่า asking_price2 ของ Mango 10–15%
+ * ถ้าเขียนทับจะลดราคาของห้องที่ปิดการขายไปแล้วทั้งกลุ่ม ทั้งที่ราคาตั้งขายไม่มีผลกับลูกค้าใหม่
+ * และตัวเลขฝั่ง Mango ของบางห้องยังผิด (A819-820 ราคาไทยเป็นราคาห้องเดี่ยว) — จึงให้คงราคาเดิมไว้
+ *
+ * "ว่าง" ดูจากสถานะ *หลัง* ซิงก์รอบนี้: ห้องที่ Mango เพิ่งปล่อยกลับมาว่างในรอบเดียวกันได้ราคาใหม่ด้วย
+ * ห้องที่เพิ่งกลายเป็นจอง/ขายในรอบนี้ไม่ได้
+ */
+export const PRICE_SCOPES = ["available", "all"];
+export const DEFAULT_PRICE_SCOPE = "available";
+
+/**
  * สถานะจาก mapeditor/mapdata → สถานะของ Booking
  * ใส่เฉพาะค่าที่ยืนยันแล้วเท่านั้น ค่าที่ไม่รู้จักจะถูกรายงานและ **ไม่แตะสถานะห้องนั้น**
  * ดีกว่าเดาแล้วเปลี่ยนห้องที่ขายแล้วให้กลายเป็นว่าง
@@ -316,6 +332,7 @@ const sameText = (a, b) => String(a ?? "").trim().toLowerCase() === String(b ?? 
 export function planRoomSync(mangoRows, bookingRooms, opts = {}) {
   const fields = new Set(opts.fields?.length ? opts.fields : SYNCABLE_FIELDS);
   const priceMode = PRICE_MODES.includes(opts.priceMode) ? opts.priceMode : DEFAULT_PRICE_MODE;
+  const priceScope = PRICE_SCOPES.includes(opts.priceScope) ? opts.priceScope : DEFAULT_PRICE_SCOPE;
   const index = new Map();
   for (const r of bookingRooms) index.set(roomKey(r.Project, r.Building, r.Room), r);
 
@@ -326,6 +343,7 @@ export function planRoomSync(mangoRows, bookingRooms, opts = {}) {
   const quotaPriceDrift = [];
   const missingThaiPrice = [];
   const foreignBelowThai = [];
+  const priceSkippedNotAvailable = [];
   const skippedInactive = [];
   const seen = new Set();
   let unchanged = 0;
@@ -343,6 +361,9 @@ export function planRoomSync(mangoRows, bookingRooms, opts = {}) {
     }
 
     const changed = {};
+    // ราคาเขียนได้เฉพาะห้องที่ว่างหลังซิงก์รอบนี้ (ดู PRICE_SCOPES) — ห้องที่ขาย/จองแล้วคงราคาเดิม
+    const statusAfter = fields.has("status") && m.Status ? m.Status : cur.Status;
+    const priceAllowed = priceScope === "all" || sameText(statusAfter, "Available");
     if (fields.has("price") && priceMode === "quota") {
       // asking_price2 → TC และ TQ · asking_price → FQ (ปัดเป็นจำนวนเต็มบาท เทียบแบบต่างไม่ถึง 1 บาทถือว่าเท่า)
       const asking2 = numOf(m.ThaiPrice);
@@ -352,12 +373,12 @@ export function planRoomSync(mangoRows, bookingRooms, opts = {}) {
       if (thai !== null) {
         if (!samePrice(thai, cur.PriceTC ?? cur.Price)) changed.price = { from: numOf(cur.PriceTC ?? cur.Price), to: thai };
         if (!samePrice(thai, cur.PriceTQ)) changed.priceTQ = { from: numOf(cur.PriceTQ), to: thai };
-      } else if (foreign !== null) {
+      } else if (foreign !== null && priceAllowed) {
         // มีราคาต่างชาติแต่ไม่มีราคาไทย — ไม่เอาราคาต่างชาติไปลงช่องไทยแทน
         missingThaiPrice.push({ project: cur.Project, building: cur.Building, room: cur.Room, askingPrice: foreign });
       }
       // ราคาต่างชาติต่ำกว่าราคาไทย = ผิดปกติ (ปกติ FQ แพงกว่า) — ยังทำตามกติกา แต่รายงานให้ไปตรวจใบราคาใน Mango
-      if (thai !== null && foreign !== null && foreign < thai) {
+      if (priceAllowed && thai !== null && foreign !== null && foreign < thai) {
         foreignBelowThai.push({ project: cur.Project, building: cur.Building, room: cur.Room, thaiPrice: thai, foreignPrice: foreign });
       }
       if (foreign !== null && !samePrice(foreign, cur.PriceFQ)) changed.priceFQ = { from: numOf(cur.PriceFQ), to: foreign };
@@ -366,6 +387,12 @@ export function planRoomSync(mangoRows, bookingRooms, opts = {}) {
       const target = numOf(m.Price);
       const rounded = target === null ? null : Math.round(target);
       if (rounded !== null && !samePrice(rounded, cur.PriceTC ?? cur.Price)) changed.price = { from: numOf(cur.PriceTC ?? cur.Price), to: rounded };
+    }
+    if (!priceAllowed && (changed.price || changed.priceTQ || changed.priceFQ)) {
+      // ราคาต่างแต่ห้องไม่ว่าง — ไม่เขียน แต่เก็บส่วนต่างไว้ในรายงานให้ตรวจย้อนหลังได้
+      const diff = {};
+      for (const k of ["price", "priceTQ", "priceFQ"]) if (changed[k]) { diff[k] = changed[k]; delete changed[k]; }
+      priceSkippedNotAvailable.push({ project: cur.Project, building: cur.Building, room: cur.Room, status: String(statusAfter ?? ""), changed: diff });
     }
     if (fields.has("status") && m.Status && !sameText(m.Status, cur.Status)) changed.status = { from: cur.Status, to: m.Status };
     if (fields.has("size")) {
@@ -453,7 +480,7 @@ export function planRoomSync(mangoRows, bookingRooms, opts = {}) {
     if (u.changed.type || u.changed.floor) b.layout++;
     if (u.changed.size) b.size++;
   }
-  return { updates, conflicts, staleCustomer, quotaPriceDrift, missingThaiPrice, foreignBelowThai, skippedInactive, missingInBooking, missingInMango, unchanged, byProject, priceMode };
+  return { updates, conflicts, staleCustomer, quotaPriceDrift, missingThaiPrice, foreignBelowThai, priceSkippedNotAvailable, skippedInactive, missingInBooking, missingInMango, unchanged, byProject, priceMode, priceScope };
 }
 
 /** สรุปสั้นๆ สำหรับ log */
@@ -465,6 +492,7 @@ export const summarizePlan = (plan) => ({
   quotaPriceDrift: plan.quotaPriceDrift.length,
   missingThaiPrice: plan.missingThaiPrice.length,
   foreignBelowThai: plan.foreignBelowThai.length,
+  priceSkippedNotAvailable: plan.priceSkippedNotAvailable.length,
   skippedInactive: plan.skippedInactive.length,
   missingInBooking: plan.missingInBooking.length,
   missingInMango: plan.missingInMango.length,

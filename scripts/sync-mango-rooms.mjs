@@ -44,6 +44,19 @@ import { overlayPriceSheet, priceSheetRecords } from "./lib/mangoPriceSheet.mjs"
 import { readXlsxRows } from "./lib/xlsx.mjs";
 
 const env = (k, d = "") => (process.env[k] ?? d).trim();
+// อ่านใบราคาก่อนถามรหัสผ่านและก่อนล็อกอิน Mango — ชื่อไฟล์ผิดหรือไฟล์ผิดชนิดต้องรู้ทันที
+// ไม่ใช่หลังจากพิมพ์รหัสผ่านสองชุดและล็อกอินไปแล้ว (เคยเกิด: รันด้วยชื่อไฟล์ตัวอย่างจากคู่มือ)
+const PRICE_SHEET = env("PRICE_SHEET");
+let priceSheetRows = null;
+if (PRICE_SHEET) {
+  try {
+    priceSheetRows = priceSheetRecords(readXlsxRows(PRICE_SHEET));
+  } catch (e) {
+    const why = e?.code === "ENOENT" ? "ไม่พบไฟล์นี้ — อัปโหลดเข้า Cloud Shell แล้วหรือยัง และชื่อไฟล์ตรงไหม (ดูด้วย ls -lt ~/*.xlsx)" : (e?.message ?? String(e));
+    console.error(`PRICE_SHEET=${PRICE_SHEET}\n${why}`);
+    process.exit(2);
+  }
+}
 // ค่าที่ไม่ได้ให้มาทาง environment จะถูกถามตอนรัน (เฉพาะเมื่อรันจากหน้าจอ) — รหัสผ่านไม่แสดงขณะพิมพ์
 const creds = await promptMissingCredentials({
   mangoUser: env("MANGO_USER"), mangoPass: env("MANGO_PASS"), bookingUser: env("BOOKING_USER"), bookingPassword: env("BOOKING_PASSWORD"), bookingToken: env("BOOKING_TOKEN"),
@@ -72,7 +85,6 @@ const DEFAULT_FIELDS = ["status"];
 const FIELDS = env("FIELDS") ? env("FIELDS").split(",").map((s) => s.trim().toLowerCase()).filter((f) => SYNCABLE_FIELDS.includes(f)) : DEFAULT_FIELDS;
 const PRICE_MODE = PRICE_MODES.includes(env("PRICE_MODE").toLowerCase()) ? env("PRICE_MODE").toLowerCase() : DEFAULT_PRICE_MODE;
 const REPORT = env("REPORT");
-const PRICE_SHEET = env("PRICE_SHEET");
 const MAX_CONFLICTS = Number(env("MAX_CONFLICTS", "50"));
 /** ใช้ mapeditor/mapdata เป็นตัวตัดสินสถานะ (ปิดด้วย MAP_STATUS=0) — ชุดธุรกรรมไม่มี Holding */
 const USE_MAP_STATUS = !["0", "false", "no"].includes(env("MAP_STATUS").toLowerCase());
@@ -106,8 +118,8 @@ try {
   const datasets = await mango.fetchDatasets();
   // ใบราคา (ไฟล์ export) เติม asking_price2 ที่ API ไม่ส่งมา — อ่านไฟล์ในเครื่อง ไม่ยิง Mango เพิ่ม
   let priceSheet = null;
-  if (PRICE_SHEET) {
-    const overlay = overlayPriceSheet(datasets.pricelist, priceSheetRecords(readXlsxRows(PRICE_SHEET)));
+  if (priceSheetRows) {
+    const overlay = overlayPriceSheet(datasets.pricelist, priceSheetRows);
     datasets.pricelist = overlay.pricelist;
     priceSheet = overlay.stats;
     log(`ใบราคา ${PRICE_SHEET}: ${priceSheet.sheetRows} แถว มี asking_price2 ${priceSheet.withThaiPrice} ห้อง · เติมให้ข้อมูลสด ${priceSheet.applied} ห้อง${priceSheet.added ? ` · เพิ่มแถวที่ข้อมูลสดไม่มี ${priceSheet.added} ห้อง` : ""}`);

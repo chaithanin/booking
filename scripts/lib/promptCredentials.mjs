@@ -7,6 +7,7 @@
  *
  * กติกา
  *   - ค่าที่ให้มาทาง environment แล้ว ไม่ถามซ้ำ (งานอัตโนมัติและคำสั่งเดิมใช้ได้เหมือนเดิมทุกอย่าง)
+ *     ยกเว้นค่าตัวอย่างอย่าง "..." หรือ "<token>" ซึ่งถือว่ายังไม่ได้ให้ และถูกแทนด้วยคำตอบที่พิมพ์
  *   - มี BOOKING_TOKEN แล้ว ไม่ถามบัญชี Booking
  *   - ถามเฉพาะเมื่อรันจากหน้าจอจริง (TTY) — Cloud Run Job / CI ไม่มีคนพิมพ์ ต้องจบด้วยข้อความ
  *     "ขาดตัวแปร" เหมือนเดิม ไม่ใช่ค้างรอคำตอบไปจนหมดเวลา
@@ -14,8 +15,13 @@
  */
 import readline from "node:readline";
 import { Writable } from "node:stream";
+import { isPlaceholder } from "./bookingAuth.mjs";
 
-const has = (v) => String(v ?? "").trim() !== "";
+/**
+ * "มีค่าแล้ว" = ไม่ว่าง และไม่ใช่ค่าตัวอย่างที่ค้างมาจากการคัดลอกคำสั่ง (เช่น export BOOKING_TOKEN='...')
+ * ค่าตัวอย่างที่ค้างอยู่ใน shell เคยทำให้สคริปต์ไม่ถามแล้วจบด้วย "ยังเป็นค่าตัวอย่าง" — ถามใหม่เลยดีกว่า
+ */
+const has = (v) => !isPlaceholder(v);
 
 /**
  * รายการคำถามที่ต้องถาม จากค่าที่มีอยู่แล้ว (ฟังก์ชันบริสุทธิ์ — เทสได้โดยไม่ต้องมีหน้าจอ)
@@ -67,6 +73,8 @@ export async function promptMissingCredentials(creds = {}, opts = {}) {
   const ask = opts.ask ?? askOnTerminal;
   const filled = { ...creds };
   if (!interactive) return filled;
+  // โทเค็นตัวอย่างต้องล้างทิ้ง ไม่งั้นตัวตรวจของสคริปต์จะยังฟ้องว่าเป็นค่าตัวอย่าง ทั้งที่ได้รหัสผ่านมาแล้ว
+  if (has(creds.bookingToken) === false) filled.bookingToken = "";
   for (const question of credentialQuestions(creds, opts.need)) {
     filled[question.key] = String((await ask(question)) ?? "").trim();
   }

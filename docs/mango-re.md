@@ -156,6 +156,22 @@ node scripts/mango-to-booking.mjs mango-probe-report-units-preview.csv
 
 ราคาจาก Mango ถูกปัดเป็นจำนวนเต็มบาทก่อนบันทึกเสมอ
 
+#### `asking_price2` ไม่มีในข้อมูลที่ดึงสด — ต้องใช้ใบราคา (`PRICE_SHEET`)
+
+ตรวจกับ MG1 เมื่อ 17 พ.ย. 2026: ชุด `pricelist` ของ `re/reportx/All_Transaction_Data` มีแค่
+`pre_event, pre_event2, asking_price, revise, active` (1,838 แถว) **ไม่มี `asking_price2` และ `bottom_price`**
+ราคาโควตาไทยจึงมีอยู่ที่เดียวคือไฟล์ .xlsx ที่ export จากหน้า Project Unit Price ของ Mango
+
+```bash
+DRY_RUN=1 FIELDS=price PROJECTS="Project LOVEIT" PRICE_SHEET=~/loveit-price.xlsx node scripts/sync-mango-rooms.mjs
+```
+
+- ไฟล์ถูกอ่านในเครื่อง (ตัวอ่าน .xlsx ใน `scripts/lib/xlsx.mjs` ไม่ต้อง `npm install`) จับคู่กับข้อมูลสดด้วย `pre_event2` + `pre_event`
+- เอาจากไฟล์เฉพาะ `asking_price2` — `asking_price` ยังใช้ของสด ถ้าสองค่าไม่ตรงกันแปลว่าไฟล์เก่ากว่า Mango
+  ตัวซิงก์จะเตือนพร้อมรายชื่อห้อง ให้ export ใหม่ก่อนรันจริง
+- ไม่ใส่ `PRICE_SHEET` = เทียบได้เฉพาะ FQ และ TC/TQ ไม่ถูกแตะ (ทุกห้องขึ้นใน `missingThaiPrice`)
+- ไฟล์ใบราคาเป็นของโครงการเดียว ใช้คู่กับ `PROJECTS` ของโครงการนั้นเสมอ
+
 ตัวซิงก์พิมพ์บรรทัด `ราคาจาก Mango: asking_price (FQ) N ห้อง · asking_price2 (TC/TQ) N ห้อง` ทุกครั้งที่ซิงก์ราคา
 ถ้า `asking_price2` ขึ้น 0 ห้อง แปลว่าชุดข้อมูล `pricelist` ของบริษัทนั้นไม่ส่งคอลัมน์นี้มา — **อย่าเพิ่งรันจริง**
 (ความหมายคอลัมน์ยืนยันจาก LOVEIT/MG1 เท่านั้น โครงการของบริษัทอื่นให้ dry-run แล้วเทียบกับใบราคาก่อน)

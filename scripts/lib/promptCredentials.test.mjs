@@ -49,6 +49,18 @@ describe("promptMissingCredentials", () => {
     expect(out).toEqual({ mangoUser: "svc" });
   });
 
+  it("ค่าตัวอย่างที่ค้างใน shell (export BOOKING_TOKEN='...') ถือว่ายังไม่ได้ให้ → ถามใหม่และล้างโทเค็นปลอมทิ้ง", async () => {
+    const asked = [];
+    const out = await promptMissingCredentials({ mangoUser: "...", mangoPass: "<password>", bookingToken: "..." }, { interactive: true, ask: ask(asked) });
+    expect(asked).toEqual(["mangoUser", "mangoPass", "bookingUser", "bookingPassword"]);
+    expect(out).toEqual({ mangoUser: "svc-mango", mangoPass: "s3cret", bookingToken: "", bookingUser: "admin", bookingPassword: "pw" });
+  });
+
+  it("ไม่ได้รันจากหน้าจอ → ค่าตัวอย่างคงไว้ตามเดิม ให้ตัวตรวจของสคริปต์ฟ้องเหมือนที่เคย", async () => {
+    const out = await promptMissingCredentials({ bookingToken: "..." }, { interactive: false });
+    expect(out).toEqual({ bookingToken: "..." });
+  });
+
   it("ครบแล้วไม่ถามอะไรเลย", async () => {
     const asked = [];
     await promptMissingCredentials({ mangoUser: "u", mangoPass: "p", bookingToken: "a.b.c" }, { interactive: true, ask: ask(asked) });

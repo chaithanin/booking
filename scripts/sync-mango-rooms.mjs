@@ -29,6 +29,8 @@
  *                                            ratio คงสัดส่วนโควตาเดิม (FQ ใหม่ = ราคาใหม่ × FQ เดิม ÷ TC เดิม)
  *                                            tc เขียนเฉพาะราคาหลัก+TC ไม่แตะ FQ/TQ
  *                                            all เขียนราคาเดียวกันทุกโควตา (ส่วนต่างโควตาหายไป)
+ *   PRICE_SHEET=path.xlsx                  ใบราคาที่ export จากหน้า Project Unit Price ของ Mango — แหล่งเดียวของ asking_price2
+ *                                          (ราคาโควตาไทย) เพราะชุดข้อมูลที่ดึงสดมีแค่ asking_price · ไม่ใส่ = เทียบได้เฉพาะ FQ
  *   REPORT=path.json                       เขียนรายงานละเอียดเป็นไฟล์
  *   MAX_CONFLICTS=50                       ถ้าจะทับการจองมากกว่านี้ ให้หยุดไว้ก่อน (กันข้อมูลเพี้ยน) 0 = ไม่จำกัด
  */
@@ -38,6 +40,8 @@ import { analyzeUnits, indexMapStatuses, mangoRowsToBooking, mapDataRows, projec
 import { DEFAULT_PRICE_MODE, PRICE_MODES, SYNCABLE_FIELDS, applyMapStatuses, planRoomSync, splitUnmatched, summarizePlan } from "./lib/mangoSync.mjs";
 import { credentialProblem } from "./lib/bookingAuth.mjs";
 import { promptMissingCredentials } from "./lib/promptCredentials.mjs";
+import { overlayPriceSheet, priceSheetRecords } from "./lib/mangoPriceSheet.mjs";
+import { readXlsxRows } from "./lib/xlsx.mjs";
 
 const env = (k, d = "") => (process.env[k] ?? d).trim();
 // ค่าที่ไม่ได้ให้มาทาง environment จะถูกถามตอนรัน (เฉพาะเมื่อรันจากหน้าจอ) — รหัสผ่านไม่แสดงขณะพิมพ์
@@ -68,6 +72,7 @@ const DEFAULT_FIELDS = ["status"];
 const FIELDS = env("FIELDS") ? env("FIELDS").split(",").map((s) => s.trim().toLowerCase()).filter((f) => SYNCABLE_FIELDS.includes(f)) : DEFAULT_FIELDS;
 const PRICE_MODE = PRICE_MODES.includes(env("PRICE_MODE").toLowerCase()) ? env("PRICE_MODE").toLowerCase() : DEFAULT_PRICE_MODE;
 const REPORT = env("REPORT");
+const PRICE_SHEET = env("PRICE_SHEET");
 const MAX_CONFLICTS = Number(env("MAX_CONFLICTS", "50"));
 /** ใช้ mapeditor/mapdata เป็นตัวตัดสินสถานะ (ปิดด้วย MAP_STATUS=0) — ชุดธุรกรรมไม่มี Holding */
 const USE_MAP_STATUS = !["0", "false", "no"].includes(env("MAP_STATUS").toLowerCase());
@@ -99,6 +104,18 @@ try {
   const auth = await mango.login();
   log(`Mango: logged in (${auth.method}, ${auth.maincode})`);
   const datasets = await mango.fetchDatasets();
+  // ใบราคา (ไฟล์ export) เติม asking_price2 ที่ API ไม่ส่งมา — อ่านไฟล์ในเครื่อง ไม่ยิง Mango เพิ่ม
+  let priceSheet = null;
+  if (PRICE_SHEET) {
+    const overlay = overlayPriceSheet(datasets.pricelist, priceSheetRecords(readXlsxRows(PRICE_SHEET)));
+    datasets.pricelist = overlay.pricelist;
+    priceSheet = overlay.stats;
+    log(`ใบราคา ${PRICE_SHEET}: ${priceSheet.sheetRows} แถว มี asking_price2 ${priceSheet.withThaiPrice} ห้อง · เติมให้ข้อมูลสด ${priceSheet.applied} ห้อง${priceSheet.added ? ` · เพิ่มแถวที่ข้อมูลสดไม่มี ${priceSheet.added} ห้อง` : ""}`);
+    if (priceSheet.askingMismatch.length) {
+      // ใบราคาเป็นภาพ ณ วันที่ export — asking_price ไม่ตรงกับของสด แปลว่า Mango แก้ราคาหลังจากนั้น ราคาไทยในไฟล์อาจเก่าไปด้วย
+      log(`  ⚠ asking_price ในใบราคาไม่ตรงกับ Mango ตอนนี้ ${priceSheet.askingMismatch.length} ห้อง — ใบราคาอาจเก่า export ใหม่ก่อนรันจริง: ${priceSheet.askingMismatch.slice(0, 30).map((r) => `${r.area}${r.room}`).join(", ")}${priceSheet.askingMismatch.length > 30 ? " …" : ""}`);
+    }
+  }
   const study = analyzeUnits(datasets);
   log(`Mango: ${study.summary.roomRows} units in ${study.summary.projectRows} projects / ${study.summary.buildingRows} buildings`);
   const { rows: mangoRowsRaw, skipped } = mangoRowsToBooking(study.preview, { onlyProjects: PROJECTS });
@@ -210,6 +227,7 @@ try {
     const chg = (k) => plan.updates.filter((u) => u.changed[k]).length;
     log(`  ราคาที่ต่าง: TC ${chg("price")} ห้อง · TQ ${chg("priceTQ")} ห้อง · FQ ${chg("priceFQ")} ห้อง`);
     if (plan.missingThaiPrice.length) {
+      if (!PRICE_SHEET) log("  ℹ ข้อมูลที่ดึงสดจาก Mango ไม่มี asking_price2 — ใส่ PRICE_SHEET=<ไฟล์ใบราคา .xlsx ที่ export จากหน้า Project Unit Price> เพื่อเทียบ TC/TQ");
       log(`  ⚠ ${plan.missingThaiPrice.length} ห้องมี asking_price แต่ไม่มี asking_price2 — ไม่แตะ TC/TQ ของห้องเหล่านี้: ${plan.missingThaiPrice.slice(0, 30).map((r) => r.room).join(", ")}${plan.missingThaiPrice.length > 30 ? " …" : ""}`);
     }
   }
@@ -222,7 +240,7 @@ try {
   if (REPORT) {
     writeFileSync(REPORT, JSON.stringify({ generatedAt: new Date().toISOString(), dryRun: DRY, fields: FIELDS, priceMode: PRICE_MODE, projects: PROJECTS, summary: s,
       skippedInactive: plan.skippedInactive,
-      mapStatus: mapInfo ? { matched: mapInfo.matched, unmatched: mapInfo.unmatched, unmatchedRows: mapInfo.unmatchedRows, corrected: mapInfo.changedStatus.length, sizeFilled: mapInfo.sizeFilled, unknownStatuses: mapInfo.unknownStatuses, skipped: mapInfo.skipped } : null, byProject: plan.byProject, conflicts: plan.conflicts, staleCustomer: plan.staleCustomer, quotaPriceDrift: plan.quotaPriceDrift, missingThaiPrice: plan.missingThaiPrice, foreignBelowThai: plan.foreignBelowThai, missingInBooking: plan.missingInBooking, missingInMango: plan.missingInMango, updates: plan.updates.map((u) => ({ project: u.project, building: u.building, room: u.room, changed: u.changed })) }, null, 2));
+      mapStatus: mapInfo ? { matched: mapInfo.matched, unmatched: mapInfo.unmatched, unmatchedRows: mapInfo.unmatchedRows, corrected: mapInfo.changedStatus.length, sizeFilled: mapInfo.sizeFilled, unknownStatuses: mapInfo.unknownStatuses, skipped: mapInfo.skipped } : null, byProject: plan.byProject, conflicts: plan.conflicts, staleCustomer: plan.staleCustomer, quotaPriceDrift: plan.quotaPriceDrift, priceSheet, missingThaiPrice: plan.missingThaiPrice, foreignBelowThai: plan.foreignBelowThai, missingInBooking: plan.missingInBooking, missingInMango: plan.missingInMango, updates: plan.updates.map((u) => ({ project: u.project, building: u.building, room: u.room, changed: u.changed })) }, null, 2));
     log(`report: ${REPORT}`);
   }
 

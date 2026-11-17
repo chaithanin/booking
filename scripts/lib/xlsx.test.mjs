@@ -83,3 +83,56 @@ describe("writeXlsx", () => {
     expect(() => writeXlsx(path, [])).toThrow(/แผ่นงาน/);
   });
 });
+
+describe("readXlsxRows", async () => {
+  const { readXlsxRows, unzip } = await import("./xlsx.mjs");
+  const { deflateRawSync } = await import("node:zlib");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+
+  /** ZIP แบบบีบอัด (method 8) อย่างที่ Excel เขียนจริง — ตัวเขียนของเราเก็บดิบอย่างเดียว จึงต้องประกอบเองในเทส */
+  const deflatedZip = (entries) => {
+    const chunks = []; const central = []; let offset = 0;
+    for (const e of entries) {
+      const name = Buffer.from(e.name, "utf8"); const data = Buffer.from(e.data, "utf8"); const packed = deflateRawSync(data);
+      const local = Buffer.alloc(30);
+      local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(8, 8); local.writeUInt32LE(crc32(data), 14);
+      local.writeUInt32LE(packed.length, 18); local.writeUInt32LE(data.length, 22); local.writeUInt16LE(name.length, 26);
+      chunks.push(local, name, packed);
+      const cd = Buffer.alloc(46);
+      cd.writeUInt32LE(0x02014b50, 0); cd.writeUInt16LE(8, 10); cd.writeUInt32LE(crc32(data), 16);
+      cd.writeUInt32LE(packed.length, 20); cd.writeUInt32LE(data.length, 24); cd.writeUInt16LE(name.length, 28); cd.writeUInt32LE(offset, 42);
+      central.push(Buffer.concat([cd, name]));
+      offset += 30 + name.length + packed.length;
+    }
+    const dir = Buffer.concat(central); const end = Buffer.alloc(22);
+    end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(entries.length, 8); end.writeUInt16LE(entries.length, 10);
+    end.writeUInt32LE(dir.length, 12); end.writeUInt32LE(offset, 16);
+    return Buffer.concat([...chunks, dir, end]);
+  };
+
+  it("อ่านไฟล์ที่ตัวเขียนของเราสร้างกลับมาได้เหมือนเดิม (inline string, ช่องว่าง, ตัวเลข, อักขระพิเศษ)", () => {
+    const path = join(tmpdir(), `xlsx-read-${process.pid}.xlsx`);
+    writeXlsx(path, [{ name: "ราคา", rows: [["ห้อง", "ราคา", "หมายเหตุ"], ["A101", 2651220, ""], ["B & C <1>", 0.5, "เลิฟ อิท"]] }]);
+    try {
+      expect(readXlsxRows(path)).toEqual([["ห้อง", "ราคา", "หมายเหตุ"], ["A101", "2651220", ""], ["B & C <1>", "0.5", "เลิฟ อิท"]]);
+    } finally { unlinkSync(path); }
+  });
+
+  it("อ่านไฟล์แบบที่ Excel เขียน: บีบอัด + sharedStrings + ช่องที่ข้ามคอลัมน์และข้ามแถว", () => {
+    const shared = `<sst><si><t>pre_event</t></si><si><r><t>asking</t></r><r><t xml:space="preserve">_price2</t></r></si><si><t>A &amp; B</t><rPh><t>คำอ่าน</t></rPh></si></sst>`;
+    const sheet = `<worksheet><sheetData>` +
+      `<row r="1"><c r="A1" t="s"><v>0</v></c><c r="C1" t="s"><v>1</v></c></row>` +
+      `<row r="3"><c r="A3" s="5" t="s"><v>2</v></c><c r="B3" s="2"/><c r="C3"><v>2651220</v></c><c r="AA3" t="str"><v>x</v></c></row>` +
+      `</sheetData></worksheet>`;
+    const rows = readXlsxRows(deflatedZip([{ name: "xl/sharedStrings.xml", data: shared }, { name: "xl/worksheets/sheet1.xml", data: sheet }]));
+    expect(rows[0]).toEqual(["pre_event", "", "asking_price2"]);
+    expect(rows[1]).toEqual([]);
+    expect(rows[2].slice(0, 3)).toEqual(["A & B", "", "2651220"]);
+    expect(rows[2][26]).toBe("x");
+  });
+
+  it("ไม่ใช่ไฟล์ ZIP → บอกตรงๆ", () => {
+    expect(() => unzip(Buffer.from("ไม่ใช่ไฟล์ excel แน่นอน เป็นข้อความธรรมดา"))).toThrow(/ZIP/);
+  });
+});

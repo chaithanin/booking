@@ -8,7 +8,8 @@
  * .xlsx คือไฟล์ ZIP ที่ข้างในเป็น XML — เก็บแบบไม่บีบอัด (method 0) ซึ่ง Excel เปิดได้ปกติ
  * ใช้ inline string จึงไม่ต้องมีตาราง sharedStrings แยก
  */
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
+import { inflateRawSync } from "node:zlib";
 
 /** ตาราง CRC-32 (มาตรฐานของ ZIP) */
 const CRC_TABLE = (() => {
@@ -162,4 +163,92 @@ export function writeXlsx(path, sheets) {
 
   writeFileSync(path, zip(files));
   return { sheets: list.length, rows: list.reduce((n, s) => n + s.rows.length, 0) };
+}
+
+/* ───────────────────────── อ่าน .xlsx ───────────────────────── */
+
+/**
+ * แตกไฟล์ ZIP เป็น Map<ชื่อไฟล์, Buffer> — รองรับ method 0 (เก็บดิบ) และ 8 (deflate) ซึ่งเป็นสองแบบที่ Excel ใช้
+ * อ่านจากสารบัญท้ายไฟล์ (central directory) เพราะ local header ของไฟล์ที่ Excel เขียนบางทีไม่มีขนาดกำกับ
+ */
+export function unzip(buf) {
+  let end = -1;
+  for (let i = buf.length - 22; i >= 0 && i >= buf.length - 22 - 65535; i--) {
+    if (buf.readUInt32LE(i) === 0x06054b50) { end = i; break; }
+  }
+  if (end < 0) throw new Error("ไม่ใช่ไฟล์ ZIP/XLSX (หาสารบัญท้ายไฟล์ไม่เจอ)");
+  const count = buf.readUInt16LE(end + 10);
+  let at = buf.readUInt32LE(end + 16);
+  const files = new Map();
+  for (let n = 0; n < count; n++) {
+    if (buf.readUInt32LE(at) !== 0x02014b50) throw new Error("สารบัญ ZIP เสีย");
+    const method = buf.readUInt16LE(at + 10);
+    const packed = buf.readUInt32LE(at + 20);
+    const nameLen = buf.readUInt16LE(at + 28);
+    const extraLen = buf.readUInt16LE(at + 30);
+    const commentLen = buf.readUInt16LE(at + 32);
+    const local = buf.readUInt32LE(at + 42);
+    const name = buf.subarray(at + 46, at + 46 + nameLen).toString("utf8");
+    const dataAt = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
+    const raw = buf.subarray(dataAt, dataAt + packed);
+    if (method === 0) files.set(name, Buffer.from(raw));
+    else if (method === 8) files.set(name, inflateRawSync(raw));
+    else throw new Error(`ZIP ใช้วิธีบีบอัดที่ไม่รองรับ (method ${method}) ในไฟล์ ${name}`);
+    at += 46 + nameLen + extraLen + commentLen;
+  }
+  return files;
+}
+
+const unescapeXml = (s) =>
+  String(s ?? "")
+    .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
+    .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
+
+/** ข้อความในก้อน <si> / <is> — ต่อทุก <t> เข้าด้วยกัน (ข้อความหลายรูปแบบถูกแบ่งเป็นหลายท่อน) ข้ามคำอ่าน <rPh> */
+const textOf = (xml) => {
+  const body = String(xml ?? "").replace(/<rPh\b[\s\S]*?<\/rPh>/g, "");
+  let out = "";
+  for (const m of body.matchAll(/<t\b[^>]*?(?:\/>|>([\s\S]*?)<\/t>)/g)) out += unescapeXml(m[1] ?? "");
+  return out;
+};
+
+/** "BC" → 54 (เลขคอลัมน์เริ่มที่ 0) */
+const columnIndex = (letters) => [...letters].reduce((n, ch) => n * 26 + (ch.charCodeAt(0) - 64), 0) - 1;
+
+/**
+ * อ่านแผ่นงานแรกของไฟล์ .xlsx เป็น array ของ array (ทุกช่องเป็นข้อความ ช่องว่าง = "")
+ * ไม่ตีความรูปแบบตัวเลข/วันที่ — ผู้เรียกแปลงเองตามความหมายของคอลัมน์
+ * @param {string|Buffer} source ที่อยู่ไฟล์ หรือเนื้อไฟล์
+ */
+export function readXlsxRows(source) {
+  const files = unzip(Buffer.isBuffer(source) ? source : readFileSync(source));
+  const sheetName = files.has("xl/worksheets/sheet1.xml") ? "xl/worksheets/sheet1.xml"
+    : [...files.keys()].filter((n) => /^xl\/worksheets\/[^/]+\.xml$/.test(n)).sort()[0];
+  if (!sheetName) throw new Error("ไฟล์ .xlsx ไม่มีแผ่นงาน");
+  const shared = files.has("xl/sharedStrings.xml")
+    ? [...files.get("xl/sharedStrings.xml").toString("utf8").matchAll(/<si\b[^>]*?(?:\/>|>([\s\S]*?)<\/si>)/g)].map((m) => textOf(m[1]))
+    : [];
+  const xml = files.get(sheetName).toString("utf8");
+  const rows = [];
+  for (const rowMatch of xml.matchAll(/<row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/row>)/g)) {
+    const rowNo = Number((rowMatch[1].match(/\br="(\d+)"/) ?? [])[1]) || rows.length + 1;
+    const row = [];
+    for (const cell of (rowMatch[2] ?? "").matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+      const ref = (cell[1].match(/\br="([A-Z]+)\d+"/) ?? [])[1];
+      const type = (cell[1].match(/\bt="([^"]+)"/) ?? [])[1];
+      const inner = cell[2] ?? "";
+      const v = (inner.match(/<v\b[^>]*>([\s\S]*?)<\/v>/) ?? [])[1];
+      let value = "";
+      if (type === "s") value = shared[Number(v)] ?? "";
+      else if (type === "inlineStr") value = textOf(inner);
+      else if (v !== undefined) value = unescapeXml(v);
+      const col = ref ? columnIndex(ref) : row.length;
+      while (row.length < col) row.push("");
+      row[col] = value;
+    }
+    while (rows.length < rowNo - 1) rows.push([]);
+    rows[rowNo - 1] = row;
+  }
+  return rows;
 }

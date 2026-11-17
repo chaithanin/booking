@@ -19,20 +19,20 @@ describe("planRoomSync", () => {
     const plan = planRoomSync(
       [mangoRow({ Price: "2626816.5", Status: "Booked" })],
       [bookingRoom({ Price: 2000000, PriceTC: 2000000, Status: "Available" })],
+      { priceMode: "ratio" },
     );
     expect(plan.updates).toHaveLength(1);
     const u = plan.updates[0];
     expect(u.changed.price).toEqual({ from: 2000000, to: 2626817 }); // ปัดเป็นจำนวนเต็มบาท
     expect(u.changed.status).toEqual({ from: "Available", to: "Booked" });
-    // โหมดเริ่มต้น tc: เขียนเฉพาะราคาหลัก + TC (ห้องนี้ FQ/TQ เท่ากับ TC อยู่แล้ว จึงไม่มี drift)
-    // โหมดเริ่มต้น ratio: ห้องนี้ทุกโควตาเท่ากันอยู่แล้ว ราคาใหม่จึงเท่ากันทุกช่อง
+    // โหมด ratio (ของเดิม): ห้องนี้ทุกโควตาเท่ากันอยู่แล้ว ราคาใหม่จึงเท่ากันทุกช่อง
     expect(u.row).toEqual({ Project: "OLYMPUS", Building: "APOLLO", Room: "A101", Price: 2626817, "Price TC": 2626817, "Price FQ": 2626817, "Price TQ": 2626817, Status: "Booked" });
     expect(plan.quotaPriceDrift).toEqual([]);
     expect(u.row.Customer).toBeUndefined();
     expect(plan.conflicts).toEqual([]);
   });
   it("counts identical rows as unchanged (price tolerance 1 baht)", () => {
-    const plan = planRoomSync([mangoRow({ Price: "2000000.4" })], [bookingRoom()]);
+    const plan = planRoomSync([mangoRow({ Price: "2000000.4" })], [bookingRoom()], { priceMode: "ratio" });
     expect(summarizePlan(plan)).toMatchObject({ update: 0, unchanged: 1 });
   });
   it("reports a conflict when Mango overwrites an active booking", () => {
@@ -54,7 +54,7 @@ describe("planRoomSync", () => {
   it("honours the field selection", () => {
     const rows = [mangoRow({ Price: "3000000", Status: "Booked", Type: "2 Bedroom", Floor: "9" })];
     const cur = [bookingRoom()];
-    expect(planRoomSync(rows, cur, { fields: ["price"] }).updates[0].changed).toEqual({ price: { from: 2000000, to: 3000000 } });
+    expect(planRoomSync(rows, cur, { fields: ["price"], priceMode: "ratio" }).updates[0].changed).toEqual({ price: { from: 2000000, to: 3000000 } });
     const statusOnly = planRoomSync(rows, cur, { fields: ["status"] }).updates[0];
     expect(Object.keys(statusOnly.changed)).toEqual(["status"]);
     expect(statusOnly.row.Price).toBeUndefined();
@@ -95,8 +95,8 @@ describe("planRoomSync — quota prices (Mango has one price, Booking has TC/FQ/
     expect(plan.updates[0].row["Price TQ"]).toBeUndefined();
     expect(plan.quotaPriceDrift[0]).toMatchObject({ room: "A101", oldTC: 2890000, newTC: 3000000, keptFQ: 3121200, suggestedFQ: 3240000 });
   });
-  it("ratio mode (default) keeps the quota premium", () => {
-    const plan = planRoomSync(mango, booking);
+  it("ratio mode keeps the quota premium", () => {
+    const plan = planRoomSync(mango, booking, { priceMode: "ratio" });
     expect(plan.updates[0].row).toMatchObject({ "Price TC": 3000000, "Price FQ": 3240000, "Price TQ": 3000000 });
     expect(plan.quotaPriceDrift).toEqual([]);
   });
@@ -105,7 +105,7 @@ describe("planRoomSync — quota prices (Mango has one price, Booking has TC/FQ/
     expect(plan.updates[0].row).toMatchObject({ "Price TC": 3000000, "Price FQ": 3000000, "Price TQ": 3000000 });
   });
   it("leaves equal quota prices equal", () => {
-    const plan = planRoomSync(mango, [{ ...booking[0], PriceFQ: 2890000 }]);
+    const plan = planRoomSync(mango, [{ ...booking[0], PriceFQ: 2890000 }], { priceMode: "ratio" });
     expect(plan.updates[0].row).toMatchObject({ "Price TC": 3000000, "Price FQ": 3000000, "Price TQ": 3000000 });
     expect(plan.quotaPriceDrift).toEqual([]);
   });
@@ -462,5 +462,74 @@ describe("ห้องที่ถูกปิดไว้ไม่รับค�
     );
     expect(plan.skippedInactive).toEqual([]);
     expect(plan.updates.map((u) => u.room).sort()).toEqual(["2026", "2027"]);
+  });
+});
+
+
+describe("planRoomSync — โหมด quota (ค่าเริ่มต้น): asking_price2 → TC/TQ · asking_price → FQ", () => {
+  /**
+   * ตัวเลขจริงของ LOVEIT A101 จากไฟล์ Project Unit Price ของ Mango (17 พ.ย. 2026)
+   *   asking_price 2,972,580 (FQ) · asking_price2 2,651,220 (TC/TQ)
+   * ห้องตัวอย่างฝั่ง Booking ตั้งให้ TC/TQ ล้าหลัง (2,600,000) และ FQ เป็นสูตรเก่า TC × 1.08
+   */
+  const mango = (over = {}) => ({ Project: "Project LOVEIT", Building: "A", Room: "101", Price: "2972580", ThaiPrice: "2651220", Status: "Available", ...over });
+  const booking = (over = {}) => ({ Project: "Project LOVEIT", Building: "A", Room: "A101", Status: "Available", Price: 2600000, PriceTC: 2600000, PriceFQ: 2808000, PriceTQ: 2600000, ...over });
+
+  it("เป็นค่าเริ่มต้น และเขียนแต่ละโควตาจากคอลัมน์ที่ถูกต้อง", () => {
+    const plan = planRoomSync([mango()], [booking()], { fields: ["price"] });
+    expect(plan.priceMode).toBe("quota");
+    const u = plan.updates[0];
+    expect(u.changed).toEqual({
+      price: { from: 2600000, to: 2651220 },
+      priceTQ: { from: 2600000, to: 2651220 },
+      priceFQ: { from: 2808000, to: 2972580 },
+    });
+    expect(u.row).toEqual({ Project: "Project LOVEIT", Building: "A", Room: "A101", Price: 2651220, "Price TC": 2651220, "Price TQ": 2651220, "Price FQ": 2972580 });
+  });
+
+  it("ราคาตรงกันทั้งสามโควตาแล้ว → ไม่ต้องแก้", () => {
+    const plan = planRoomSync([mango()], [booking({ Price: 2651220, PriceTC: 2651220, PriceTQ: 2651220, PriceFQ: 2972580 })], { fields: ["price"] });
+    expect(summarizePlan(plan)).toMatchObject({ update: 0, unchanged: 1 });
+  });
+
+  it("ต่างเฉพาะ FQ → ยังส่งราคาหลักกับ TC ไปด้วย ไม่งั้นตัวนำเข้าจะตั้งราคาหลักเป็นราคาต่างชาติ", () => {
+    const plan = planRoomSync([mango()], [booking({ Price: 2651220, PriceTC: 2651220, PriceTQ: 2651220 })], { fields: ["price"] });
+    const u = plan.updates[0];
+    expect(Object.keys(u.changed)).toEqual(["priceFQ"]);
+    expect(u.row).toEqual({ Project: "Project LOVEIT", Building: "A", Room: "A101", Price: 2651220, "Price TC": 2651220, "Price FQ": 2972580 });
+  });
+
+  it("Mango ไม่มี asking_price2 → ไม่เอาราคาต่างชาติไปลงช่องไทย และรายงานไว้", () => {
+    const plan = planRoomSync([mango({ ThaiPrice: "" })], [booking()], { fields: ["price"] });
+    const u = plan.updates[0];
+    expect(u.changed.price).toBeUndefined();
+    expect(u.changed.priceTQ).toBeUndefined();
+    expect(u.changed.priceFQ).toEqual({ from: 2808000, to: 2972580 });
+    expect(u.row["Price TC"]).toBe(2600000);   // ค่าเดิม ส่งไปเพื่อคงราคาหลักไว้
+    expect(u.row["Price TQ"]).toBeUndefined();
+    expect(plan.missingThaiPrice).toEqual([{ project: "Project LOVEIT", building: "A", room: "A101", askingPrice: 2972580 }]);
+  });
+
+  it("Mango ไม่มีราคาเลย → ไม่แตะ", () => {
+    const plan = planRoomSync([mango({ Price: "", ThaiPrice: "" })], [booking()], { fields: ["price"] });
+    expect(summarizePlan(plan)).toMatchObject({ update: 0, unchanged: 1, missingThaiPrice: 0 });
+  });
+
+  it("ปัดทศนิยมเป็นจำนวนเต็มบาท และต่างไม่ถึง 1 บาทถือว่าเท่า", () => {
+    const plan = planRoomSync([mango({ Price: "2972580.4", ThaiPrice: "2651220.38" })], [booking({ Price: 2651220, PriceTC: 2651220, PriceTQ: 2651220, PriceFQ: 2972580 })], { fields: ["price"] });
+    expect(summarizePlan(plan)).toMatchObject({ update: 0, unchanged: 1 });
+  });
+
+  it("ราคาต่างชาติต่ำกว่าราคาไทย → ทำตามกติกาแต่รายงานไว้ให้ตรวจ", () => {
+    // ตัวเลขจริง LOVEIT A318: asking_price 3,090,000 · asking_price2 3,214,800
+    const plan = planRoomSync([mango({ Room: "318", Price: "3090000", ThaiPrice: "3214800" })], [booking({ Room: "A318" })], { fields: ["price"] });
+    expect(plan.updates[0].row).toMatchObject({ "Price TC": 3214800, "Price FQ": 3090000 });
+    expect(plan.foreignBelowThai).toEqual([{ project: "Project LOVEIT", building: "A", room: "A318", thaiPrice: 3214800, foreignPrice: 3090000 }]);
+    expect(planRoomSync([mango()], [booking()], { fields: ["price"] }).foreignBelowThai).toEqual([]);
+  });
+
+  it("ไม่เลือกฟิลด์ราคา → ไม่แตะราคาเลย", () => {
+    const plan = planRoomSync([mango()], [booking()], { fields: ["status"] });
+    expect(summarizePlan(plan)).toMatchObject({ update: 0, unchanged: 1 });
   });
 });

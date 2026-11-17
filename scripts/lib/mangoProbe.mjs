@@ -558,7 +558,11 @@ const numOf = (v) => { const n = parseFloat(String(v ?? "").replace(/[^0-9.\-]/g
 /**
  * เจาะข้อมูล unit master ของ Mango (ProjectData_ProjectModal):
  *   projrunno "0" = แถวโครงการ, แถวที่ room ว่างและ area_name เป็นอาคาร = แถวอาคาร, ที่เหลือ = ห้อง
- *   Building ← area_code/area_name, Floor ← เลขห้อง (101 → 1), ราคา ← pricelist.asking_price (จับคู่ pre_event), สถานะ ← ธุรกรรมล่าสุดของยูนิต
+ *   Building ← area_code/area_name, Floor ← เลขห้อง (101 → 1), สถานะ ← ธุรกรรมล่าสุดของยูนิต
+ *   ราคา ← pricelist (จับคู่ pre_event) ซึ่งมีสองคอลัมน์ที่ใช้ — ผู้ดูแลระบบยืนยันความหมาย 17 พ.ย. 2026
+ *       asking_price  = ราคาโควตาต่างชาติ (FQ)
+ *       asking_price2 = ราคาโควตาไทย (TC และ TQ)
+ *     (คอลัมน์ bottom_price = asking_price × 0.95 เป็นราคาต่ำสุดที่ขายได้ ไม่ใช่ราคาตั้งขาย — ไม่ใช้)
  * คืน { summary, rooms (แถวห้องที่ derive แล้ว), preview (รูปแบบนำเข้า Booking, ปิดบังชื่อลูกค้า) }
  */
 export function analyzeUnits(datasets) {
@@ -572,7 +576,14 @@ export function analyzeUnits(datasets) {
   const isProject = (u) => projects.has(String(u.pre_event2)) && projects.get(String(u.pre_event2)).refcode === String(u.refcode ?? "") && String(u.projrunno ?? "") === "0";
   const isBuilding = (u) => !isProject(u) && (!String(u.room ?? "").trim() || String(u.room ?? "").trim().toUpperCase() === String(u.area_code ?? "").trim().toUpperCase());
   const priceBy = new Map();
-  for (const p of pricelist) if (String(p.active ?? "Y").toUpperCase() !== "N") priceBy.set(String(p.pre_event), numOf(p.asking_price));
+  const thaiBy = new Map();
+  for (const p of pricelist) {
+    if (String(p.active ?? "Y").toUpperCase() === "N") continue;
+    priceBy.set(String(p.pre_event), numOf(p.asking_price));
+    // ไม่มีคอลัมน์นี้หรือเป็น 0 = ไม่รู้ราคา ไม่ใช่ราคา 0 บาท จึงไม่ใส่ลงแผนที่
+    const thai = numOf(p.asking_price2);
+    if (thai > 0) thaiBy.set(String(p.pre_event), thai);
+  }
   const txBy = new Map();
   for (const t of tx) {
     if (String(t.active ?? "Y").toUpperCase() === "N") continue;
@@ -596,7 +607,7 @@ export function analyzeUnits(datasets) {
     const row = {
       project: proj?.name || projectCode, projectCode, refcode: String(u.refcode ?? ""), building: String(u.area_code ?? ""), buildingName: String(u.area_name ?? ""),
       room, floor, type: String(u.unit_style_name ?? ""), unitType: String(u.unit_type_name ?? ""), size: "", pre_event: String(u.pre_event),
-      price: priceBy.get(String(u.pre_event)) ?? "", status, activeSale: String(u.active_sale ?? ""),
+      price: priceBy.get(String(u.pre_event)) ?? "", askingPrice2: thaiBy.get(String(u.pre_event)) ?? "", status, activeSale: String(u.active_sale ?? ""),
       customer: t ? String(t.customer_name ?? "") : "", sale: t ? String(t.salename ?? "") : "", bookingId: t ? String(t.book_number ?? t.docno ?? "") : "", bookingDate: t ? String(t.book_date ?? "").slice(0, 10) : "",
       netAmount: t ? numOf(t.netamount) : "",
     };
@@ -620,12 +631,13 @@ export function analyzeUnits(datasets) {
     unitTypes: tally(rooms.map((r) => r.unitType)), unitStyles: tally(rooms.map((r) => r.type)),
     roomPatterns: tally(rooms.map((r) => r.room.replace(/[0-9]/g, "9").replace(/[A-Za-z]/g, "A"))),
     roomsWithPrice: rooms.filter((r) => r.price !== "" && r.price > 0).length,
+    roomsWithAskingPrice2: rooms.filter((r) => r.askingPrice2 !== "" && r.askingPrice2 > 0).length,
     roomsWithTransaction: rooms.filter((r) => r.bookingId).length,
     statusCounts: tally(rooms.map((r) => r.status)),
     activeSale: tally(rooms.map((r) => r.activeSale)),
   };
   const preview = rooms.map((r) => ({
-    Project: r.project, Building: r.building, Floor: r.floor, Room: r.room, Type: r.type, "Unit Type": r.unitType, Price: r.price, Status: r.status,
+    Project: r.project, Building: r.building, Floor: r.floor, Room: r.room, Type: r.type, "Unit Type": r.unitType, Price: r.price, "Asking Price 2": r.askingPrice2, Status: r.status,
     Customer: mask(r.customer, "customer_name"), Sale: r.sale, "Booking ID": r.bookingId, "Booking Date": r.bookingDate, "Net Amount": r.netAmount, "Active Sale": r.activeSale, "Mango pre_event": r.pre_event,
   }));
   return { summary, rooms, preview };
@@ -790,6 +802,8 @@ export function mangoRowsToBooking(previewRows, opts = {}) {
       Room: room,
       Type: mapName(MANGO_TYPE_MAP, r.Type ?? r.type),
       Price: r.Price ?? r.price ?? "",
+      // ราคาโควตาไทย (TC/TQ) — ส่วน Price ข้างบนคือ asking_price = ราคาโควตาต่างชาติ (FQ)
+      ThaiPrice: r["Asking Price 2"] ?? r.ThaiPrice ?? r.askingPrice2 ?? "",
       Status: r.Status ?? r.status ?? "",
     };
     if (includeCustomer) {

@@ -174,7 +174,7 @@ describe("mangoRowsToBooking", () => {
       { Project: "Lumina Luxury Pool Villa", Building: "BlissLove", Floor: "", Room: "PLOT 7", Type: "Type2 (Bliss Love Villa)", Price: "12000000", Status: "Reserved" },
       { Project: "Love It Wongamat Beach Pattaya - D ", Building: "A", Floor: "1", Room: "103", Type: "Lobby", Price: "", Status: "Available" },
     ]);
-    expect(rows[0]).toEqual({ Project: "OLYMPUS", Building: "BARCELON", Floor: "1", Room: "101", Type: "1 Bedroom", Price: "2600000", Status: "Available" });
+    expect(rows[0]).toEqual({ Project: "OLYMPUS", Building: "BARCELON", Floor: "1", Room: "101", Type: "1 Bedroom", Price: "2600000", ThaiPrice: "", Status: "Available" });
     expect(rows[1]).toMatchObject({ Project: "Project LUMINA", Building: "LUMINA", Room: "L7", Type: "Bliss Love Villa" });
     expect(rows[2]).toMatchObject({ Project: "Project LOVEIT", Building: "A", Room: "103", Type: "Lobby" });
     expect(rows[0].Customer).toBeUndefined();
@@ -593,5 +593,28 @@ describe("ชื่อโครงการ Harmonia", () => {
     expect(bookingProjectOf("Olympus City Garden")).toBe("OLYMPUS");
     expect(bookingProjectOf("City Garden Tower 2621")).toBe("City Garden Tower 2621"); // ยังไม่ได้แมป
     expect(bookingProjectOf("Marina Golden Bay")).toBe("MARINA GOLDEN BAY VICTORIA");
+  });
+});
+
+
+describe("analyzeUnits — ราคาสองคอลัมน์ของ Mango", () => {
+  // asking_price = ราคาโควตาต่างชาติ (FQ) · asking_price2 = ราคาโควตาไทย (TC/TQ) — ยืนยัน 17 พ.ย. 2026
+  it("พา asking_price2 ไปถึงแถวที่ตัวซิงก์ใช้ และแยกจาก asking_price", async () => {
+    const { analyzeUnits, mangoRowsToBooking } = await import("./mangoProbe.mjs");
+    const units = [
+      { pre_event2: "2026001", pre_event: "00102026", pre_des: "Love It Wongamat Beach Pattaya - D", refcode: "LOV", projrunno: "0", unit_style_name: "Main Project", area_code: "0", room: "" },
+      { pre_event2: "2026001", pre_event: "00122026", pre_des: "Love It", refcode: "LOV-A101", projrunno: "1", unit_style_name: "1 สตูดิโอ", area_code: "A", area_name: "อาคาร A", room: "101" },
+      { pre_event2: "2026001", pre_event: "00132026", pre_des: "Love It", refcode: "LOV-A102", projrunno: "2", unit_style_name: "1 สตูดิโอ", area_code: "A", area_name: "อาคาร A", room: "102" },
+    ];
+    const pricelist = [
+      { pre_event: "00122026", asking_price: "2972580", bottom_price: "2823951", asking_price2: "2651220", active: "Y" },
+      { pre_event: "00132026", asking_price: "2972580", bottom_price: "2823951", active: "Y" },            // ไม่มี asking_price2
+    ];
+    const study = analyzeUnits({ units, pricelist, transaction: [] });
+    expect(study.summary.roomsWithPrice).toBe(2);
+    expect(study.summary.roomsWithAskingPrice2).toBe(1);
+    const { rows } = mangoRowsToBooking(study.preview);
+    expect(rows[0]).toMatchObject({ Room: "101", Price: 2972580, ThaiPrice: 2651220 });
+    expect(rows[1]).toMatchObject({ Room: "102", Price: 2972580, ThaiPrice: "" });
   });
 });

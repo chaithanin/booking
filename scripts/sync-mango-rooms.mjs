@@ -16,12 +16,17 @@
  *   BOOKING_API_URL                        ค่าเริ่มต้น https://booking.chaithanin.com
  *   BOOKING_USER, BOOKING_PASSWORD         บัญชี Booking ที่มีสิทธิ์ room.import_export
  *   BOOKING_TOKEN                          ใช้โทเค็นที่ล็อกอินไว้แล้วแทนรหัสผ่าน (ถ้าใส่ จะข้ามการล็อกอิน)
+ *                                          ** บัญชีที่ไม่ได้ใส่มา สคริปต์จะถามตอนรัน (รหัสผ่านไม่แสดงขณะพิมพ์) —
+ *                                             รันจากหน้าจอไม่ต้อง export อะไรเลยก็ได้ งานอัตโนมัติยังต้องใส่ตัวแปรเหมือนเดิม
  *                                          เอามาจาก DevTools › Console: localStorage.getItem("app_token")
  *   DRY_RUN=1                              ดูผลอย่างเดียว ไม่เขียน (แนะนำสำหรับรอบแรก)
  *   PROJECTS="OLYMPUS,Project LOVEIT"      จำกัดโครงการ (ชื่อฝั่ง Booking)
  *   FIELDS="price,status,layout,size"      เลือกสิ่งที่ซิงก์ (ค่าเริ่มต้น: status เท่านั้น)
- *   PRICE_MODE=ratio|tc|all                Mango มีราคาเดียว แต่ Booking แยก TC/FQ/TQ:
- *                                            ratio (ค่าเริ่มต้น) คงสัดส่วนโควตาเดิม (FQ ใหม่ = ราคาใหม่ × FQ เดิม ÷ TC เดิม)
+ *   PRICE_MODE=quota|ratio|tc|all          Booking แยกราคา TC/FQ/TQ — เลือกว่าจะเอาคอลัมน์ไหนของ Mango ไปลงช่องไหน:
+ *                                            quota (ค่าเริ่มต้น ตั้งแต่ 17 พ.ย. 2026) asking_price2 → TC และ TQ · asking_price → FQ
+ *                                              ห้องที่ Mango ไม่มี asking_price2 จะไม่แตะ TC/TQ และรายงานไว้
+ *                                            สามโหมดเดิม เอา asking_price ไปลง TC (ผิดความหมาย — ใช้เมื่อจำเป็นเท่านั้น):
+ *                                            ratio คงสัดส่วนโควตาเดิม (FQ ใหม่ = ราคาใหม่ × FQ เดิม ÷ TC เดิม)
  *                                            tc เขียนเฉพาะราคาหลัก+TC ไม่แตะ FQ/TQ
  *                                            all เขียนราคาเดียวกันทุกโควตา (ส่วนต่างโควตาหายไป)
  *   REPORT=path.json                       เขียนรายงานละเอียดเป็นไฟล์
@@ -30,16 +35,21 @@
 import { writeFileSync } from "node:fs";
 import { createMangoClient } from "./lib/mangoClient.mjs";
 import { analyzeUnits, indexMapStatuses, mangoRowsToBooking, mapDataRows, projectCodesFor } from "./lib/mangoProbe.mjs";
-import { PRICE_MODES, SYNCABLE_FIELDS, applyMapStatuses, planRoomSync, splitUnmatched, summarizePlan } from "./lib/mangoSync.mjs";
+import { DEFAULT_PRICE_MODE, PRICE_MODES, SYNCABLE_FIELDS, applyMapStatuses, planRoomSync, splitUnmatched, summarizePlan } from "./lib/mangoSync.mjs";
 import { credentialProblem } from "./lib/bookingAuth.mjs";
+import { promptMissingCredentials } from "./lib/promptCredentials.mjs";
 
 const env = (k, d = "") => (process.env[k] ?? d).trim();
-const MANGO_USER = env("MANGO_USER");
-const MANGO_PASS = env("MANGO_PASS");
+// ค่าที่ไม่ได้ให้มาทาง environment จะถูกถามตอนรัน (เฉพาะเมื่อรันจากหน้าจอ) — รหัสผ่านไม่แสดงขณะพิมพ์
+const creds = await promptMissingCredentials({
+  mangoUser: env("MANGO_USER"), mangoPass: env("MANGO_PASS"), bookingUser: env("BOOKING_USER"), bookingPassword: env("BOOKING_PASSWORD"), bookingToken: env("BOOKING_TOKEN"),
+});
+const MANGO_USER = creds.mangoUser;
+const MANGO_PASS = creds.mangoPass;
+const BOOKING_USER = creds.bookingUser;
+const BOOKING_PASSWORD = creds.bookingPassword;
+const BOOKING_TOKEN = creds.bookingToken;
 const BOOKING = env("BOOKING_API_URL", "https://booking.chaithanin.com").replace(/\/$/, "");
-const BOOKING_USER = env("BOOKING_USER");
-const BOOKING_PASSWORD = env("BOOKING_PASSWORD");
-const BOOKING_TOKEN = env("BOOKING_TOKEN");
 const DRY = ["1", "true", "yes"].includes(env("DRY_RUN").toLowerCase());
 const PROJECTS = env("PROJECTS") ? env("PROJECTS").split(",").map((s) => s.trim()).filter(Boolean) : null;
 /**
@@ -56,7 +66,7 @@ const PROJECTS = env("PROJECTS") ? env("PROJECTS").split(",").map((s) => s.trim(
  */
 const DEFAULT_FIELDS = ["status"];
 const FIELDS = env("FIELDS") ? env("FIELDS").split(",").map((s) => s.trim().toLowerCase()).filter((f) => SYNCABLE_FIELDS.includes(f)) : DEFAULT_FIELDS;
-const PRICE_MODE = PRICE_MODES.includes(env("PRICE_MODE").toLowerCase()) ? env("PRICE_MODE").toLowerCase() : "ratio";
+const PRICE_MODE = PRICE_MODES.includes(env("PRICE_MODE").toLowerCase()) ? env("PRICE_MODE").toLowerCase() : DEFAULT_PRICE_MODE;
 const REPORT = env("REPORT");
 const MAX_CONFLICTS = Number(env("MAX_CONFLICTS", "50"));
 /** ใช้ mapeditor/mapdata เป็นตัวตัดสินสถานะ (ปิดด้วย MAP_STATUS=0) — ชุดธุรกรรมไม่มี Holding */
@@ -193,13 +203,26 @@ try {
     log(`  ⚠ overwrite ${c.project}/${c.building}/${c.room}: ${c.bookingStatus} → ${c.mangoStatus}${ref}`);
   }
   if (plan.conflicts.length > 20) log(`  … and ${plan.conflicts.length - 20} more (see the report file)`);
+  if (FIELDS.includes("price") && PRICE_MODE === "quota") {
+    // บอกให้เห็นว่า Mango ส่งราคามาครบสองคอลัมน์จริงไหม — ถ้า asking_price2 เป็น 0 ห้อง แปลว่าชุดข้อมูลไม่มีคอลัมน์นี้ อย่าเพิ่งเขียน
+    const has = (v) => Number(String(v ?? "").replace(/[^0-9.-]/g, "")) > 0;
+    log(`  ราคาจาก Mango: asking_price (FQ) ${mangoRows.filter((r) => has(r.Price)).length} ห้อง · asking_price2 (TC/TQ) ${mangoRows.filter((r) => has(r.ThaiPrice)).length} ห้อง จาก ${mangoRows.length} ห้อง`);
+    const chg = (k) => plan.updates.filter((u) => u.changed[k]).length;
+    log(`  ราคาที่ต่าง: TC ${chg("price")} ห้อง · TQ ${chg("priceTQ")} ห้อง · FQ ${chg("priceFQ")} ห้อง`);
+    if (plan.missingThaiPrice.length) {
+      log(`  ⚠ ${plan.missingThaiPrice.length} ห้องมี asking_price แต่ไม่มี asking_price2 — ไม่แตะ TC/TQ ของห้องเหล่านี้: ${plan.missingThaiPrice.slice(0, 30).map((r) => r.room).join(", ")}${plan.missingThaiPrice.length > 30 ? " …" : ""}`);
+    }
+  }
+  if (plan.foreignBelowThai.length) {
+    log(`  ⚠ ${plan.foreignBelowThai.length} ห้อง Mango ตั้งราคาต่างชาติ (asking_price) ต่ำกว่าราคาไทย (asking_price2) — ตรวจใบราคาใน Mango ก่อนรันจริง: ${plan.foreignBelowThai.slice(0, 30).map((r) => r.room).join(", ")}${plan.foreignBelowThai.length > 30 ? " …" : ""}`);
+  }
   if (plan.quotaPriceDrift.length) log(`  ℹ ${plan.quotaPriceDrift.length} rooms have quota prices (FQ/TQ) different from TC; PRICE_MODE=${PRICE_MODE} leaves them as they are — use PRICE_MODE=ratio to keep the quota premium`);
   if (plan.staleCustomer.length) log(`  ℹ ${plan.staleCustomer.length} rooms become Available but still hold customer data in Booking (this sync never touches customer fields — clear them in Room Management if needed)`);
 
   if (REPORT) {
     writeFileSync(REPORT, JSON.stringify({ generatedAt: new Date().toISOString(), dryRun: DRY, fields: FIELDS, priceMode: PRICE_MODE, projects: PROJECTS, summary: s,
       skippedInactive: plan.skippedInactive,
-      mapStatus: mapInfo ? { matched: mapInfo.matched, unmatched: mapInfo.unmatched, unmatchedRows: mapInfo.unmatchedRows, corrected: mapInfo.changedStatus.length, sizeFilled: mapInfo.sizeFilled, unknownStatuses: mapInfo.unknownStatuses, skipped: mapInfo.skipped } : null, byProject: plan.byProject, conflicts: plan.conflicts, staleCustomer: plan.staleCustomer, quotaPriceDrift: plan.quotaPriceDrift, missingInBooking: plan.missingInBooking, missingInMango: plan.missingInMango, updates: plan.updates.map((u) => ({ project: u.project, building: u.building, room: u.room, changed: u.changed })) }, null, 2));
+      mapStatus: mapInfo ? { matched: mapInfo.matched, unmatched: mapInfo.unmatched, unmatchedRows: mapInfo.unmatchedRows, corrected: mapInfo.changedStatus.length, sizeFilled: mapInfo.sizeFilled, unknownStatuses: mapInfo.unknownStatuses, skipped: mapInfo.skipped } : null, byProject: plan.byProject, conflicts: plan.conflicts, staleCustomer: plan.staleCustomer, quotaPriceDrift: plan.quotaPriceDrift, missingThaiPrice: plan.missingThaiPrice, foreignBelowThai: plan.foreignBelowThai, missingInBooking: plan.missingInBooking, missingInMango: plan.missingInMango, updates: plan.updates.map((u) => ({ project: u.project, building: u.building, room: u.room, changed: u.changed })) }, null, 2));
     log(`report: ${REPORT}`);
   }
 

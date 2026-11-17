@@ -114,7 +114,7 @@ describe("planBuildingRenames", () => {
 });
 
 describe("planMergedUnits", () => {
-  const opts = { project: "MARINA GOLDEN BAY VICTORIA" };
+  const opts = { project: "MARINA GOLDEN BAY VICTORIA", priceMode: "ratio" };
 
   it("รวมคู่: เก็บห้องแรก เปลี่ยนรหัสเป็นรหัสรวม เอาขนาด/ราคาจาก Mango แล้วปิดห้องที่สอง", () => {
     const plan = planMergedUnits([mango()], [room({ Room: "2024" }), room({ Room: "2025" })], opts);
@@ -290,7 +290,7 @@ describe("planMergedUnits", () => {
 });
 
 describe("patchOperations", () => {
-  const plan = planMergedUnits([mango()], [room({ Room: "2024", Note: "ห้องมุม" }), room({ Room: "2025" })], { project: "MARINA GOLDEN BAY VICTORIA" });
+  const plan = planMergedUnits([mango()], [room({ Room: "2024", Note: "ห้องมุม" }), room({ Room: "2025" })], { project: "MARINA GOLDEN BAY VICTORIA", priceMode: "ratio" });
 
   it("ปิดห้องที่ถูกกลืนก่อน แล้วจึงเปลี่ยนรหัสห้องที่เก็บไว้", () => {
     const ops = patchOperations({ units: plan.units });
@@ -397,18 +397,31 @@ describe("sizePriceBody", () => {
   const cur = room({ Size: "36", SizeValue: 36, PriceTC: 3000000, Price: 3000000, PriceFQ: 3240000, PriceTQ: 3000000 });
 
   it("ค่าตรงกันอยู่แล้วไม่เขียน", () => {
-    expect(sizePriceBody({ Size: 36, Price: 3000000 }, cur)).toEqual({});
+    expect(sizePriceBody({ Size: 36, Price: 3000000 }, cur, "ratio")).toEqual({});
   });
   it("ต่างกันไม่ถึงเกณฑ์ไม่เขียน (0.01 ตร.ม. · 1 บาท)", () => {
-    expect(sizePriceBody({ Size: 36.005, Price: 3000000.4 }, cur)).toEqual({});
+    expect(sizePriceBody({ Size: 36.005, Price: 3000000.4 }, cur, "ratio")).toEqual({});
   });
   it("Mango ไม่ส่งค่ามาไม่เขียน", () => {
-    expect(sizePriceBody({ Size: "", Price: 0 }, cur)).toEqual({});
-    expect(sizePriceBody({}, cur)).toEqual({});
+    expect(sizePriceBody({ Size: "", Price: 0 }, cur, "ratio")).toEqual({});
+    expect(sizePriceBody({}, cur, "ratio")).toEqual({});
   });
   it("ต่างกันจริงเขียนเฉพาะช่องที่ต่าง", () => {
-    expect(sizePriceBody({ Size: 72, Price: 3000000 }, cur)).toEqual({ Size: 72 });
-    expect(sizePriceBody({ Size: 36, Price: 7000000 }, cur)).toEqual({ PriceTC: 7000000, PriceFQ: 7560000, PriceTQ: 7000000 });
+    expect(sizePriceBody({ Size: 72, Price: 3000000 }, cur, "ratio")).toEqual({ Size: 72 });
+    expect(sizePriceBody({ Size: 36, Price: 7000000 }, cur, "ratio")).toEqual({ PriceTC: 7000000, PriceFQ: 7560000, PriceTQ: 7000000 });
+  });
+
+  describe("โหมด quota (ค่าเริ่มต้น): asking_price2 → TC/TQ · asking_price → FQ", () => {
+    it("เขียนแต่ละโควตาจากคอลัมน์ของมัน", () => {
+      expect(sizePriceBody({ Size: 36, Price: 7900000, ThaiPrice: 7000000 }, cur)).toEqual({ PriceTC: 7000000, PriceTQ: 7000000, PriceFQ: 7900000 });
+    });
+    it("ตรงกันแล้วไม่เขียน และต่างเฉพาะ FQ ก็เขียนเฉพาะ FQ", () => {
+      expect(sizePriceBody({ Size: 36, Price: 3240000, ThaiPrice: 3000000.4 }, cur)).toEqual({});
+      expect(sizePriceBody({ Size: 36, Price: 3500000, ThaiPrice: 3000000 }, cur)).toEqual({ PriceFQ: 3500000 });
+    });
+    it("Mango ไม่มี asking_price2 → ไม่เอาราคาต่างชาติไปลงช่องไทย", () => {
+      expect(sizePriceBody({ Size: 36, Price: 7900000 }, cur)).toEqual({ PriceFQ: 7900000 });
+    });
   });
 });
 
@@ -474,7 +487,7 @@ describe("FIELDS — เลือกได้ว่าจะรับขนา�
    * เคสจริง (Harmonia 2 พ.ย. 2026): ต้องรีบปิด 11 ห้องที่ถูกกลืนแล้วยังกดจองได้
    * แต่ราคาของยูนิตรวม 7 ยูนิตต่างจาก Mango มากถึง 41% ซึ่งยังไม่ได้ตรวจ
    */
-  const opts = { project: "MARINA GOLDEN BAY VICTORIA" };
+  const opts = { project: "MARINA GOLDEN BAY VICTORIA", priceMode: "ratio" };
   const pair = () => [room({ Room: "2024" }), room({ Room: "2025" })];
 
   it("ค่าเริ่มต้นรับทั้งขนาดและราคา", () => {

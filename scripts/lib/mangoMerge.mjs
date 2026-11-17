@@ -25,7 +25,7 @@
  *
  * ไม่ลบห้องทิ้ง เพราะลบแล้วประวัติหายและกู้ไม่ได้ ถ้าภายหลังอยากเลิกรวมก็เปิดกลับได้ทันที
  */
-import { ACTIVE_STATUSES, comparableCode } from "./mangoSync.mjs";
+import { ACTIVE_STATUSES, DEFAULT_PRICE_MODE, comparableCode } from "./mangoSync.mjs";
 
 /**
  * ช่องที่รับค่าจาก Mango ตอนรวมห้อง — เลือกได้ผ่าน env FIELDS ของตัวรัน
@@ -125,9 +125,10 @@ export function appendNote(current, ...additions) {
 }
 
 /**
- * ราคาแยกตามโควตา — Mango มีราคาเดียว แต่ Booking แยก TC / FQ / TQ
+ * ราคาแยกตามโควตาของ "โหมดเดิม" (ratio / tc / all) ที่เอา asking_price ไปลง TC
  * กติกาเดียวกับ planRoomSync() ใน mangoSync.mjs (มีเทสคุมว่าให้ผลเหมือนกัน)
- *   ratio (ค่าเริ่มต้น) คงสัดส่วนเดิมของห้องที่เก็บไว้ · tc เขียนเฉพาะราคาหลัก+TC · all เท่ากันหมด
+ *   ratio คงสัดส่วนเดิมของห้องที่เก็บไว้ · tc เขียนเฉพาะราคาหลัก+TC · all เท่ากันหมด
+ * โหมดเริ่มต้นตอนนี้คือ quota (asking_price2 → TC/TQ · asking_price → FQ) ซึ่งอยู่ใน sizePriceBody()
  */
 export function quotaPrices(room, price, mode = "ratio") {
   const to = Math.round(price);
@@ -220,7 +221,7 @@ export function planOrphanClosures(rooms, opts = {}) {
  */
 export function planMergedUnits(mangoRows, bookingRooms, opts = {}) {
   const only = opts.project ? txt(opts.project).toLowerCase() : null;
-  const priceMode = opts.priceMode ?? "ratio";
+  const priceMode = opts.priceMode ?? DEFAULT_PRICE_MODE;
   const fields = opts.fields ?? MERGEABLE_FIELDS;
 
   const byKey = new Map();
@@ -362,7 +363,7 @@ export function planMergedUnits(mangoRows, bookingRooms, opts = {}) {
  * Mango ไม่ส่งค่ามา หรือค่าตรงกันอยู่แล้ว → ไม่เขียนช่องนั้น (ไม่เดา ไม่ทำให้ version ขยับเปล่าๆ)
  * เกณฑ์ "เท่ากัน" เดียวกับ planRoomSync(): พื้นที่ต่างไม่ถึง 0.01 ตร.ม. · ราคาต่างไม่ถึง 1 บาท
  */
-export function sizePriceBody(mangoRow, room, priceMode = "ratio", fields = MERGEABLE_FIELDS) {
+export function sizePriceBody(mangoRow, room, priceMode = DEFAULT_PRICE_MODE, fields = MERGEABLE_FIELDS) {
   const want = new Set(fields ?? []);
   const body = {};
   if (want.has("size")) {
@@ -370,7 +371,22 @@ export function sizePriceBody(mangoRow, room, priceMode = "ratio", fields = MERG
     const curSize = numOf(room?.SizeValue ?? room?.Size);
     if (size !== null && size > 0 && (curSize === null || Math.abs(size - curSize) >= 0.01)) body.Size = size;
   }
-  if (want.has("price")) {
+  if (want.has("price") && priceMode === "quota") {
+    // กติกาเดียวกับ planRoomSync(): asking_price2 → TC และ TQ · asking_price → FQ
+    // Mango ไม่มี asking_price2 → ไม่แตะ TC/TQ (ไม่เอาราคาต่างชาติไปลงช่องไทย)
+    const differs = (to, cur) => { const c = numOf(cur); return c === null || Math.abs(to - c) >= 1; };
+    const thai = numOf(mangoRow?.ThaiPrice);
+    const foreign = numOf(mangoRow?.Price);
+    if (thai !== null && thai > 0) {
+      const to = Math.round(thai);
+      if (differs(to, room?.PriceTC ?? room?.Price)) body.PriceTC = to;
+      if (differs(to, room?.PriceTQ)) body.PriceTQ = to;
+    }
+    if (foreign !== null && foreign > 0) {
+      const to = Math.round(foreign);
+      if (differs(to, room?.PriceFQ)) body.PriceFQ = to;
+    }
+  } else if (want.has("price")) {
     const price = numOf(mangoRow?.Price);
     const curTC = numOf(room?.PriceTC ?? room?.Price);
     if (price !== null && price > 0 && (curTC === null || Math.abs(Math.round(price) - curTC) >= 1)) {

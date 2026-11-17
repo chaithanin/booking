@@ -34,7 +34,7 @@
  *   BUILDING_RENAME="VICTORIA=MGB"   ชื่ออาคารที่ต้องแก้ให้ตรง Mango (none = ไม่แก้)
  *   FIELDS=size,price                ช่องที่รับค่าจาก Mango (ค่าเริ่มต้นทั้งสอง)
  *                                    FIELDS=none = รวมห้องและปิดห้องที่ถูกกลืนอย่างเดียว ไม่แตะขนาด/ราคา
- *   PRICE_MODE=ratio|tc|all          Mango มีราคาเดียว แต่ Booking แยก TC/FQ/TQ (ค่าเริ่มต้น ratio)
+ *   PRICE_MODE=quota|ratio|tc|all    ค่าเริ่มต้น quota: asking_price2 → TC/TQ · asking_price → FQ (กติกาเดียวกับตัวซิงก์)
  *   APPLY=1 CONFIRM="รวมห้องตาม Mango"    เขียนจริง
  *   MAX_UNITS=15 MAX_ROOMS=40        กันพลาด แผนใหญ่กว่านี้หยุดไว้ก่อน (0 = ไม่จำกัด)
  *   REPORT=path.json                 เขียนแผนละเอียดเป็นไฟล์
@@ -42,7 +42,7 @@
 import { writeFileSync } from "node:fs";
 import { createMangoClient } from "./lib/mangoClient.mjs";
 import { analyzeUnits, indexMapStatuses, mangoRowsToBooking, mapDataRows, projectCodesFor } from "./lib/mangoProbe.mjs";
-import { applyMapStatuses } from "./lib/mangoSync.mjs";
+import { DEFAULT_PRICE_MODE, PRICE_MODES, applyMapStatuses } from "./lib/mangoSync.mjs";
 import { credentialProblem, mangoCredentialProblem } from "./lib/bookingAuth.mjs";
 import {
   CLOSED_NOTE, CLOSED_STATUS, DEFAULT_MAX_ROOMS, DEFAULT_MAX_UNITS,
@@ -58,7 +58,7 @@ const BOOKING_TOKEN = env("BOOKING_TOKEN");
 const BOOKING_USER = env("BOOKING_USER");
 const BOOKING_PASSWORD = env("BOOKING_PASSWORD");
 const PROJECT = env("PROJECT", "MARINA GOLDEN BAY VICTORIA");
-const PRICE_MODE = ["ratio", "tc", "all"].includes(env("PRICE_MODE").toLowerCase()) ? env("PRICE_MODE").toLowerCase() : "ratio";
+const PRICE_MODE = PRICE_MODES.includes(env("PRICE_MODE").toLowerCase()) ? env("PRICE_MODE").toLowerCase() : DEFAULT_PRICE_MODE;
 const APPLY = ["1", "true", "yes"].includes(env("APPLY").toLowerCase());
 const CONFIRM = env("CONFIRM");
 const CONFIRM_PHRASE = "รวมห้องตาม Mango";

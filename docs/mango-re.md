@@ -41,7 +41,7 @@ exit code: `0` ครบ, `1` ฟิลด์จำเป็นหาไม่�
 | Project | ✔ | `projects.name` / `pre_event2` | – |
 | Room | ✔ | `pricelist.pre_event`, `transaction.pre_event` | รูปแบบรหัส (A101 / 0101 / A-101) ต้องตรงกับ Booking |
 | Building, Floor | ✔ | – | ต้องมีใน unit master (หรือแยกจากรหัสห้อง) |
-| Price (TC/FQ/TQ) | ✔ | `pricelist.asking_price` (ราคาเดียว) | Mango ไม่มีราคาแยกโควตา → ใช้ราคาเดียวทั้ง 3 ช่อง |
+| Price (TC/FQ/TQ) | ✔ | `pricelist.asking_price2` (TC, TQ) · `pricelist.asking_price` (FQ) | ยืนยันความหมายคอลัมน์ 17 พ.ย. 2026 — ดูหัวข้อ "ราคาโควตา TC / FQ / TQ" |
 | Status | ✔ | `transaction.book/contract/transfer/cancel_status` | ยูนิตที่ไม่มี transaction = Available; การแปลง: cancel→Available ที่เหลือ (transfer / down / contract / book / hold) →Booked |
 | Type, Size, View, Direction | – | – | คาดว่าอยู่ใน unit master |
 | Quota (TC/FQ/TQ) | – | – | อาจไม่มีใน Mango (สัญชาติลูกค้า?) |
@@ -128,22 +128,40 @@ node scripts/mango-to-booking.mjs mango-probe-report-units-preview.csv
 | `PROJECTS` | จำกัดโครงการ เช่น `"OLYMPUS,Project LOVEIT"` |
 | `FIELDS` | เลือกสิ่งที่ซิงก์ จาก `price,status,layout,size` (**ค่าเริ่มต้น: `status` เท่านั้น** — ดูหัวข้อ 12) |
 | `MAP_STATUS` | `0` = ไม่ต้องอ่านสถานะจาก `mapeditor/mapdata` (ไม่แนะนำ — `All_Transaction_Data` ไม่มี Holding ห้องกลุ่มนั้นจะกลายเป็น Available) |
-| `PRICE_MODE` | Mango มีราคาเดียว แต่ Booking แยกราคาตามโควตา — ดูหัวข้อถัดไป (ค่าเริ่มต้น `ratio`) |
+| `PRICE_MODE` | เลือกว่าคอลัมน์ราคาไหนของ Mango ลงโควตาไหน — ดูหัวข้อถัดไป (ค่าเริ่มต้น `quota`) |
 | `REPORT` | เขียนรายงานละเอียดเป็นไฟล์ JSON |
 | `MAX_CONFLICTS` | ถ้าจะทับการจองที่ยังใช้งานอยู่เกินจำนวนนี้ ให้หยุดไว้ก่อน (ค่าเริ่มต้น 50, `0` = ไม่จำกัด) |
 
 ### ราคาโควตา TC / FQ / TQ
 
-Mango เก็บราคาเดียว (`pricelist.asking_price`) แต่ Booking แยกราคาตามโควตา และบางโครงการตั้งไม่เท่ากัน
-เช่น LOVEIT ตั้ง FQ สูงกว่า TC 8% (TC 2,890,000 / FQ 3,121,200) `PRICE_MODE` จึงคุมว่าจะเขียนอย่างไร
+ใบราคาของ Mango (หน้า Project Unit Price / ชุดข้อมูล `pricelist`) มีราคาสามคอลัมน์
+ผู้ดูแลระบบยืนยันความหมายเมื่อ 17 พ.ย. 2026 จากไฟล์ราคา LOVEIT:
+
+| คอลัมน์ Mango | ลงช่องไหนใน Booking | หมายเหตุ |
+|---|---|---|
+| `asking_price2` | **TC และ TQ** (และราคาหลัก) | ราคาโควตาไทย |
+| `asking_price` | **FQ** | ราคาโควตาต่างชาติ — LOVEIT ส่วนใหญ่สูงกว่า `asking_price2` 12–23% (มัธยฐาน 17%) ไม่ใช่ 8% คงที่ |
+| `bottom_price` | ไม่ใช้ | = `asking_price` × 0.95 ราคาต่ำสุดที่ขายได้ ไม่ใช่ราคาตั้งขาย |
+
+ก่อนหน้านั้นตัวซิงก์เข้าใจว่า Mango มีราคาเดียว (`asking_price`) แล้วเอาไปลง TC ซึ่งผิดช่อง —
+เทียบราคา LOVEIT ด้วยกติกาเดิมจึงขึ้นว่าต่าง 717 จาก 751 ห้อง ทั้งที่ TC ใน Booking ตรงกับ `asking_price2` อยู่แล้ว
 
 | โหมด | ผลลัพธ์ |
 |---|---|
-| `ratio` (ค่าเริ่มต้น) | คงสัดส่วนโควตาเดิม — TC ใหม่จาก Mango, FQ ใหม่ = TC ใหม่ × (FQ เดิม ÷ TC เดิม) ห้องที่ทุกโควตาเท่ากันอยู่แล้วก็ยังเท่ากัน |
+| `quota` (**ค่าเริ่มต้น**) | `asking_price2` → TC, TQ และราคาหลัก · `asking_price` → FQ ห้องที่ Mango ไม่มี `asking_price2` จะ**ไม่แตะ TC/TQ** (ไม่เอาราคาต่างชาติไปลงช่องไทย) และถูกรายงานในหัวข้อ `missingThaiPrice` |
+| `ratio` | (กติกาเดิม เอา `asking_price` ลง TC) คงสัดส่วนโควตาเดิม — TC ใหม่จาก Mango, FQ ใหม่ = TC ใหม่ × (FQ เดิม ÷ TC เดิม) ห้องที่ทุกโควตาเท่ากันอยู่แล้วก็ยังเท่ากัน |
 | `tc` | เขียนเฉพาะราคาหลักและ TC ไม่แตะ FQ/TQ เลย (ระวัง: FQ อาจกลายเป็นต่ำกว่า TC) ห้องที่สัดส่วนเพี้ยนจะถูกรายงานในหัวข้อ `quotaPriceDrift` |
 | `all` | เขียนราคาเดียวกันลงทุกโควตา — **ส่วนต่างโควตาต่างชาติจะหายไป** |
 
 ราคาจาก Mango ถูกปัดเป็นจำนวนเต็มบาทก่อนบันทึกเสมอ
+
+ตัวซิงก์พิมพ์บรรทัด `ราคาจาก Mango: asking_price (FQ) N ห้อง · asking_price2 (TC/TQ) N ห้อง` ทุกครั้งที่ซิงก์ราคา
+ถ้า `asking_price2` ขึ้น 0 ห้อง แปลว่าชุดข้อมูล `pricelist` ของบริษัทนั้นไม่ส่งคอลัมน์นี้มา — **อย่าเพิ่งรันจริง**
+(ความหมายคอลัมน์ยืนยันจาก LOVEIT/MG1 เท่านั้น โครงการของบริษัทอื่นให้ dry-run แล้วเทียบกับใบราคาก่อน)
+
+ห้องที่ `asking_price` ต่ำกว่า `asking_price2` (ราคาต่างชาติถูกกว่าราคาไทย) ถูกรายงานในหัวข้อ `foreignBelowThai`
+ตัวซิงก์ยังทำตามกติกา ไม่แก้ตัวเลขให้เอง — ใบราคา LOVEIT วันที่ 17 พ.ย. 2026 มี 18 ห้องแบบนี้ (A118–A120, A318–A320 … A818)
+และมี 8 ห้องที่ส่วนต่างเกิน 30% (A819-820 ราคาไทยยังเป็นราคาห้องเดี่ยว, B102–B802) ซึ่งต้องให้ฝ่ายขายยืนยันในฝั่ง Mango
 
 ### ลองก่อนใช้จริง
 
@@ -879,7 +897,7 @@ APPLY=1 CONFIRM="รวมห้องตาม Mango" node scripts/merge-mango-
 | --- | --- | --- |
 | `PROJECT` | `MARINA GOLDEN BAY VICTORIA` | ทำทีละโครงการ |
 | `BUILDING_RENAME` | `VICTORIA=MGB` | ชื่ออาคารที่ต้องแก้ให้ตรง Mango (`none` = ไม่แก้) |
-| `PRICE_MODE` | `ratio` | `ratio` คงส่วนต่างโควตา · `tc` เขียนเฉพาะราคาหลัก · `all` เท่ากันหมด |
+| `PRICE_MODE` | `quota` | `quota` asking_price2 → TC/TQ · asking_price → FQ · โหมดเดิม: `ratio` คงส่วนต่างโควตา · `tc` เขียนเฉพาะราคาหลัก · `all` เท่ากันหมด |
 | `FIELDS` | `size,price` | ช่องที่รับค่าจาก Mango · `none` = รวมห้องและปิดห้องอย่างเดียว ไม่แตะขนาด/ราคา |
 | `CLOSE_ORPHANS` | เปิด | ปิดห้องที่เคยถูกกลืนแต่ยังปิดไม่สนิท (`0` = ไม่ทำ) |
 | `MAX_UNITS` / `MAX_ROOMS` | `15` / `60` | แผนใหญ่กว่านี้หยุดไว้ก่อน (`0` = ไม่จำกัด) |

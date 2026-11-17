@@ -124,6 +124,7 @@ node scripts/mango-to-booking.mjs mango-probe-report-units-preview.csv
 | `MANGO_BASE_URL` / `MANGO_MAINCODE` | ค่าเริ่มต้น production.re / `MG1` |
 | `BOOKING_API_URL` | ค่าเริ่มต้น `https://booking.chaithanin.com` |
 | `BOOKING_USER` / `BOOKING_PASSWORD` | บัญชี Booking ที่มีสิทธิ์ `room.import_export` |
+| (ไม่ใส่บัญชี) | รันจากหน้าจอโดยไม่ export บัญชี สคริปต์จะ**ถาม username / password ตอนรัน** (Mango ก่อน แล้ว Booking ถ้าไม่มี `BOOKING_TOKEN`) รหัสผ่านไม่แสดงขณะพิมพ์และไม่ค้างในประวัติคำสั่ง — ใช้ได้กับ `sync-mango-rooms`, `merge-mango-rooms`, `compare-sizes-mango` · งานอัตโนมัติ (Cloud Run Job) ไม่มีคนพิมพ์ จึงยังต้องใส่ตัวแปรเหมือนเดิม |
 | `DRY_RUN=1` | ดูผลอย่างเดียว ไม่เขียน — **ใช้กับรอบแรกเสมอ** |
 | `PROJECTS` | จำกัดโครงการ เช่น `"OLYMPUS,Project LOVEIT"` |
 | `FIELDS` | เลือกสิ่งที่ซิงก์ จาก `price,status,layout,size` (**ค่าเริ่มต้น: `status` เท่านั้น** — ดูหัวข้อ 12) |

@@ -30,16 +30,21 @@ import { createMangoClient } from "./lib/mangoClient.mjs";
 import { analyzeUnits, indexMapStatuses, mangoRowsToBooking, mapDataRows, projectCodesFor } from "./lib/mangoProbe.mjs";
 import { writeXlsx } from "./lib/xlsx.mjs";
 import { credentialProblem, mangoCredentialProblem } from "./lib/bookingAuth.mjs";
+import { promptMissingCredentials } from "./lib/promptCredentials.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const env = (k, d = "") => (process.env[k] ?? d).trim();
 const BOOKING = env("BOOKING_API_URL", "https://booking.chaithanin.com").replace(/\/$/, "");
-const BOOKING_TOKEN = env("BOOKING_TOKEN");
-const BOOKING_USER = env("BOOKING_USER");
-const BOOKING_PASSWORD = env("BOOKING_PASSWORD");
+// ค่าที่ไม่ได้ให้มาทาง environment จะถูกถามตอนรัน (เฉพาะเมื่อรันจากหน้าจอ) — รหัสผ่านไม่แสดงขณะพิมพ์
+const creds = await promptMissingCredentials({
+  mangoUser: env("MANGO_USER"), mangoPass: env("MANGO_PASS"), bookingUser: env("BOOKING_USER"), bookingPassword: env("BOOKING_PASSWORD"), bookingToken: env("BOOKING_TOKEN"),
+});
+const BOOKING_TOKEN = creds.bookingToken;
+const BOOKING_USER = creds.bookingUser;
+const BOOKING_PASSWORD = creds.bookingPassword;
 const ROOMS = env("ROOMS").split(/[,\s]+/).filter(Boolean);
-const MANGO_USER = env("MANGO_USER");
-const MANGO_PASS = env("MANGO_PASS");
+const MANGO_USER = creds.mangoUser;
+const MANGO_PASS = creds.mangoPass;
 const PROJECTS = env("PROJECTS") ? env("PROJECTS").split(",").map((s) => s.trim()).filter(Boolean) : null;
 const OUT = env("OUT", "/tmp/compare-sizes.xlsx");
 

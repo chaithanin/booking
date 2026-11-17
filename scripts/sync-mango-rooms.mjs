@@ -16,6 +16,8 @@
  *   BOOKING_API_URL                        ค่าเริ่มต้น https://booking.chaithanin.com
  *   BOOKING_USER, BOOKING_PASSWORD         บัญชี Booking ที่มีสิทธิ์ room.import_export
  *   BOOKING_TOKEN                          ใช้โทเค็นที่ล็อกอินไว้แล้วแทนรหัสผ่าน (ถ้าใส่ จะข้ามการล็อกอิน)
+ *                                          ** บัญชีที่ไม่ได้ใส่มา สคริปต์จะถามตอนรัน (รหัสผ่านไม่แสดงขณะพิมพ์) —
+ *                                             รันจากหน้าจอไม่ต้อง export อะไรเลยก็ได้ งานอัตโนมัติยังต้องใส่ตัวแปรเหมือนเดิม
  *                                          เอามาจาก DevTools › Console: localStorage.getItem("app_token")
  *   DRY_RUN=1                              ดูผลอย่างเดียว ไม่เขียน (แนะนำสำหรับรอบแรก)
  *   PROJECTS="OLYMPUS,Project LOVEIT"      จำกัดโครงการ (ชื่อฝั่ง Booking)
@@ -35,14 +37,19 @@ import { createMangoClient } from "./lib/mangoClient.mjs";
 import { analyzeUnits, indexMapStatuses, mangoRowsToBooking, mapDataRows, projectCodesFor } from "./lib/mangoProbe.mjs";
 import { DEFAULT_PRICE_MODE, PRICE_MODES, SYNCABLE_FIELDS, applyMapStatuses, planRoomSync, splitUnmatched, summarizePlan } from "./lib/mangoSync.mjs";
 import { credentialProblem } from "./lib/bookingAuth.mjs";
+import { promptMissingCredentials } from "./lib/promptCredentials.mjs";
 
 const env = (k, d = "") => (process.env[k] ?? d).trim();
-const MANGO_USER = env("MANGO_USER");
-const MANGO_PASS = env("MANGO_PASS");
+// ค่าที่ไม่ได้ให้มาทาง environment จะถูกถามตอนรัน (เฉพาะเมื่อรันจากหน้าจอ) — รหัสผ่านไม่แสดงขณะพิมพ์
+const creds = await promptMissingCredentials({
+  mangoUser: env("MANGO_USER"), mangoPass: env("MANGO_PASS"), bookingUser: env("BOOKING_USER"), bookingPassword: env("BOOKING_PASSWORD"), bookingToken: env("BOOKING_TOKEN"),
+});
+const MANGO_USER = creds.mangoUser;
+const MANGO_PASS = creds.mangoPass;
+const BOOKING_USER = creds.bookingUser;
+const BOOKING_PASSWORD = creds.bookingPassword;
+const BOOKING_TOKEN = creds.bookingToken;
 const BOOKING = env("BOOKING_API_URL", "https://booking.chaithanin.com").replace(/\/$/, "");
-const BOOKING_USER = env("BOOKING_USER");
-const BOOKING_PASSWORD = env("BOOKING_PASSWORD");
-const BOOKING_TOKEN = env("BOOKING_TOKEN");
 const DRY = ["1", "true", "yes"].includes(env("DRY_RUN").toLowerCase());
 const PROJECTS = env("PROJECTS") ? env("PROJECTS").split(",").map((s) => s.trim()).filter(Boolean) : null;
 /**

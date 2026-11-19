@@ -14,6 +14,11 @@ interface FloorPlanProps {
   underlayUrl?: string;
   fallbackUrl?: string;
   projectName: string;
+  /**
+   * แสดงราคาใต้เลขห้องบนป้ายของแปลนหรือไม่ (ค่าเริ่มต้น แสดง)
+   * LOVEIT ปิดไว้ตามที่ผู้ดูแลระบบสั่ง (19 พ.ย. 2026) — ป้ายเหลือแต่เลขห้อง ราคายังดูได้เมื่อกดเข้าไปที่ห้อง
+   */
+  showPrice?: boolean;
 }
 
 export const FloorPlan: React.FC<FloorPlanProps> = ({ 
@@ -24,7 +29,8 @@ export const FloorPlan: React.FC<FloorPlanProps> = ({
   backgroundUrl,
   underlayUrl,
   fallbackUrl,
-  projectName
+  projectName,
+  showPrice = true
 }) => {
   const [imgError, setImgError] = React.useState(false);
   const [zoomOpen, setZoomOpen] = React.useState(false);
@@ -225,7 +231,9 @@ export const FloorPlan: React.FC<FloorPlanProps> = ({
                     >
                       <div className="px-2 py-1 bg-black/45 backdrop-blur-[2px] text-white rounded-lg whitespace-nowrap flex flex-col items-center shadow-xl border border-white/10 transition-transform active:scale-95 pointer-events-auto cursor-pointer" onClick={() => onRoomClick(room)}>
                         <span className="text-[9px] font-black leading-tight tracking-wide">{room.Room}</span>
-                        <span className="text-[7px] font-bold text-[#c9a84c] leading-none uppercase mt-0.5">{formatDisplayPrice(getRoomPrice(room))}</span>
+                        {showPrice && (
+                          <span className="text-[7px] font-bold text-[#c9a84c] leading-none uppercase mt-0.5">{formatDisplayPrice(getRoomPrice(room))}</span>
+                        )}
                       </div>
                     </div>
                   )}

@@ -3144,6 +3144,7 @@ export default function App() {
                             }}
                             selectedRooms={selectedRooms}
                             projectName={`Building ${selectedBuilding} - Floor ${selectedFloor}`}
+                            showPrice={false}
                             /* เปลี่ยน key เมื่อโหลดแปลนที่อัปโหลดเองเสร็จ เพื่อให้ <img> อ่าน src ใหม่แน่ๆ */
                             key={`plan-${uploadedPlanRevision}`}
                             backgroundUrl={(() => {

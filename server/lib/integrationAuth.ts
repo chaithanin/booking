@@ -16,6 +16,7 @@ export const INTEGRATION_SCOPES = [
   { id: "read:events", label: "Booking status-change events (for agency sales sync)" },
   { id: "read:agencies", label: "Sales summary per agency" },
   { id: "read:quotations", label: "Issued quotations" },
+  { id: "read:quotations:pii", label: "Customer name on quotations" },
 ] as const;
 export type IntegrationScope = (typeof INTEGRATION_SCOPES)[number]["id"];
 export const DEFAULT_SCOPES: IntegrationScope[] = ["read:projects", "read:units", "read:events", "read:agencies", "read:quotations"];

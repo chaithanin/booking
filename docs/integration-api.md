@@ -23,6 +23,7 @@ Menu → **Integrations** (admin) → **New API key** → ตั้งชื่�
 | `read:events` | `/events` | ใช้ซิงก์ยอดขายเอเจนซี่ |
 | `read:agencies` | `/agencies/sales` | |
 | `read:quotations` | `/quotations` | |
+| `read:quotations:pii` | เพิ่ม `customer` (ชื่อผู้ติดต่อ) ใน `/quotations` | ไม่รวมอีเมล/เบอร์ (ค่าเริ่มต้นไม่เปิด) |
 
 ## 2. Endpoints
 
@@ -85,7 +86,7 @@ Menu → **Integrations** (admin) → **New API key** → ตั้งชื่�
 ```
 
 ### GET /quotations
-`since` (createdAt), `agency` (ชื่อหรือรหัส), `project`, `page`, `limit` → `quotationNo, project, unit, date, expireDate, status, quota, agency, agencyId, salesPerson, createdBy, createdAt`
+`since` (createdAt), `agency` (ชื่อหรือรหัส), `project`, `page`, `limit` → `quotationNo, project, unit, date, expireDate, status, quota, agency, agencyId, salesPerson, createdBy, createdAt` (+ `customer` เมื่อคีย์มี `read:quotations:pii`)
 
 ## 3. ข้อผิดพลาด
 

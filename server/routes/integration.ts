@@ -163,7 +163,7 @@ integrationRouter.get("/api/integration/v1/agencies/sales", requireApiKey("read:
 });
 
 /** ใบเสนอราคาที่ออกแล้ว — since (createdAt), agency, project */
-integrationRouter.get("/api/integration/v1/quotations", requireApiKey("read:quotations"), async (req, res) => {
+integrationRouter.get("/api/integration/v1/quotations", requireApiKey("read:quotations"), async (req: IntegrationRequest, res) => {
   const q = pageQuery.extend({ since: z.string().trim().default(""), agency: z.string().trim().max(120).default(""), project: z.string().trim().max(200).default("") }).safeParse(req.query);
   if (!q.success) return res.status(400).json({ error: "Invalid query" });
   const f = q.data;
@@ -174,9 +174,12 @@ integrationRouter.get("/api/integration/v1/quotations", requireApiKey("read:quot
     ...(f.project ? { project: { equals: canonicalProjectName(f.project).name || f.project, mode: "insensitive" } } : {}),
   };
   const [total, rows] = await Promise.all([prisma.quotation.count({ where }), prisma.quotation.findMany({ where, orderBy: { createdAt: "desc" }, skip: (f.page - 1) * f.limit, take: f.limit })]);
+  // ชื่อลูกค้า (contactName) ส่งเฉพาะคีย์ที่ได้ read:quotations:pii — เหมือน read:units:pii ของห้อง
+  // อีเมล เบอร์ และ customerId ไม่ส่งออกทางนี้เลย (customerId ในฟอร์มคือเบอร์โทร)
+  const pii = req.apiKey!.scopes.includes("read:quotations:pii");
   res.json({
     ok: true, version: API_VERSION, page: f.page, limit: f.limit, total, pages: Math.max(1, Math.ceil(total / f.limit)),
-    data: rows.map((r) => ({ quotationNo: r.quotationNo, project: r.project, unit: r.unit, date: r.date, expireDate: r.expireDate, status: r.status, quota: r.quota, agency: r.agency, agencyId: r.agencyId, salesPerson: r.salesPerson, createdBy: r.createdBy, createdAt: r.createdAt.toISOString() })),
+    data: rows.map((r) => ({ quotationNo: r.quotationNo, project: r.project, unit: r.unit, date: r.date, expireDate: r.expireDate, status: r.status, quota: r.quota, agency: r.agency, agencyId: r.agencyId, salesPerson: r.salesPerson, createdBy: r.createdBy, createdAt: r.createdAt.toISOString(), ...(pii ? { customer: r.contactName } : {}) })),
   });
 });
 

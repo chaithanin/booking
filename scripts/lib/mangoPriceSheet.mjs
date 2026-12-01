@@ -16,15 +16,27 @@
  *   - จับคู่ด้วย pre_event2 + pre_event (รหัสโครงการ + รหัสยูนิต) ไม่ใช้เลขห้อง
  */
 
+/**
+ * คอลัมน์ของใบราคาที่ใช้เป็น "ราคาโควตาไทย" (TC/TQ) — ต่างกันตามโครงการ ผู้ดูแลระบบเป็นคนยืนยัน
+ *   asking_price2  LOVEIT (17 พ.ย. 2026) · ค่าเริ่มต้น
+ *   bottom_price   Marina Golden Bay (1 ธ.ค. 2026) — ใบราคา Marina ไม่มี asking_price2 เลย (0 จาก 683 ห้อง)
+ * ราคาโควตาต่างชาติ (FQ) คือ asking_price เหมือนกันทั้งสองโครงการ
+ */
+export const THAI_PRICE_COLUMNS = ["asking_price2", "bottom_price"];
+export const DEFAULT_THAI_PRICE_COLUMN = "asking_price2";
+
 const txt = (v) => String(v ?? "").trim();
 const num = (v) => { const n = parseFloat(txt(v).replace(/[^0-9.-]/g, "")); return Number.isFinite(n) ? n : 0; };
 const keyOf = (r) => `${txt(r.pre_event2)}|${txt(r.pre_event)}`;
 
 /**
- * แถวดิบของแผ่นงาน (array ของ array) → รายการ {pre_event, pre_event2, room, area, asking_price, asking_price2}
- * @throws ถ้าหาแถวหัวตารางไม่เจอ หรือไม่มีคอลัมน์ asking_price2 — ไฟล์ผิดชนิด ไม่ควรเดินต่อเงียบๆ
+ * แถวดิบของแผ่นงาน (array ของ array) → รายการ {pre_event, pre_event2, room, area, asking_price, thai_price}
+ * @param {{thaiColumn?: string}} opts คอลัมน์ที่เป็นราคาโควตาไทย (ดู THAI_PRICE_COLUMNS)
+ * @throws ถ้าหาแถวหัวตารางไม่เจอ หรือไม่มีคอลัมน์ราคาไทยที่ขอ — ไฟล์ผิดชนิด ไม่ควรเดินต่อเงียบๆ
  */
-export function priceSheetRecords(rows) {
+export function priceSheetRecords(rows, opts = {}) {
+  const thaiColumn = txt(opts.thaiColumn || DEFAULT_THAI_PRICE_COLUMN).toLowerCase();
+  if (!THAI_PRICE_COLUMNS.includes(thaiColumn)) throw new Error(`คอลัมน์ราคาไทย "${thaiColumn}" ไม่รองรับ — ใช้ได้: ${THAI_PRICE_COLUMNS.join(", ")}`);
   const list = rows ?? [];
   const headerAt = list.slice(0, 20).findIndex((r) => {
     const cells = (r ?? []).map((c) => txt(c).toLowerCase());
@@ -33,21 +45,21 @@ export function priceSheetRecords(rows) {
   if (headerAt < 0) throw new Error("ไม่พบแถวหัวตารางของ Mango (ต้องมีคอลัมน์ pre_event และ asking_price) — ใช้ไฟล์ที่ export จากหน้า Project Unit Price");
   const header = list[headerAt].map((c) => txt(c).toLowerCase());
   const col = (name) => header.indexOf(name);
-  if (col("asking_price2") < 0) throw new Error("ไฟล์ใบราคาไม่มีคอลัมน์ asking_price2");
+  if (col(thaiColumn) < 0) throw new Error(`ไฟล์ใบราคาไม่มีคอลัมน์ ${thaiColumn}`);
   const out = [];
   for (const r of list.slice(headerAt + 1)) {
     const get = (name) => (col(name) < 0 ? "" : txt((r ?? [])[col(name)]));
     if (!get("pre_event")) continue;
     out.push({
       pre_event: get("pre_event"), pre_event2: get("pre_event2"), room: get("room"), area: get("area"),
-      asking_price: num(get("asking_price")), asking_price2: num(get("asking_price2")),
+      asking_price: num(get("asking_price")), thai_price: num(get(thaiColumn)),
     });
   }
   return out;
 }
 
 /**
- * เติม asking_price2 จากใบราคาลงในชุด pricelist ที่ดึงสด
+ * เติมราคาโควตาไทย (`thai_price`) จากใบราคาลงในชุด pricelist ที่ดึงสด
  * @returns {{pricelist: Array, stats: {sheetRows: number, withThaiPrice: number, applied: number, added: number, notInLive: number, askingMismatch: Array}}}
  */
 export function overlayPriceSheet(pricelist, records) {
@@ -66,19 +78,19 @@ export function overlayPriceSheet(pricelist, records) {
       if (rec.asking_price > 0 && live > 0 && Math.abs(Math.round(live) - Math.round(rec.asking_price)) >= 1) {
         askingMismatch.push({ pre_event: txt(p.pre_event), area: rec.area, room: rec.room, live, sheet: rec.asking_price });
       }
-      if (rec.asking_price2 > 0) applied++;
+      if (rec.thai_price > 0) applied++;
     }
-    return rec.asking_price2 > 0 ? { ...p, asking_price2: rec.asking_price2 } : p;
+    return rec.thai_price > 0 ? { ...p, thai_price: rec.thai_price } : p;
   });
   // ยูนิตที่ใบราคามีราคา แต่ชุดข้อมูลสดไม่มีแถวราคา (ที่ยังใช้งาน) เลย → เพิ่มแถวจากใบราคา ไม่งั้นห้องนั้นไม่มีราคาให้เทียบ
   let added = 0;
   for (const [k, rec] of sheet) {
-    if (seen.has(k) || !(rec.asking_price > 0 || rec.asking_price2 > 0)) continue;
-    merged.push({ pre_event: rec.pre_event, pre_event2: rec.pre_event2, asking_price: rec.asking_price, ...(rec.asking_price2 > 0 ? { asking_price2: rec.asking_price2 } : {}), active: "Y" });
+    if (seen.has(k) || !(rec.asking_price > 0 || rec.thai_price > 0)) continue;
+    merged.push({ pre_event: rec.pre_event, pre_event2: rec.pre_event2, asking_price: rec.asking_price, ...(rec.thai_price > 0 ? { thai_price: rec.thai_price } : {}), active: "Y" });
     added++;
   }
   return {
     pricelist: merged,
-    stats: { sheetRows: sheet.size, withThaiPrice: [...sheet.values()].filter((r) => r.asking_price2 > 0).length, applied, added, askingMismatch },
+    stats: { sheetRows: sheet.size, withThaiPrice: [...sheet.values()].filter((r) => r.thai_price > 0).length, applied, added, askingMismatch },
   };
 }

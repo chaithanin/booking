@@ -581,7 +581,8 @@ export function analyzeUnits(datasets) {
     if (String(p.active ?? "Y").toUpperCase() === "N") continue;
     priceBy.set(String(p.pre_event), numOf(p.asking_price));
     // ไม่มีคอลัมน์นี้หรือเป็น 0 = ไม่รู้ราคา ไม่ใช่ราคา 0 บาท จึงไม่ใส่ลงแผนที่
-    const thai = numOf(p.asking_price2);
+    // thai_price = ค่าที่ overlayPriceSheet() เติมจากคอลัมน์ราคาไทยของใบราคา (asking_price2 หรือ bottom_price ตามโครงการ)
+    const thai = numOf(p.thai_price) || numOf(p.asking_price2);
     if (thai > 0) thaiBy.set(String(p.pre_event), thai);
   }
   const txBy = new Map();

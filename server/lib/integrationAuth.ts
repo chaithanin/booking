@@ -17,8 +17,10 @@ export const INTEGRATION_SCOPES = [
   { id: "read:agencies", label: "Sales summary per agency" },
   { id: "read:quotations", label: "Issued quotations" },
   { id: "read:quotations:pii", label: "Customer name on quotations" },
+  { id: "read:agency-users", label: "Agency login accounts, their Agency Care code and assigned projects (no passwords, no customer data)" },
 ] as const;
 export type IntegrationScope = (typeof INTEGRATION_SCOPES)[number]["id"];
+/** read:agency-users ไม่อยู่ในค่าเริ่มต้น — ต้องเลือกให้คีย์ของ Agency Care เองตอนสร้าง */
 export const DEFAULT_SCOPES: IntegrationScope[] = ["read:projects", "read:units", "read:events", "read:agencies", "read:quotations"];
 
 export const KEY_PREFIX = "bk_live_";

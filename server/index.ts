@@ -16,6 +16,7 @@ import { clientIp, publicApiLimiter } from "./lib/rateLimit";
 import { webhooksRouter } from "./routes/webhooks";
 import { projectsRouter } from "./routes/projects";
 import { integrationRouter } from "./routes/integration";
+import { ssoRouter } from "./routes/sso";
 import { startWebhookWorker, stopWebhookWorker } from "./lib/webhooks";
 
 process.on("uncaughtException", (err) => console.error("Uncaught Exception:", err));
@@ -78,6 +79,7 @@ async function startServer() {
   app.use(webhooksRouter);
   app.use(projectsRouter);
   app.use(integrationRouter);
+  app.use(ssoRouter);
 
   app.use("/api", (_req, res) => res.status(404).json({ error: "Not found" }));
   app.use(errorHandler);

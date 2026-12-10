@@ -8,6 +8,8 @@ import { DEFAULT_SCOPES, INTEGRATION_SCOPES, generateKey, normalizeScopes, requi
 import { countUnits, unifiedStatus } from "../lib/projects";
 import { buildBookingEvent } from "../lib/webhooks";
 import { canonicalProjectName } from "../lib/rooms";
+import { agencyUserOut } from "../lib/agencyUsers";
+import { PROJECTS_LIST } from "./agency";
 
 /**
  * Integration API v1 — ให้ระบบภายนอก (Agency Care, Deal D, CollectPro) ดึงข้อมูลจาก Booking ด้วย API key
@@ -51,6 +53,47 @@ integrationRouter.get("/api/integration/v1/projects", requireApiKey("read:projec
   const data = projects.map((p) => ({ id: p.id, name: p.name, code: p.code, type: p.type, status: p.status, developer: p.developer, location: p.location, buildings: p.buildings, units: countUnits(byName.get(p.name.trim().toLowerCase()) ?? []) }));
   for (const [k, list] of byName) if (!known.has(k)) data.push({ id: "", name: list[0].project, code: "", type: "", status: "active", developer: "", location: "", buildings: [], units: countUnits(list) });
   res.json({ ok: true, version: API_VERSION, data });
+});
+
+/**
+ * บัญชีเอเจนซี่ที่ผูกกับ Agency.code ของ Agency Care แล้ว + โครงการที่มีสิทธิ์ (Agency Care ดึงไปสร้างบัญชีผู้ใช้ภายนอก)
+ * ต้องใช้ scope read:agency-users (ไม่อยู่ในค่าเริ่มต้นของคีย์) · อ่านอย่างเดียว · ไม่ส่งรหัสผ่าน อีเมล เบอร์ หรือข้อมูลลูกค้า
+ * ส่งเฉพาะบัญชีที่ติ๊ก Agency และมี agencyCode — ไม่เปิดเผยบัญชีพนักงาน
+ * updatedSince นับทั้งการแก้บัญชีและการแก้สิทธิ์โครงการของบัญชีนั้น
+ */
+const AGENCY_USER_LIMIT = 200;
+const agencyUserBase: Prisma.UserWhereInput = { isAgency: true, agencyCode: { not: null } };
+
+async function loadAgencyUsers(where: Prisma.UserWhereInput, skip: number, take: number) {
+  const users = await prisma.user.findMany({ where, orderBy: { id: "asc" }, skip, take, select: { id: true, name: true, agencyCode: true, updatedAt: true } });
+  const ids = users.map((u) => u.id.toLowerCase());
+  const [permissions, projects] = await Promise.all([
+    ids.length ? prisma.agencyPermission.findMany({ where: { agencyId: { in: ids } }, select: { agencyId: true, projectId: true, status: true, updatedAt: true } }) : [],
+    prisma.project.findMany({ select: { code: true, name: true, status: true } }),
+  ]);
+  return users.map((u) => agencyUserOut(u, permissions, PROJECTS_LIST, projects)).filter((u): u is NonNullable<typeof u> => u !== null);
+}
+
+integrationRouter.get("/api/integration/v1/agency-users", requireApiKey("read:agency-users"), async (req: IntegrationRequest, res) => {
+  const q = z.object({ page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(1).max(AGENCY_USER_LIMIT).default(100), updatedSince: z.string().trim().default("") }).safeParse(req.query);
+  if (!q.success) return res.status(400).json({ error: "Invalid query", details: q.error.flatten() });
+  const f = q.data;
+  const since = dateOrNull(f.updatedSince);
+  if (f.updatedSince && !since) return res.status(400).json({ error: "updatedSince must be an ISO date" });
+  let where: Prisma.UserWhereInput = agencyUserBase;
+  if (since) {
+    const changed = await prisma.agencyPermission.findMany({ where: { updatedAt: { gte: since } }, select: { agencyId: true }, distinct: ["agencyId"] });
+    where = { ...agencyUserBase, OR: [{ updatedAt: { gte: since } }, { id: { in: changed.map((c) => c.agencyId) } }] };
+  }
+  const [total, data] = await Promise.all([prisma.user.count({ where }), loadAgencyUsers(where, (f.page - 1) * f.limit, f.limit)]);
+  res.json({ ok: true, version: API_VERSION, page: f.page, limit: f.limit, total, pages: Math.max(1, Math.ceil(total / f.limit)), data });
+});
+
+integrationRouter.get("/api/integration/v1/agency-users/:userId", requireApiKey("read:agency-users"), async (req: IntegrationRequest, res) => {
+  // บัญชีที่ไม่ใช่เอเจนซี่ หรือยังไม่ผูกรหัส ตอบ 404 เหมือนไม่มี — ไม่บอกว่ามีบัญชีพนักงานชื่อนี้อยู่
+  const [row] = await loadAgencyUsers({ ...agencyUserBase, id: String(req.params.userId).trim().toLowerCase() }, 0, 1);
+  if (!row) return res.status(404).json({ error: "Agency user not found" });
+  res.json({ ok: true, version: API_VERSION, data: row });
 });
 
 /**

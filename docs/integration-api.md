@@ -24,6 +24,7 @@ Menu → **Integrations** (admin) → **New API key** → ตั้งชื่�
 | `read:agencies` | `/agencies/sales` | |
 | `read:quotations` | `/quotations` | |
 | `read:quotations:pii` | เพิ่ม `customer` (ชื่อผู้ติดต่อ) ใน `/quotations` | ไม่รวมอีเมล/เบอร์ (ค่าเริ่มต้นไม่เปิด) |
+| `read:agency-users` | `/agency-users`, `/agency-users/{userId}` | บัญชีเอเจนซี่ที่ผูกรหัสแล้ว + โครงการที่มีสิทธิ์ ไม่มีรหัสผ่าน/อีเมล/ข้อมูลลูกค้า (ค่าเริ่มต้นไม่เปิด — เลือกให้คีย์ของ Agency Care เอง) |
 
 ## 2. Endpoints
 
@@ -87,6 +88,25 @@ Menu → **Integrations** (admin) → **New API key** → ตั้งชื่�
 
 ### GET /quotations
 `since` (createdAt), `agency` (ชื่อหรือรหัส), `project`, `page`, `limit` → `quotationNo, project, unit, date, expireDate, status, quota, agency, agencyId, salesPerson, createdBy, createdAt` (+ `customer` เมื่อคีย์มี `read:quotations:pii`)
+
+### GET /agency-users  ← สำหรับ Marketing Materials (Agency Care)
+scope `read:agency-users` · `updatedSince` (ISO — นับทั้งการแก้บัญชีและการแก้สิทธิ์โครงการ), `page`, `limit` (สูงสุด 200)
+
+ส่งเฉพาะบัญชีที่ติ๊ก **Agency** และมี **รหัสเอเจนซี่** (`agencyCode` = `Agency.code` ของ Agency Care — ผู้ดูแลตั้งที่ Users → บัญชี) บัญชีพนักงานไม่ถูกส่ง
+
+```json
+{ "ok": true, "version": "v1", "page": 1, "limit": 100, "total": 41, "pages": 1,
+  "data": [ { "userId": "agency_a", "name": "Agency A", "agencyCode": "AG-0123", "active": true,
+              "updatedAt": "2026-12-10T08:00:00.000Z",
+              "projects": [ { "key": "loveit", "code": "LOVEIT", "name": "Project LOVEIT", "status": "active" } ] } ] }
+```
+
+- `projects` = สิทธิ์เอเจนซี่ที่ `active` เรียงตาม `key` · `key` คือคีย์สั้นในตารางสิทธิ์ (loveit, marina …) · `code` คือ `Project.code` ของ Booking — เป็น `null` ถ้าจับคู่กับโครงการในระบบไม่ได้ (ไม่เดารหัส)
+- บัญชีที่ถูกลบจะหายจากรายการ (Booking ไม่มีธงปิดบัญชี) — ผู้เรียกที่ซิงก์ต้องถือว่า "ไม่อยู่ในรายการเต็ม = ปิด" เมื่อดึงรายการเต็ม (ไม่ใส่ `updatedSince`)
+- ไม่ส่ง: รหัสผ่าน อีเมล เบอร์ ข้อมูลลูกค้า ใบเสนอราคา
+
+### GET /agency-users/{userId}
+รูปแบบเดียวกับหนึ่งรายการข้างต้น · 404 ถ้าไม่ใช่บัญชีเอเจนซี่ที่ผูกรหัสแล้ว (ไม่บอกว่ามีบัญชีพนักงานชื่อนี้)
 
 ## 3. ข้อผิดพลาด
 
@@ -167,3 +187,16 @@ gcloud scheduler jobs create http agency-care-sync-15m --location=$REGION --sche
 เปลี่ยนความถี่: `gcloud scheduler jobs update http agency-care-sync-15m --location=$REGION --schedule='0 * * * *'`
 หยุดชั่วคราว: `gcloud scheduler jobs pause agency-care-sync-15m --location=$REGION` (resume เพื่อเปิดใหม่)
 อัปเดต image หลัง Booking deploy ใหม่: `gcloud run jobs update agency-care-sync --region=$REGION --image=$IMAGE` (tag latest ชี้ build ล่าสุดเสมอ)
+
+## 7. SSO ไป Agency Care (Marketing Materials)
+
+เอเจนซี่ที่ล็อกอิน Booking อยู่แล้วเข้า Agency Care โดยไม่ต้องมีรหัสผ่านอีกชุด — `POST /api/sso/agency-care/ticket` (ใช้ JWT เข้าสู่ระบบของ Booking ตามปกติ ไม่ใช่ API key)
+
+- ต้องเป็นบัญชี **Agency** ที่ผูก `agencyCode` แล้ว (ตรวจจากฐานข้อมูลสดทุกครั้ง) ไม่งั้น 403 · 429 ถ้าขอเกิน 10 ครั้ง/นาที/บัญชี · **503 ถ้ายังไม่ได้ตั้งค่า (ปิดอยู่เป็นค่าเริ่มต้น)**
+- ตอบ `{ ticket, expiresAt, redirectUrl }` — ตั๋วเป็น JWT ES256 อายุ 60 วินาที ใช้ได้ครั้งเดียว: `iss=booking.chaithanin.com`, `aud=agency-care`, `sub` = username, `agc` = รหัสเอเจนซี่, `jti` = เลขสุ่ม, `iat`, `exp` · ไม่มีอีเมล/เบอร์/รหัสผ่าน
+- `redirectUrl` = `AGENCY_CARE_SSO_URL#ticket=<ตั๋ว>` — ตั๋วอยู่ใน fragment เพื่อไม่เข้า log/Referer
+- ฝั่ง Agency Care แลกตั๋วที่ `POST /api/auth/sso/booking/exchange` ตรวจลายเซ็นด้วย public key, `iss`/`aud`/`exp`, และ `jti` ที่ไม่เคยใช้ — ไม่สร้างบัญชีเองจากตั๋ว
+
+ตัวแปรสภาพแวดล้อม (Cloud Run ของ Booking): `SSO_PRIVATE_KEY` (PEM ของคีย์ EC P-256, ใส่ใน Secret Manager), `SSO_KEY_ID` (ค่าเริ่มต้น `booking-1`), `AGENCY_CARE_SSO_URL` (ต้องเป็น https) · ไม่ตั้ง = endpoint ตอบ 503 และไม่มีผลกับส่วนอื่นของ Booking
+
+สร้างคู่คีย์: `openssl ecparam -name prime256v1 -genkey -noout | openssl pkcs8 -topk8 -nocrypt -out sso-private.pem && openssl pkey -in sso-private.pem -pubout -out sso-public.pem` — private ไป Booking เท่านั้น (Secret Manager), public ไป Agency Care (`BOOKING_SSO_PUBLIC_KEY`) แล้วลบไฟล์ private ออกจากเครื่องที่สร้าง

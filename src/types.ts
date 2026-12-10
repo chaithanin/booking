@@ -102,4 +102,6 @@ export interface SaleUser {
   password?: string;
   isAdmin?: boolean;
   isAgency?: boolean;
+  /** Agency.code ของ Agency Care — ผูกบัญชีเอเจนซี่กับทะเบียนเอเจนซี่ (Admin เท่านั้นที่ตั้งได้) */
+  agencyCode?: string | null;
 }

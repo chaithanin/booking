@@ -29,6 +29,7 @@ const INNER_CHECK: Record<string, string> = {
   "POST /api/auth/login": "endpoint ล็อกอิน",
   "POST /api/auth/change-password": "ยืนยันรหัสผ่านเดิมของตัวเองข้างใน",
   "POST /api/project/select": "ตรวจว่า agency_id เป็นของผู้เรียกเองด้วย mayReadAgency",
+  "POST /api/sso/agency-care/ticket": "ออกตั๋วให้ตัวผู้เรียกเองเท่านั้น (sub = uid ที่ล็อกอิน) ต้องเป็นบัญชีเอเจนซี่ที่ผูก agencyCode ตามฐานข้อมูลสด ไม่เขียนข้อมูล ปิดอยู่จนกว่าจะตั้งคีย์",
 };
 
 /**

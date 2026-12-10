@@ -84,6 +84,7 @@ import { ProjectManagement } from "./components/projects/ProjectManagement";
 import { ProjectPlanView } from "./components/projects/ProjectPlanView";
 import { IntegrationKeys } from "./components/IntegrationKeys";
 import { KeyRound } from "lucide-react";
+import MaterialsRequisitionButton from "./components/MaterialsRequisitionButton";
 import { listPublicProjects, type ProjectSummary } from "./services/projects";
 import { motion, AnimatePresence } from "motion/react";
 import { COUNTRIES } from "./constants/countries";
@@ -2001,6 +2002,8 @@ export default function App() {
                   <span>Switch Project</span>
                 </button>
               )}
+
+              {saleUser?.isAgency && <MaterialsRequisitionButton />}
 
               {/* Status Legend Dropdown */}
               <div className="relative z-50">

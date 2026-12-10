@@ -158,6 +158,25 @@ node scripts/mango-to-booking.mjs mango-probe-report-units-preview.csv
 
 ราคาจาก Mango ถูกปัดเป็นจำนวนเต็มบาทก่อนบันทึกเสมอ
 
+#### คอลัมน์ราคาไทยต่างกันตามโครงการ (`THAI_PRICE_COLUMN`)
+
+ราคาโควตาต่างชาติ (FQ) คือ `asking_price` ทุกโครงการ แต่คอลัมน์ที่เป็นราคาโควตาไทย (TC/TQ) ไม่เหมือนกัน — ผู้ดูแลระบบยืนยันเป็นรายโครงการ:
+
+| โครงการ | บริษัท Mango | ราคาไทย (TC/TQ) | ตั้งค่า | ยืนยันเมื่อ |
+|---|---|---|---|---|
+| Project LOVEIT | MG1 | `asking_price2` | (ค่าเริ่มต้น) | 17 พ.ย. 2026 |
+| MARINA GOLDEN BAY VICTORIA | MG3 | `bottom_price` | `THAI_PRICE_COLUMN=bottom_price` | 1 ธ.ค. 2026 |
+
+ใบราคา Marina ไม่มี `asking_price2` เลย (0 จาก 683 ห้อง) ถ้าลืมใส่ `THAI_PRICE_COLUMN=bottom_price` ตัวซิงก์จะไม่แตะ TC/TQ สักห้อง (ขึ้น `missingThaiPrice` ทั้งโครงการ)
+ส่วน LOVEIT `bottom_price` = `asking_price` × 0.95 ซึ่งไม่ใช่ราคาไทย — **อย่าใช้ค่าของโครงการหนึ่งกับอีกโครงการ**
+
+```bash
+MANGO_MAINCODE=MG3 DRY_RUN=1 FIELDS=price PROJECTS="MARINA GOLDEN BAY VICTORIA" \
+  PRICE_SHEET=~/marina-price.xlsx THAI_PRICE_COLUMN=bottom_price node scripts/sync-mango-rooms.mjs
+```
+
+ค่าที่ไม่รองรับ หรือใส่ `THAI_PRICE_COLUMN` โดยไม่มี `PRICE_SHEET` สคริปต์จะหยุดทันที ไม่ถอยไปใช้ค่าเริ่มต้นเงียบๆ
+
 #### ราคาเขียนเฉพาะห้องว่าง (`PRICE_SCOPE`)
 
 ค่าเริ่มต้น `PRICE_SCOPE=available`: ตัวซิงก์แก้ราคา**เฉพาะห้องที่สถานะ Available** ห้องที่ขาย จอง กันไว้ หรือรอชำระเงิน

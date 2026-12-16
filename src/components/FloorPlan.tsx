@@ -1,6 +1,6 @@
 import React from 'react';
 import { Room } from '../types';
-import { cn, formatCurrency, formatDisplayPrice, getRoomPrice } from '../lib/utils';
+import { cn, formatCurrency, formatDisplayPrice, getRoomPrice, isSoldRoom } from '../lib/utils';
 import { motion } from 'motion/react';
 import { MapPin, Check, Heart, Maximize2 } from 'lucide-react';
 import { ImageLightbox } from './ImageLightbox';
@@ -231,7 +231,7 @@ export const FloorPlan: React.FC<FloorPlanProps> = ({
                     >
                       <div className="px-2 py-1 bg-black/45 backdrop-blur-[2px] text-white rounded-lg whitespace-nowrap flex flex-col items-center shadow-xl border border-white/10 transition-transform active:scale-95 pointer-events-auto cursor-pointer" onClick={() => onRoomClick(room)}>
                         <span className="text-[9px] font-black leading-tight tracking-wide">{room.Room}</span>
-                        {showPrice && (
+                        {showPrice && !isSoldRoom(room) && (
                           <span className="text-[7px] font-bold text-[#c9a84c] leading-none uppercase mt-0.5">{formatDisplayPrice(getRoomPrice(room))}</span>
                         )}
                       </div>

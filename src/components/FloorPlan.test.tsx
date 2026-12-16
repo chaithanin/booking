@@ -22,11 +22,19 @@ const render = (props: Partial<React.ComponentProps<typeof FloorPlan>> = {}) =>
   );
 
 describe('FloorPlan — ป้ายห้องบนแปลน', () => {
-  it('ค่าเริ่มต้นแสดงเลขห้องพร้อมราคา (โครงการอื่นยังเหมือนเดิม)', () => {
+  it('ค่าเริ่มต้นแสดงเลขห้องพร้อมราคา ยกเว้นห้อง Sold ที่ซ่อนราคา', () => {
     const html = render();
     expect(html).toContain('A618');
-    expect(html).toContain('3,893,480');
-    expect(html).toContain('2,578,914');
+    expect(html).toContain('A624');
+    expect(html).toContain('2,578,914'); // ห้องว่างยังเห็นราคา
+    expect(html).not.toContain('3,893,480'); // ห้อง Sold (Booked) ไม่แสดงราคา
+  });
+
+  it('ห้องสถานะอื่นที่ยังไม่ขายยังเห็นราคา', () => {
+    for (const Status of ['Reserved', 'Pending', 'Waiting Payment'] as const) {
+      const html = render({ rooms: [room({ Status })] });
+      expect(html).toContain('3,893,480');
+    }
   });
 
   it('showPrice=false เหลือแต่เลขห้อง ไม่มีราคาทั้งห้องที่ขายแล้วและห้องว่าง', () => {

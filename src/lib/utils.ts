@@ -138,6 +138,17 @@ export const STATUS_FILTERS: Record<string, string[]> = {
   Sold: ['Booked'],
 };
 
+/** ข้อความที่แสดงแทนราคาที่ไม่ควรโชว์ (เช่น ห้องที่ขายแล้ว) */
+export const PRICE_NOT_AVAILABLE = 'N/A';
+
+/**
+ * ห้องที่ขายแล้ว = สถานะ `Booked` (ที่หน้าเว็บเรียกว่า "Sold") — เหมือนที่ MatrixReport ใช้ตัดสิน
+ * ห้องแบบนี้ไม่แสดงราคา TC / TQ / FQ แต่แสดง N/A แทน (ราคายังอยู่ในฐานข้อมูล แอดมินแก้ได้ที่ Room Manager)
+ */
+export function isSoldRoom(room: { Status?: unknown } | null | undefined): boolean {
+  return room?.Status === 'Booked';
+}
+
 /** ห้องนี้ตรงกับตัวเลือกฟิลเตอร์สถานะไหม — 'All' หรือค่าที่ไม่รู้จักถือว่าผ่านหมด ไม่กรองทิ้งเงียบๆ */
 export function matchesStatusFilter(status: unknown, filter: string): boolean {
   if (!filter || filter === 'All') return true;

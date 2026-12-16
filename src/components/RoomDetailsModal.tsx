@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Room, RoomStatus } from '../types';
-import { BOOKING_FEE_LARGE, BOOKING_FEE_STANDARD, formatCurrency, formatDisplayPrice, getStatusColor, cn, getBookingFee, getRoomPrice, formatRoomType, isTwoBedroom } from '../lib/utils';
+import { BOOKING_FEE_LARGE, BOOKING_FEE_STANDARD, formatCurrency, formatDisplayPrice, getStatusColor, cn, getBookingFee, getRoomPrice, formatRoomType, isTwoBedroom, isSoldRoom, PRICE_NOT_AVAILABLE } from '../lib/utils';
 import { X, MapPin, Ruler, Eye, Tag, Calendar, User, Phone, CheckCircle2, Clock, Edit2, ChevronLeft, ChevronRight, FileText, Link2, Check } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { OtherProjectEditModal } from './OtherProjectEditModal';
@@ -350,7 +350,19 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
                     <div className="col-span-3 bg-slate-50 rounded-lg p-2.5 border border-slate-200">
                       <span className="block text-[9px] text-slate-400 font-black uppercase tracking-widest mb-1.5">{t('Price & Quota')}</span>
                       <div className="flex justify-between items-center text-xs font-bold w-full">
-                         {isLoveitProject ? (
+                         {isSoldRoom(room) ? (
+                           // ห้องขายแล้ว: ไม่โชว์ราคาทั้งสามโควตา
+                           [
+                             { label: 'TC', color: 'text-blue-600' },
+                             { label: 'TQ', color: 'text-purple-600' },
+                             { label: 'FQ', color: 'text-amber-600' },
+                           ].map((p, i) => (
+                             <div key={p.label} className={`flex flex-col flex-1 ${i > 0 ? 'border-l border-slate-200 pl-3' : ''}`}>
+                               <span className={`${p.color} text-[9px] uppercase tracking-wider font-black mb-0.5`}>{p.label}</span>
+                               <span className="text-slate-400 font-display">{PRICE_NOT_AVAILABLE}</span>
+                             </div>
+                           ))
+                         ) : isLoveitProject ? (
                            [
                              { label: 'TC', color: 'text-blue-600', val: room.PriceTC || room.Price },
                              { label: 'TQ', color: 'text-purple-600', val: room.PriceTQ || room.Price },
@@ -414,7 +426,7 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
                   <DetailBox label={t('View')} value={room.View} />
                   <DetailBox 
                     label={room.Quota ? `Price ${room.Quota}` : "Price"} 
-                    value={formatDisplayPrice(getRoomPrice(room))} 
+                    value={isSoldRoom(room) ? PRICE_NOT_AVAILABLE : formatDisplayPrice(getRoomPrice(room))} 
                     className="bg-emerald-50 border-emerald-100"
                   />
                 </div>

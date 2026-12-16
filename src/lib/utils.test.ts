@@ -4,7 +4,9 @@ import {
   STATUS_FILTERS,
   compareRoomCodes,
   getBookingFee,
+  isSoldRoom,
   isTwoBedroom,
+  PRICE_NOT_AVAILABLE,
   matchesStatusFilter,
   parseRoomCode,
   roomShareUrl,
@@ -156,4 +158,17 @@ describe("roomShareUrl", () => {
     expect(roomShareUrl("loveit", "A819-820", "https://x.test")).toBe("https://x.test/?project=loveit&room=A819-820");
     expect(roomShareUrl("lumina", "PLOT 69", "https://x.test")).toBe("https://x.test/?project=lumina&room=PLOT+69");
   });
+});
+
+describe("isSoldRoom", () => {
+  it("is true only for Booked, the status the page calls Sold", () => {
+    expect(isSoldRoom({ Status: "Booked" })).toBe(true);
+    for (const status of ROOM_STATUSES.filter((x) => x !== "Booked")) expect(isSoldRoom({ Status: status })).toBe(false);
+  });
+  it("is false for a missing room or status", () => {
+    expect(isSoldRoom(null)).toBe(false);
+    expect(isSoldRoom(undefined)).toBe(false);
+    expect(isSoldRoom({})).toBe(false);
+  });
+  it("shows N/A where a price would be", () => { expect(PRICE_NOT_AVAILABLE).toBe("N/A"); });
 });

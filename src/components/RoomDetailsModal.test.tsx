@@ -45,4 +45,13 @@ describe('RoomDetailsModal — ราคา TC / TQ / FQ', () => {
     const open = render(room({ Project: 'LUMINA' }), { isOtherProject: false });
     expect(open).toContain('2,990,000');
   });
+
+  it('ห้องที่ปิดไม่ให้ซื้อขาย (หมายเหตุ NO ACTIVE) ไม่มีปุ่มใบเสนอราคา และแสดง Closed for sale', () => {
+    const html = render(room({ Note: 'NO ACTIVE' }), { isLoggedIn: true, canQuote: true });
+    expect(html).toContain('Closed for sale');
+    expect(html).not.toContain('Create Quotation');
+    const open = render(room({}), { isLoggedIn: true, canQuote: true });
+    expect(open).toContain('Create Quotation');
+    expect(open).not.toContain('Closed for sale');
+  });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bedroomsFromTypeName, buildingResolver, checkCombines, unitCodeShapeWarning, combinedTotals, formatCombines, parseCombines, renameRoomInShapes, renameRoomsInShapes, summarizeTypeByFloor, bookingStatusFromUnified, compareUnitCodes, copyPlanShapes, countUnits, generateUnitCodes, modeOf, normalizeSettings, planRoomTypesFromRooms, sanitizeShapes, suggestProjectCode, summarizeTypeUsage, unifiedStatus } from "./projects";
+import { bedroomsFromTypeName, buildingResolver, checkCombines, unitCodeShapeWarning, combinedTotals, formatCombines, parseCombines, renameRoomInShapes, renameRoomsInShapes, summarizeTypeByFloor, bookingStatusFromUnified, compareUnitCodes, copyPlanShapes, countUnits, generateUnitCodes, modeOf, normalizeSettings, planRoomTypesFromRooms, sanitizeShapes, suggestProjectCode, summarizeTypeUsage, unifiedStatus, isClosedRoom, closedRoomBlocksStatus } from "./projects";
 
 describe("unified status", () => {
   it("maps booking statuses to the shared codes", () => {
@@ -570,5 +570,34 @@ describe("unitCodeShapeWarning — กันสร้างห้องด้ว
 
   it("ไม่สนตัวพิมพ์ใหญ่เล็กและช่องว่างหัวท้าย", () => {
     expect(unitCodeShapeWarning([" a101 "], ["A102"])).toBeNull();
+  });
+});
+
+describe("isClosedRoom — ห้องที่ปิดไม่ให้ซื้อขาย", () => {
+  it("หมายเหตุขึ้นต้น NO ACTIVE / BLOCKED / MAINTENANCE = ปิด ไม่ว่าสถานะเดิมคืออะไร", () => {
+    for (const note of ["NO ACTIVE", "ห้องมุม | NO ACTIVE", "BLOCKED - under renovation", "MAINTENANCE: pipes"]) {
+      expect(isClosedRoom({ status: "Available", note }), note).toBe(true);
+    }
+  });
+  it("ห้องปกติและเงื่อนไขการขายที่มีคำว่า Maintenance fee ไม่ถูกปิด", () => {
+    for (const note of ["", "Free 1 year Maintenance fee", "No Assignment fee"]) {
+      expect(isClosedRoom({ status: "Available", note }), note).toBe(false);
+    }
+    expect(isClosedRoom({ status: "Booked", note: "" })).toBe(false);
+  });
+});
+
+describe("closedRoomBlocksStatus — กันจอง/ขายห้องที่ปิด", () => {
+  const closed = { status: "Available", note: "NO ACTIVE" };
+  it("ห้องปิดเปลี่ยนเข้า Pending / Reserved / Waiting Payment / Booked ไม่ได้", () => {
+    for (const next of ["Pending", "Reserved", "Waiting Payment", "Booked"]) expect(closedRoomBlocksStatus(closed, next), next).toBe(true);
+  });
+  it("ห้องปิดคืนเป็น Available ได้ และไม่ระบุสถานะ (แก้หมายเหตุ) ได้", () => {
+    expect(closedRoomBlocksStatus({ status: "Booked", note: "NO ACTIVE" }, "Available")).toBe(false);
+    expect(closedRoomBlocksStatus(closed, undefined)).toBe(false);
+  });
+  it("สถานะเดิมซ้ำไม่ถูกกัน และห้องปกติไม่ถูกกัน", () => {
+    expect(closedRoomBlocksStatus({ status: "Pending", note: "NO ACTIVE" }, "Pending")).toBe(false);
+    expect(closedRoomBlocksStatus({ status: "Available", note: "" }, "Booked")).toBe(false);
   });
 });

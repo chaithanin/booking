@@ -57,6 +57,23 @@ export function unifiedStatus(room: Pick<DbRoom, "status" | "note">): UnifiedSta
   }
 }
 
+/**
+ * ห้องที่ปิดไม่ให้ซื้อขาย — หมายเหตุขึ้นต้นด้วย NO ACTIVE / BLOCKED / MAINTENANCE
+ * (กติกาเดียวกับที่ซิงก์ Mango ใช้ข้ามห้อง: scripts/lib/mangoSync.mjs isInactiveRoom)
+ * เปิดขายกลับมาโดยลบแท็กนั้นออกจากหมายเหตุ
+ */
+export const isClosedRoom = (room: Pick<DbRoom, "status" | "note">): boolean => {
+  const u = unifiedStatus(room);
+  return u === "NO_ACTIVE" || u === "BLOCKED" || u === "MAINTENANCE";
+};
+
+/** สถานะที่ถือว่า "จอง/ซื้อขาย" — ห้องที่ปิดไว้เปลี่ยนเข้าสถานะเหล่านี้ไม่ได้ */
+export const SELLING_STATUSES = ["Pending", "Reserved", "Waiting Payment", "Booked"] as const;
+
+/** true = ต้องปฏิเสธการเปลี่ยนสถานะนี้ เพราะห้องปิดไม่ให้ซื้อขาย (สถานะเดิมซ้ำไม่นับ เช่นต่ออายุล็อก) */
+export const closedRoomBlocksStatus = (room: Pick<DbRoom, "status" | "note">, nextStatus: string | undefined): boolean =>
+  !!nextStatus && nextStatus !== room.status && (SELLING_STATUSES as readonly string[]).includes(nextStatus) && isClosedRoom(room);
+
 /** สถานะกลาง → สถานะที่ตาราง Room ใช้ (สำหรับ import ที่ส่งรหัสกลางมา) */
 export function bookingStatusFromUnified(code: string): DbRoom["status"] | null {
   switch (String(code || "").trim().toUpperCase()) {

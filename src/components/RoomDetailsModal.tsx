@@ -7,6 +7,7 @@ import { OtherProjectEditModal } from './OtherProjectEditModal';
 import { apiFetch } from '../lib/apiClient';
 import { useT } from '../i18n';
 import { QuotationModal } from './QuotationModal';
+import { isClosedRoom } from '../services/projects';
 
 interface RoomDetailsModalProps {
   room: Room | null;
@@ -130,7 +131,8 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
 
   const roomTypeNormalized = String(room.Type || '').toLowerCase().trim();
   const isLobby = roomTypeNormalized === 'robby' || roomTypeNormalized === 'lobby';
-  const isAvailable = room.Status === 'Available' && !isLobby;
+  const isClosed = isClosedRoom(room);
+  const isAvailable = room.Status === 'Available' && !isLobby && !isClosed;
 
   const hardcoded = getHardcodedImages(room);
   let combinedImagesLocal = [getRoomPreview(room)];
@@ -546,11 +548,11 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
                         <div className="flex items-center gap-2">
                           <span className={cn(
                             "px-2.5 py-1 rounded-md text-[10px] font-black uppercase tracking-wider",
-                            isLobby ? "text-slate-600 bg-slate-100" :
+                            isLobby || isClosed ? "text-slate-600 bg-slate-100" :
                             room.Status === 'Pending' ? "text-amber-600 bg-amber-50" :
                             room.Status === 'Booked' ? "text-rose-600 bg-rose-50" : "text-amber-600 bg-amber-50"
                           )}>
-                            {isLobby ? formatRoomType(room.Type) : room.Status}
+                            {isLobby ? formatRoomType(room.Type) : isClosed ? 'Closed for sale' : room.Status}
                           </span>
                         </div>
                       </div>
@@ -626,7 +628,7 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
 
                       <div className="grid grid-cols-1 gap-2">
                         <button onClick={() => handleStatusUpdate('Available')} className="py-2.5 text-[10px] uppercase font-black tracking-wider rounded-lg bg-emerald-50 text-emerald-600 hover:bg-emerald-100 transition-colors">Set Available</button>
-                        <button onClick={() => handleStatusUpdate('Pending')} className="py-2.5 text-[10px] uppercase font-black tracking-wider rounded-lg bg-amber-50 text-amber-600 hover:bg-amber-100 transition-colors">Set Pending</button>
+                        {!isClosed && <button onClick={() => handleStatusUpdate('Pending')} className="py-2.5 text-[10px] uppercase font-black tracking-wider rounded-lg bg-amber-50 text-amber-600 hover:bg-amber-100 transition-colors">Set Pending</button>}
                       </div>
                     </div>
                   )}

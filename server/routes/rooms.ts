@@ -5,7 +5,7 @@ import { currentFlags, optionalAuth, requireAdmin, requireAuth, requireFunction,
 import { createHash } from "node:crypto";
 import { buildBookingEvent, enqueueBookingEvent, scheduleDelivery } from "../lib/webhooks";
 import { FQ_LIMIT_PERCENT, HOLD_STATUSES, INACTIVE_NOTE, ROOM_STATUSES, canonicalProjectName, disambiguateRoomCodes, isQuotaControlled, normalizeImportRow, normalizeStatus, parseStatus, pickProvided, planShortRoomCodes, providedFields, toClientRoom, indexTypeInfo, typeInfoFor } from "../lib/rooms";
-import { buildingResolver, renameRoomsInShapes, type PlanShape } from "../lib/projects";
+import { buildingResolver, closedRoomBlocksStatus, renameRoomsInShapes, type PlanShape } from "../lib/projects";
 import { scopeRooms, type AgencyScope, type ProjectScope, type UnitVisibility } from "../lib/roomScope";
 import { clientIp } from "../lib/rateLimit";
 
@@ -235,6 +235,12 @@ roomsRouter.post("/api/rooms/update", requireAuth, async (req: AuthedRequest, re
       // แก้ได้เฉพาะห้องที่อยู่ในขอบเขตของตัวเอง ไม่งั้นเรียก API ตรงข้ามโครงการได้
       if (scopeRooms([toClientRoom(fresh)], scope).length === 0) {
         throw Object.assign(new Error(`Forbidden - room ${roomCode} is outside your assigned projects`), { status: 403 });
+      }
+
+      // ห้องที่ปิดไม่ให้ซื้อขาย (หมายเหตุ NO ACTIVE / BLOCKED / MAINTENANCE) — กันทุกบทบาทรวมแอดมิน
+      // เปิดขายกลับมาโดยลบแท็กออกจากหมายเหตุก่อน
+      if (closedRoomBlocksStatus(fresh, nextStatus)) {
+        throw Object.assign(new Error(`Room ${roomCode} is closed for sale and cannot be reserved or booked.`), { status: 409 });
       }
 
       const now = new Date();

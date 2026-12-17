@@ -203,3 +203,9 @@ export function unifiedStatusOf(room: { Status?: string; Note?: string }): keyof
     default: return 'AVAILABLE';
   }
 }
+
+/** ห้องที่ปิดไม่ให้ซื้อขาย (หมายเหตุ NO ACTIVE / BLOCKED / MAINTENANCE) — เหมือน isClosedRoom ฝั่งเซิร์ฟเวอร์ */
+export const isClosedRoom = (room: { Status?: string; Note?: string }): boolean => {
+  const u = unifiedStatusOf(room);
+  return u === 'NO_ACTIVE' || u === 'BLOCKED' || u === 'MAINTENANCE';
+};

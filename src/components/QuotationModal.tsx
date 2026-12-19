@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Room, SaleUser } from '../types';
 import { X, Printer, Save, Send, Share2, Copy, Check, Download, Mail, MessageCircle, FileText, Globe } from 'lucide-react';
 import { BOOKING_FEE_STANDARD, formatCurrency, formatDisplayPrice, getBookingFee, getRoomPrice } from '../lib/utils';
-import { MAX_DISCOUNT, applyDiscount, clampDiscount, parseDiscountFromRemark } from '../lib/quotation';
+import { MAX_DISCOUNT, agencyQuotationAction, applyDiscount, clampDiscount, isQuotationFormValid, parseDiscountFromRemark } from '../lib/quotation';
 import { getFloorPlanUrl } from '../lib/utils';
 import { getRoomPreview } from './RoomDetailsModal';
 import { saveQuotation, checkQuotationExists, checkRoomStatusInMango, QuotationData, MangoRoomStatus } from '../services/api';
@@ -192,14 +192,21 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
     year: 'numeric', month: 'long', day: 'numeric'
   }).format(validUntilDate);
 
-  const isFormValid = customerName.trim() !== '' &&
-    telNo.trim() !== '' &&
-    email.trim() !== '' &&
-    salesPerson.trim() !== '' &&
-    (activeRoom?.Room || manualRoom) !== '' &&
-    (activeRoom?.Project || manualProject) !== '' &&
-    deposit >= minDeposit &&
-    installmentsCount > 0;
+  const isAgencyUser = !!saleUser?.isAgency;
+  const isFormValid = isQuotationFormValid({
+    isAgency: isAgencyUser,
+    customerName,
+    telNo,
+    email,
+    salesPerson,
+    room: activeRoom?.Room || manualRoom || '',
+    project: activeRoom?.Project || manualProject || '',
+    deposit,
+    minDeposit,
+    installmentsCount,
+  });
+  // เอเจนซี่: ไม่มีส่วนลด = ออกใบเสนอราคาเองได้ทันที, มีส่วนลด = ส่งขออนุมัติ
+  const agencyAction = agencyQuotationAction(discount);
 
   const [isSaved, setIsSaved] = useState(!!initialData);
 
@@ -251,13 +258,13 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
       console.log('--- PREPARING TO SAVE QUOTATION ---');
       console.log('Quotation Data payload structure:', JSON.stringify(quotationData, null, 2));
       
-      if (saleUser?.isAgency) {
-        if (activeRoom?.Status !== 'Available') {
-            alert('Cannot submit quotation. Room is not available.');
-            setIsSaving(false);
-            return;
-        }
+      if (isAgencyUser && activeRoom?.Status !== 'Available') {
+        alert('Cannot submit quotation. Room is not available.');
+        setIsSaving(false);
+        return;
+      }
 
+      if (isAgencyUser && agencyAction === 'request-approval') {
         await submitQuotationApproval({
           quotationNo: `No. ${currentQuotationNo}`,
           room: activeRoom?.Room || manualRoom || '',
@@ -592,15 +599,15 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
             <input type="text" className="w-full border p-2 rounded" value={customerName} onChange={e => setCustomerName(e.target.value)} />
           </div>
           <div>
-            <label className="block text-xs font-bold mb-1">Tel No. <span className="text-red-500">*</span></label>
+            <label className="block text-xs font-bold mb-1">Tel No. {!isAgencyUser && <span className="text-red-500">*</span>}</label>
             <input type="tel" className="w-full border p-2 rounded" value={telNo} onChange={e => setTelNo(e.target.value)} />
           </div>
           <div className="col-span-2">
-            <label className="block text-xs font-bold mb-1">Email <span className="text-red-500">*</span></label>
+            <label className="block text-xs font-bold mb-1">Email {!isAgencyUser && <span className="text-red-500">*</span>}</label>
             <input type="email" className="w-full border p-2 rounded" value={email} onChange={e => setEmail(e.target.value)} />
           </div>
           <div className="col-span-2">
-            <label className="block text-xs font-bold mb-1">Sales Person <span className="text-red-500">*</span></label>
+            <label className="block text-xs font-bold mb-1">Sales Person {!isAgencyUser && <span className="text-red-500">*</span>}</label>
             <input type="text" className="w-full border p-2 rounded" value={salesPerson} onChange={e => setSalesPerson(e.target.value)} />
           </div>
           <div className="col-span-2">
@@ -721,13 +728,14 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
                 (isSaving || !isFormValid) ? 'bg-gray-400 cursor-not-allowed' : (isSaved ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-[#c9a84c] hover:bg-[#b0923e]')
               }`}
             >
-              {saleUser?.isAgency ? (
+              {isAgencyUser && agencyAction === 'request-approval' ? (
                  <><Send size={18} /> {isSaving ? 'Submitting...' : (isSaved ? 'Submitted' : 'Submit for Approval')}</>
               ) : (
-                 <><Save size={18} /> {isSaving ? 'Saving...' : (isSaved ? 'Saved' : 'Save')}</>
+                 <><Save size={18} /> {isSaving ? 'Saving...' : (isSaved ? 'Saved' : (isAgencyUser ? 'Save & Download PDF' : 'Save'))}</>
               )}
             </button>
-            {!saleUser?.isAgency && (
+            {/* เอเจนซี่พิมพ์ได้หลังบันทึกแล้วเท่านั้น เพื่อให้ทุกใบที่ส่งถึงลูกค้ามีบันทึกในระบบ */}
+            {(!isAgencyUser || (isSaved && agencyAction === 'issue')) && (
                 <button 
                 onClick={handlePrintOnly}
                 className={`flex-1 text-white font-bold py-3 rounded-lg flex items-center justify-center gap-2 transition-colors ${
@@ -741,7 +749,9 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
           </div>
           {!isFormValid && (
             <div className="mt-2 text-xs text-red-500 text-center">
-              Please fill all required fields, including Room, Customer, Tel, Email, and Sales Person.
+              {isAgencyUser
+                ? 'Please fill in the Customer Name and select a Room.'
+                : 'Please fill all required fields, including Room, Customer, Tel, Email, and Sales Person.'}
             </div>
           )}
           {printError && (

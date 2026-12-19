@@ -103,7 +103,12 @@ Meta (FB · Messenger · IG · WhatsApp) ── แชตเข้า inbox ─�
     - BK-01 (บัญชีเอเจนซี่) และ BK-02 (ดาวน์โหลด price list ผ่าน Price List & Matrix + สิทธิ์ `download`) มีอยู่แล้ว
     - BK-03 ถึง BK-05: เอเจนซี่กรอกแค่ชื่อลูกค้า บันทึกแล้วได้ PDF/พิมพ์ทันที ส่วนใบที่มีส่วนลดยังไปทางขออนุมัติ และเซิร์ฟเวอร์ปฏิเสธใบมีส่วนลดที่เอเจนซี่ออกเอง (`AGENCY_DISCOUNT_NEEDS_APPROVAL`)
 2. **Phase 2 – คำขอส่วนลด:** BK-06, BK-07, AC-01 ถึง AC-03 และ API ส่งคำขอ/ผลอนุมัติ
+    - BK-06: ช่อง Request Discount (สูงสุด 100,000) สร้างคำขอ `pending` ใบเสนอราคายังเป็นราคามาตรฐาน เซิร์ฟเวอร์ยังปฏิเสธใบมีส่วนลดที่เอเจนซี่ใส่เอง (BK-05)
+    - BK-07: Quotation List → แท็บ Discount Requests แสดงสถานะ (รออนุมัติ / อนุมัติ / ปรับตัวเลข / ไม่อนุมัติ) + ส่วนลดที่อนุมัติ + เหตุผล อนุมัติแล้วกดออกใบที่มีส่วนลดได้ครั้งเดียว เซิร์ฟเวอร์ตรวจว่าส่วนลดตรงกับที่อนุมัติแล้วผูกเลขใบกับคำขอ
+    - API ฝั่ง Booking: event `agency.discount_requested` และ endpoint รับผลอนุมัติ `POST /api/integrations/agency-care/discount-decisions` — สัญญาอยู่ที่ [`agency-activity-events.md`](agency-activity-events.md)
 3. **Phase 3 – ติดตามกิจกรรม:** BK-08, AC-04 ถึง AC-07 (activity log, dashboard, รายงานรายเดือน)
+    - BK-08: ส่ง `agency.login`, `agency.pricelist_downloaded`, `agency.quotation_issued`, `agency.quotation_downloaded`, `agency.discount_requested` ผ่านคิว webhook เดิม ออเดอร์ใช้ `booking.status_changed` เดิม (ดู [`agency-activity-events.md`](agency-activity-events.md))
+    - BK-09: Booking ไม่มีแดชบอร์ดกิจกรรม รายงานอยู่ที่ Agency Care
 4. **Pilot กับเอเจนซี่ 3–5 ราย** พร้อมประชุมแนะนำ แล้วขยายทุกราย
 5. **คู่ขนาน – Meta:** ยืนยันธุรกิจกับ Meta ให้จบ → เชื่อม API → แก้ข้อความเพี้ยน → เปิด AC-08
 

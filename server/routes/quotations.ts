@@ -3,7 +3,25 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../db";
 import { currentFlags, requireAuth, requireFunction, userHasFunction, type AuthedRequest } from "../auth";
 import { checkRoomAvailableInMango, mangoCheckMode } from "../lib/mangoAvailability";
-import { parseDiscountFromRemark } from "../../src/lib/quotation";
+import { approvedDiscountOf, parseDiscountFromRemark, quotaCode, requestedDiscountOf, usedQuotationNoOf } from "../../src/lib/quotation";
+import {
+  agencyActor,
+  buildAgencyEvent,
+  discountRequestedEventId,
+  lookupStandardPrice,
+  quotationIssuedEventId,
+  recordAgencyActivity,
+  type DiscountRequestedEvent,
+  type QuotationIssuedEvent,
+} from "../lib/agencyActivity";
+import {
+  applyDecision,
+  checkApprovedDiscountUse,
+  markRequestUsed,
+  resolveApprovedDiscount,
+  sanitizeNewRequest,
+  type IssueError,
+} from "../lib/discountRequests";
 
 export const quotationsRouter = Router();
 
@@ -101,9 +119,31 @@ quotationsRouter.post("/api/quotations", requireFunction("quotation.create"), as
   if (await prisma.quotation.findUnique({ where: { quotationNo } })) return res.status(409).json({ error: "Quotation number already exists" });
   const s = (k: string) => String(b[k] ?? "");
 
-  const flags = await currentFlags(req.user!);
-  const blocked = agencyDirectIssueError(flags.isAgency && !flags.isAdmin, s("Remark"));
-  if (blocked) return res.status(blocked.status).json({ error: blocked.error, code: blocked.code });
+  const user = req.user!;
+  const flags = await currentFlags(user);
+  const isAgencyOnly = flags.isAgency && !flags.isAdmin;
+  const discount = parseDiscountFromRemark(s("Remark"));
+  const discountRequestId = String(b.discountRequestId ?? "").trim();
+
+  // BK-07: เอเจนซี่ออกใบที่มีส่วนลดได้เฉพาะจากคำขอที่อนุมัติแล้วของตัวเอง และส่วนลดต้องเท่ากับที่อนุมัติ
+  // ไม่มีคำขอแนบมา = ส่วนลดที่ใส่เอง → ปฏิเสธตาม BK-05 (agencyDirectIssueError) เหมือนเดิม
+  let approvedRequest: Awaited<ReturnType<typeof prisma.quotationRequest.findUnique>> = null;
+  if (isAgencyOnly && discount > 0 && discountRequestId) {
+    approvedRequest = await prisma.quotationRequest.findUnique({ where: { id: discountRequestId } });
+    const err = checkApprovedDiscountUse({
+      request: approvedRequest,
+      user: { uid: user.uid, name: user.name },
+      discount,
+      project: s("Project"),
+      unit: s("Unit"),
+      quota: s("Quota"),
+      customerName: s("ContactName"),
+    });
+    if (err) return res.status(err.status).json({ error: err.error, code: err.code });
+  } else {
+    const blocked = agencyDirectIssueError(isAgencyOnly, s("Remark"));
+    if (blocked) return res.status(blocked.status).json({ error: blocked.error, code: blocked.code });
+  }
 
   // ห้ามออกใบเสนอราคาให้ห้องที่ไม่ว่างแล้วใน Mango — Mango เป็นต้นทางความจริงของสถานะห้อง
   const mode = mangoCheckMode();
@@ -128,67 +168,177 @@ quotationsRouter.post("/api/quotations", requireFunction("quotation.create"), as
     if (!check.checked) console.warn(`[quotation] ข้ามการตรวจกับ Mango: ${check.reason}`);
   }
 
-  const q = await prisma.quotation.create({
-    data: {
-      project: s("Project"),
-      quotationNo,
-      date: s("Date"),
-      agency: s("Agency"),
-      customerId: s("CustomerID"),
-      contactName: s("ContactName"),
-      email: s("Email"),
-      quota: s("Quota"),
-      phone: s("Phone"),
-      status: s("Status") || "Issued",
-      expireDate: s("ExpireDate"),
-      salesPerson: s("SalesPerson"),
-      unit: s("Unit"),
-      remark: s("Remark"),
-      // ผู้ออกและเอเจนซี่มาจากผู้ที่ล็อกอินอยู่เท่านั้น เดิมรับจาก body ทำให้ปลอมชื่อผู้ออกได้
-      // และเอเจนซี่ตั้ง agency_id เป็นของรายอื่นเพื่อให้ใบของตัวเองไปโผล่ในรายการของเจ้านั้นได้
-      agencyId: req.user!.isAgency ? req.user!.uid : "",
-      createdBy: req.user!.name,
-    },
-  });
+  const remark = approvedRequest && !s("Remark").includes(approvedRequest.id) ? `${s("Remark")}, Approval: ${approvedRequest.id}` : s("Remark");
+  const quotationData = {
+    project: s("Project"),
+    quotationNo,
+    date: s("Date"),
+    agency: s("Agency"),
+    customerId: s("CustomerID"),
+    contactName: s("ContactName"),
+    email: s("Email"),
+    quota: s("Quota"),
+    phone: s("Phone"),
+    status: s("Status") || "Issued",
+    expireDate: s("ExpireDate"),
+    salesPerson: s("SalesPerson"),
+    unit: s("Unit"),
+    remark,
+    // ผู้ออกและเอเจนซี่มาจากผู้ที่ล็อกอินอยู่เท่านั้น เดิมรับจาก body ทำให้ปลอมชื่อผู้ออกได้
+    // และเอเจนซี่ตั้ง agency_id เป็นของรายอื่นเพื่อให้ใบของตัวเองไปโผล่ในรายการของเจ้านั้นได้
+    agencyId: user.isAgency ? user.uid : "",
+    createdBy: user.name,
+  };
+
+  let q;
+  if (approvedRequest) {
+    // ออกใบ + ผูกเลขใบกับคำขอใน transaction เดียว — ใช้ updatedAt เป็นตัวล็อก กันกดออกสองใบจากคำขอเดียวพร้อมกัน
+    const reqRow = approvedRequest;
+    const ALREADY_USED: IssueError = { status: 409, code: "DISCOUNT_REQUEST_ALREADY_USED", error: "คำขอส่วนลดนี้ถูกใช้ออกใบเสนอราคาไปแล้ว" };
+    try {
+      q = await prisma.$transaction(async (tx) => {
+        const created = await tx.quotation.create({ data: quotationData });
+        const marked = await tx.quotationRequest.updateMany({
+          where: { id: reqRow.id, updatedAt: reqRow.updatedAt, status: reqRow.status },
+          data: { data: markRequestUsed(reqRow, quotationNo, { uid: user.uid, name: user.name }) as Prisma.InputJsonValue },
+        });
+        if (marked.count !== 1) throw ALREADY_USED;
+        return created;
+      });
+    } catch (e) {
+      if (e === ALREADY_USED) return res.status(ALREADY_USED.status).json({ error: ALREADY_USED.error, code: ALREADY_USED.code });
+      throw e;
+    }
+  } else {
+    q = await prisma.quotation.create({ data: quotationData });
+  }
   res.status(201).json({ status: "success", data: toClient(q) });
+
+  // BK-08: แจ้ง Agency Care ว่าเอเจนซี่ออกใบเสนอราคา (หลังตอบผู้ใช้แล้ว ส่งไม่ได้ก็ไม่กระทบ)
+  if (isAgencyOnly) {
+    void (async () => {
+      const actor = await agencyActor(user.uid);
+      if (!actor) return;
+      const price = await lookupStandardPrice(q.project, q.unit, q.quota);
+      await recordAgencyActivity(
+        buildAgencyEvent<QuotationIssuedEvent>("agency.quotation_issued", quotationIssuedEventId(q.quotationNo), actor, {
+          quotationNo: q.quotationNo,
+          project: q.project,
+          room: q.unit,
+          quota: quotaCode(q.quota),
+          price,
+          discount: approvedRequest ? discount : 0,
+          customerName: q.contactName,
+          discountRequestId: approvedRequest?.id ?? null,
+        }),
+      );
+    })().catch((e) => console.warn("[activity] quotation_issued skipped:", (e as Error).message));
+  }
 });
 
-// ---------- คำขออนุมัติใบเสนอราคาจากเอเจนซี่ ----------
+// ---------- คำขออนุมัติใบเสนอราคา/คำขอส่วนลดจากเอเจนซี่ (BK-06, BK-07) ----------
+
+/** ข้อมูลคำขอที่ส่งให้หน้าจอ — เติมตัวเลขที่คำนวณแล้ว (ส่วนลดที่ขอ/ที่อนุมัติ) ให้หน้าจอไม่ต้องเดาจากข้อมูลรุ่นเก่า */
+export const requestToClient = (r: { id: string; status: string; data: unknown; createdAt: Date }) => {
+  const d = (r.data && typeof r.data === "object" ? r.data : {}) as Record<string, unknown>;
+  return {
+    ...d,
+    id: r.id,
+    status: r.status,
+    createdAt: r.createdAt.toISOString(),
+    requestedDiscount: requestedDiscountOf(d),
+    approvedDiscount: approvedDiscountOf(r.status, d),
+    usedQuotationNo: usedQuotationNoOf(d) || null,
+  } as Record<string, unknown>;
+};
+
+const clampPrice = (v: unknown) => {
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
+};
 
 quotationsRouter.get("/api/quotation-requests", requireAuth, async (req: AuthedRequest, res) => {
   const status = req.query.status ? String(req.query.status) : undefined;
   const rows = await prisma.quotationRequest.findMany({ where: status ? { status } : {}, orderBy: { createdAt: "desc" } });
   const user = req.user!;
   const data = rows
-    .map((r) => ({ ...(r.data as Record<string, unknown>), id: r.id, status: r.status, createdAt: r.createdAt.toISOString() }) as Record<string, unknown>)
-    .filter((r) => (user.isAgency && !user.isAdmin ? r.createdBy === user.name || r.createdBy === user.uid || r.agency === user.name : true));
+    .map(requestToClient)
+    .filter((r) => (user.isAgency && !user.isAdmin ? r.createdById === user.uid || r.createdBy === user.name || r.createdBy === user.uid || r.agency === user.name : true));
   res.json({ status: "success", data });
 });
 
 quotationsRouter.post("/api/quotation-requests", requireFunction("quotation.create"), async (req: AuthedRequest, res) => {
-  const body = (req.body ?? {}) as Record<string, unknown>;
+  const user = req.user!;
+  // ตัดช่องที่ระบบเป็นคนเขียน (สถานะ ส่วนลดที่อนุมัติ เลขใบที่ใช้แล้ว ฯลฯ) ออกจาก body — คำขอใหม่เป็น pending เสมอ
+  const body = sanitizeNewRequest((req.body ?? {}) as Record<string, unknown>);
   const id = String(body.id ?? `QT-${new Date().toISOString().slice(0, 10).replace(/-/g, "")}-${Date.now().toString().slice(-4)}`);
   if (await prisma.quotationRequest.findUnique({ where: { id } })) return res.status(409).json({ error: "Request id already exists" });
+  const flags = await currentFlags(user);
+  const isAgencyOnly = flags.isAgency && !flags.isAdmin;
+  // BK-06: ส่วนลดที่ "ขอ" (บังคับ 0..MAX_DISCOUNT) — เป็นแค่คำขอ ไม่มีผลกับใบเสนอราคาจนกว่าจะอนุมัติ
+  const requestedDiscount = requestedDiscountOf(body);
+  const pdf = (body.pdfData && typeof body.pdfData === "object" ? body.pdfData : {}) as Record<string, unknown>;
+  const quota = String(body.quota ?? pdf.Quota ?? "").trim();
+  const now = new Date();
   // createdBy มาจากผู้ที่ล็อกอินอยู่เท่านั้น — เดิมรับจาก body จึงอ้างชื่อคนอื่นเป็นผู้ขอได้
-  const data = { ...body, id, status: "pending", createdBy: req.user!.name, createdById: req.user!.uid };
+  const data = {
+    ...body,
+    id,
+    status: "pending",
+    requestedDiscount,
+    ...(quota ? { quota } : {}),
+    createdBy: user.name,
+    createdById: user.uid,
+    auditLog: [{ status: "submitted", timestamp: now.toISOString(), user: user.name, userId: user.uid, ...(requestedDiscount > 0 ? { requestedDiscount } : {}) }],
+  };
   const row = await prisma.quotationRequest.create({ data: { id, status: "pending", data: data as Prisma.InputJsonValue } });
-  res.status(201).json({ status: "success", data: { ...(row.data as object), id: row.id } });
+  res.status(201).json({ status: "success", data: requestToClient(row) });
+
+  // BK-08: แจ้ง Agency Care ว่ามีคำขอส่วนลดใหม่ (AC-01 แจ้งเตือนฝั่งโน้น)
+  if (isAgencyOnly && requestedDiscount > 0) {
+    void (async () => {
+      const actor = await agencyActor(user.uid);
+      if (!actor) return;
+      const project = String(body.project ?? pdf.Project ?? "");
+      const room = String(body.room ?? pdf.Unit ?? "");
+      const price = (await lookupStandardPrice(project, room, quota)) || clampPrice(body.price);
+      await recordAgencyActivity(
+        buildAgencyEvent<DiscountRequestedEvent>("agency.discount_requested", discountRequestedEventId(id), actor, {
+          requestId: id,
+          quotationNo: String(body.quotationNo ?? pdf.QuotationNo ?? ""),
+          project,
+          room,
+          quota: quotaCode(quota),
+          price,
+          requestedDiscount,
+          customerName: String(body.customerName ?? pdf.ContactName ?? ""),
+        }, now),
+      );
+    })().catch((e) => console.warn("[activity] discount_requested skipped:", (e as Error).message));
+  }
 });
 
+/** หน้า Quotation Approvals ใน Booking (ใช้คู่กับ endpoint ผลอนุมัติจาก Agency Care ได้) */
 quotationsRouter.put("/api/quotation-requests/:id/status", requireFunction("quotation.approve"), async (req: AuthedRequest, res) => {
   const user = req.user!;
   if (user.isAgency && !user.isAdmin) return res.status(403).json({ error: "Forbidden" });
   const id = String(req.params.id);
   const status = String(req.body?.status ?? "");
-  if (!["approved", "rejected", "pending"].includes(status)) return res.status(400).json({ error: "Invalid status" });
+  if (!["approved", "rejected", "pending", "adjusted"].includes(status)) return res.status(400).json({ error: "Invalid status" });
   const row = await prisma.quotationRequest.findUnique({ where: { id } });
   if (!row) return res.status(404).json({ error: "Not found" });
-  const current = row.data as Record<string, unknown>;
-  const auditLog = Array.isArray(current.auditLog) ? (current.auditLog as unknown[]) : [];
-  const reason = req.body?.reason ? String(req.body.reason) : undefined;
+  const current = (row.data ?? {}) as Record<string, unknown>;
+  // ใบที่ออกจากคำขอนี้แล้วเปลี่ยนผลย้อนหลังไม่ได้ ไม่งั้นใบที่ส่งถึงลูกค้าไปแล้วจะไม่ตรงกับผลอนุมัติ
+  const used = usedQuotationNoOf(current);
+  if (used) return res.status(409).json({ error: `คำขอนี้ออกใบเสนอราคา ${used} ไปแล้ว เปลี่ยนผลไม่ได้`, code: "DISCOUNT_REQUEST_ALREADY_USED" });
+  const decision = status as "approved" | "rejected" | "pending" | "adjusted";
+  const resolved = resolveApprovedDiscount(decision, current, req.body?.approvedDiscount);
+  if ("error" in resolved) return res.status(400).json({ error: resolved.error });
+  const reason = req.body?.reason ? String(req.body.reason).slice(0, 1000) : undefined;
   // ผู้อนุมัติมาจาก token เท่านั้น เดิมรับ req.body.user จึงบันทึกชื่อคนอื่นเป็นผู้อนุมัติได้
-  const entry = { status, timestamp: new Date().toISOString(), user: user.name, userId: user.uid, ...(reason ? { reason } : {}) };
-  const data = { ...current, status, ...(reason ? { rejectReason: reason } : {}), auditLog: [...auditLog, entry] };
-  const updated = await prisma.quotationRequest.update({ where: { id }, data: { status, data: data as Prisma.InputJsonValue } });
-  res.json({ status: "success", data: { ...(updated.data as object), id: updated.id } });
+  const data = applyDecision(current, { status: decision, approvedDiscount: resolved.value, reason, by: { id: user.uid, name: user.name }, at: new Date(), source: "booking" });
+  const updated = await prisma.quotationRequest.updateMany({ where: { id, updatedAt: row.updatedAt }, data: { status, data: data as Prisma.InputJsonValue } });
+  if (updated.count !== 1) return res.status(409).json({ error: "คำขอนี้ถูกแก้ไขพร้อมกันจากที่อื่น กรุณาโหลดใหม่", code: "REQUEST_CHANGED" });
+  const fresh = await prisma.quotationRequest.findUnique({ where: { id } });
+  res.json({ status: "success", data: fresh ? requestToClient(fresh) : { ...data, id } });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agencyDirectIssueError, maskQuotation, toClient, PRIVATE_QUOTATION_FIELDS } from "./quotations";
+import { agencyDirectIssueError, maskQuotation, requestToClient, toClient, PRIVATE_QUOTATION_FIELDS } from "./quotations";
 
 const row = {
   project: "OLYMPUS", quotationNo: "Q-001", date: "2026-11-10", agency: "ACME",
@@ -53,5 +53,19 @@ describe("agencyDirectIssueError (BK-05)", () => {
 
   it("ผู้ใช้ภายใน (หรือแอดมินที่เป็นเอเจนซี่ด้วย) ใส่ส่วนลดได้ตามเดิม", () => {
     expect(agencyDirectIssueError(false, "Discount: 50000")).toBeNull();
+  });
+});
+
+describe("requestToClient (BK-07)", () => {
+  const createdAt = new Date("2026-12-19T00:00:00Z");
+  it("adds computed requested/approved discount and the linked quotation", () => {
+    const r = requestToClient({ id: "QT-1", status: "adjusted", createdAt, data: { requestedDiscount: 30000, approvedDiscount: 20000, usedQuotationNo: "No. LV1" } });
+    expect(r).toMatchObject({ id: "QT-1", status: "adjusted", requestedDiscount: 30000, approvedDiscount: 20000, usedQuotationNo: "No. LV1", createdAt: "2026-12-19T00:00:00.000Z" });
+  });
+  it("the row status wins over a status copied into data", () => {
+    const r = requestToClient({ id: "QT-1", status: "pending", createdAt, data: { status: "approved", requestedDiscount: 30000 } });
+    expect(r.status).toBe("pending");
+    expect(r.approvedDiscount).toBe(0);
+    expect(r.usedQuotationNo).toBeNull();
   });
 });

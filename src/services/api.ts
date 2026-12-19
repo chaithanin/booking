@@ -100,6 +100,8 @@ export interface QuotationData {
   Remark: string;
   agency_id?: string;
   created_by?: string;
+  /** คำขอส่วนลดที่อนุมัติแล้ว ซึ่งใช้ออกใบนี้ (เอเจนซี่เท่านั้น — เซิร์ฟเวอร์ตรวจว่าส่วนลดตรงกับที่อนุมัติ) */
+  discountRequestId?: string;
 }
 
 export const getQuotations = async (): Promise<QuotationData[]> => {

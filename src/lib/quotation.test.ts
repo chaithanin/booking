@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_DISCOUNT, agencyQuotationAction, applyDiscount, clampDiscount, isQuotationFormValid, parseDiscountFromRemark } from './quotation';
+import { MAX_DISCOUNT, agencyQuotationAction, applyDiscount, approvedDiscountOf, canIssueFromRequest, clampDiscount, isQuotationFormValid, parseDiscountFromRemark, quotaCode, requestedDiscountOf, sameCustomerName, usedQuotationNoOf } from './quotation';
 
 describe('quotation discount', () => {
   it('clamps discount to 0..100,000 and rounds', () => {
@@ -41,5 +41,47 @@ describe('quotation form rules for agencies', () => {
   it('agency issues directly without discount, otherwise requests approval', () => {
     expect(agencyQuotationAction(0)).toBe('issue');
     expect(agencyQuotationAction(5000)).toBe('request-approval');
+  });
+});
+
+describe('discount requests (BK-06, BK-07)', () => {
+  it('maps quotation quota labels to room quota codes', () => {
+    expect(quotaCode('Foreigner')).toBe('FQ');
+    expect(quotaCode('Thai')).toBe('TQ');
+    expect(quotaCode('Thai Company')).toBe('TC');
+    expect(quotaCode('fq')).toBe('FQ');
+    expect(quotaCode('')).toBe('');
+  });
+
+  it('reads the requested discount, clamped, with a fallback to legacy pdfData.Remark', () => {
+    expect(requestedDiscountOf({ requestedDiscount: 30000 })).toBe(30000);
+    expect(requestedDiscountOf({ requestedDiscount: 999999 })).toBe(MAX_DISCOUNT);
+    expect(requestedDiscountOf({ requestedDiscount: -1, pdfData: { Remark: 'Unit: 9, Discount: 20000' } })).toBe(20000);
+    expect(requestedDiscountOf({})).toBe(0);
+    expect(requestedDiscountOf(null)).toBe(0);
+  });
+
+  it('approved = requested unless a figure was stored; adjusted = stored figure; others = 0', () => {
+    expect(approvedDiscountOf('approved', { requestedDiscount: 30000 })).toBe(30000);
+    expect(approvedDiscountOf('approved', { requestedDiscount: 30000, approvedDiscount: 30000 })).toBe(30000);
+    expect(approvedDiscountOf('adjusted', { requestedDiscount: 30000, approvedDiscount: 20000 })).toBe(20000);
+    expect(approvedDiscountOf('adjusted', { requestedDiscount: 30000 })).toBe(0);
+    expect(approvedDiscountOf('pending', { requestedDiscount: 30000, approvedDiscount: 30000 })).toBe(0);
+    expect(approvedDiscountOf('rejected', { requestedDiscount: 30000, approvedDiscount: 30000 })).toBe(0);
+  });
+
+  it('a request can issue one quotation only after approval', () => {
+    expect(canIssueFromRequest('approved', { requestedDiscount: 30000 })).toBe(true);
+    expect(canIssueFromRequest('adjusted', { approvedDiscount: 10000 })).toBe(true);
+    expect(canIssueFromRequest('pending', { requestedDiscount: 30000 })).toBe(false);
+    expect(canIssueFromRequest('rejected', { requestedDiscount: 30000 })).toBe(false);
+    expect(canIssueFromRequest('approved', { requestedDiscount: 30000, usedQuotationNo: 'No. QT1' })).toBe(false);
+    expect(canIssueFromRequest('approved', { requestedDiscount: 0 })).toBe(false);
+    expect(usedQuotationNoOf({ usedQuotationNo: null })).toBe('');
+  });
+
+  it('compares customer names ignoring case and extra spaces', () => {
+    expect(sameCustomerName('  John   Smith ', 'john smith')).toBe(true);
+    expect(sameCustomerName('John', 'Jane')).toBe(false);
   });
 });

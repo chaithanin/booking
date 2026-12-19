@@ -5,6 +5,7 @@ import { Download, FileText, Printer } from 'lucide-react';
 import jsPDF from 'jspdf';
 import { toCanvas } from 'html-to-image';
 import { LoveitPlanPair } from './LoveitPlanPair';
+import { logPricelistDownload, projectsLabel } from '../services/activity';
 
 interface MatrixReportProps {
   rooms: Room[];
@@ -104,6 +105,7 @@ export const MatrixReport: React.FC<MatrixReportProps> = ({ rooms, onRoomSelect,
       
       pdf.addImage(imgData, 'PNG', imgX, imgY, imgWidth * ratio, imgHeight * ratio);
       pdf.save(`Matrix_Report_${selectedBuilding}.pdf`);
+      logPricelistDownload(projectsLabel(rooms.map(r => r.Project)), 'pdf'); // BK-08
     } catch (err) {
       console.error('Failed to generate PDF', err);
       alert('Failed to generate PDF');
@@ -157,7 +159,7 @@ export const MatrixReport: React.FC<MatrixReportProps> = ({ rooms, onRoomSelect,
 
           {canPrint && (
             <button
-              onClick={() => window.print()}
+              onClick={() => { logPricelistDownload(projectsLabel(rooms.map(r => r.Project)), 'print'); window.print(); }}
               className="flex items-center gap-2 bg-slate-800 text-white px-4 py-2 rounded-lg font-bold text-sm hover:bg-slate-700 transition-colors shadow-sm whitespace-nowrap"
             >
               <Printer size={16} />

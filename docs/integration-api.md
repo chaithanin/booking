@@ -200,3 +200,8 @@ gcloud scheduler jobs create http agency-care-sync-15m --location=$REGION --sche
 ตัวแปรสภาพแวดล้อม (Cloud Run ของ Booking): `SSO_PRIVATE_KEY` (PEM ของคีย์ EC P-256, ใส่ใน Secret Manager), `SSO_KEY_ID` (ค่าเริ่มต้น `booking-1`), `AGENCY_CARE_SSO_URL` (ต้องเป็น https) · ไม่ตั้ง = endpoint ตอบ 503 และไม่มีผลกับส่วนอื่นของ Booking
 
 สร้างคู่คีย์: `openssl ecparam -name prime256v1 -genkey -noout | openssl pkcs8 -topk8 -nocrypt -out sso-private.pem && openssl pkey -in sso-private.pem -pubout -out sso-public.pem` — private ไป Booking เท่านั้น (Secret Manager), public ไป Agency Care (`BOOKING_SSO_PUBLIC_KEY`) แล้วลบไฟล์ private ออกจากเครื่องที่สร้าง
+
+## 8. กิจกรรมเอเจนซี่และผลอนุมัติส่วนลด
+
+event `agency.*` (ล็อกอิน, ดาวน์โหลด price list, ใบเสนอราคา, คำขอส่วนลด) ส่งผ่าน webhook เดียวกับ `booking.status_changed`
+และ Agency Care ส่งผลอนุมัติส่วนลดกลับที่ `POST /api/integrations/agency-care/discount-decisions` — รายละเอียดที่ [`agency-activity-events.md`](agency-activity-events.md)

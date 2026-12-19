@@ -17,6 +17,8 @@ import { webhooksRouter } from "./routes/webhooks";
 import { projectsRouter } from "./routes/projects";
 import { integrationRouter } from "./routes/integration";
 import { ssoRouter } from "./routes/sso";
+import { activityRouter } from "./routes/activity";
+import { AGENCY_CARE_DECISIONS_PATH, discountDecisionsRouter } from "./routes/discountDecisions";
 import { startWebhookWorker, stopWebhookWorker } from "./lib/webhooks";
 
 process.on("uncaughtException", (err) => console.error("Uncaught Exception:", err));
@@ -38,7 +40,11 @@ async function startServer() {
   // จึงให้ /api/admin กับหน้ารูปห้องใช้เพดานเดิม ที่เหลือใช้เพดานเล็ก
   const largeJson = express.json({ limit: "25mb" });
   const smallJson = express.json({ limit: "256kb" });
-  app.use((req, res, next) => (isLargeBodyPath(req.path) ? largeJson : smallJson)(req, res, next));
+  // ผลอนุมัติจาก Agency Care ต้องตรวจลายเซ็นกับ body ดิบทุกไบต์ จึงไม่ parse เป็น JSON ก่อน
+  const rawBody = express.raw({ type: () => true, limit: "64kb" });
+  app.use((req, res, next) =>
+    (req.path === AGENCY_CARE_DECISIONS_PATH ? rawBody : isLargeBodyPath(req.path) ? largeJson : smallJson)(req, res, next),
+  );
 
   app.use(requestLogger); // log 4xx/5xx และ request ช้า เป็น JSON ให้ Cloud Logging
 
@@ -80,6 +86,8 @@ async function startServer() {
   app.use(projectsRouter);
   app.use(integrationRouter);
   app.use(ssoRouter);
+  app.use(activityRouter);
+  app.use(discountDecisionsRouter);
 
   app.use("/api", (_req, res) => res.status(404).json({ error: "Not found" }));
   app.use(errorHandler);

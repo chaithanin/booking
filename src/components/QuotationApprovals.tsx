@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { QuotationRequest, Room, SaleUser } from '../types';
 import { getPendingQuotations, updateQuotationStatus } from '../services/quotationApproval';
 import { CheckCircle2, XCircle, Clock, Search, AlertTriangle } from 'lucide-react';
-import { cn } from '../lib/utils';
+import { cn, formatCurrency } from '../lib/utils';
+import { MAX_DISCOUNT, clampDiscount } from '../lib/quotation';
 import { useT } from '../i18n';
 import { getQuotations } from '../services/api'; // to check duplicate customer
 
@@ -123,6 +124,10 @@ const ApprovalDetailModal: React.FC<{
   const [rejectReason, setRejectReason] = useState('');
   const [showRejectForm, setShowRejectForm] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
+  // ส่วนลดที่ขอ (BK-06) — ผู้อนุมัติปรับตัวเลขได้ ถ้าไม่ตรงกับที่ขอจะบันทึกเป็น adjusted
+  const requested = request.requestedDiscount || 0;
+  const [approvedValue, setApprovedValue] = useState(requested);
+  const isAdjusted = requested > 0 && approvedValue !== requested;
   
   // Validations
   const room = rooms.find(r => r.Project === request.project && r.Room === request.room);
@@ -143,7 +148,12 @@ const ApprovalDetailModal: React.FC<{
   const handleApprove = async () => {
     try {
       setIsProcessing(true);
-      await updateQuotationStatus(request.id, 'approved', saleUser.name);
+      if (isAdjusted) {
+        if (approvedValue <= 0) { alert('Approved discount must be greater than 0 (or reject the request).'); return; }
+        await updateQuotationStatus(request.id, 'adjusted', saleUser.name, undefined, approvedValue);
+      } else {
+        await updateQuotationStatus(request.id, 'approved', saleUser.name);
+      }
       
       // Ideally we should save it to the actual Quotation Database now that it's approved.
       // But PDF generation is done client-side, we can just mark it approved and the Agency can print.
@@ -247,6 +257,25 @@ const ApprovalDetailModal: React.FC<{
                     <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-1">Price</label>
                     <div className="font-bold text-[#c9a84c] text-lg">฿{request.price.toLocaleString()}</div>
                 </div>
+                {requested > 0 && (
+                  <div>
+                    <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-1">Requested Discount</label>
+                    <div className="font-bold text-lg">{formatCurrency(requested)}</div>
+                    <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mt-2 mb-1">
+                      {bi('ส่วนลดที่อนุมัติ (แก้ได้ = ปรับตัวเลข)', 'Approved discount (edit to adjust)')}
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={MAX_DISCOUNT}
+                      step={1000}
+                      aria-label="Approved discount"
+                      className="w-full border p-2 rounded"
+                      value={approvedValue || ''}
+                      onChange={e => setApprovedValue(clampDiscount(Number(e.target.value)))}
+                    />
+                  </div>
+                )}
             </div>
 
             {/* Reject Form */}
@@ -294,7 +323,7 @@ const ApprovalDetailModal: React.FC<{
                         disabled={isProcessing}
                         className="flex-1 py-3 bg-emerald-600 text-white font-bold rounded-lg hover:bg-emerald-700 transition-colors disabled:opacity-50"
                     >
-                        {isProcessing ? 'Processing...' : 'Approve'}
+                        {isProcessing ? 'Processing...' : (isAdjusted ? 'Approve (Adjusted)' : 'Approve')}
                     </button>
                 </>
             ) : (

@@ -1,6 +1,7 @@
 import { createHmac, randomUUID } from "node:crypto";
 import type { Prisma, PrismaClient, Room as DbRoom } from "@prisma/client";
 import { prisma } from "../db";
+import type { AgencyActivityEvent } from "./agencyActivity";
 
 /**
  * Outbound webhooks → Agency Care (และระบบอื่นในอนาคต)
@@ -11,6 +12,7 @@ import { prisma } from "../db";
  *   ปลายทางตรวจด้วย secret เดียวกัน (AGENCY_CARE_WEBHOOK_SECRET) และกัน replay ด้วย X-Booking-Timestamp
  * - ส่งไม่สำเร็จ → retry ตาม backoff (1, 5, 15, 60, 360 นาที) สูงสุด 10 ครั้ง แล้วขึ้นสถานะ failed (retry มือได้จากหน้า admin)
  * - payload ไม่มีข้อมูลส่วนบุคคลของลูกค้า (ไม่มีชื่อ/เบอร์) — ส่งเฉพาะห้อง ราคา โควตา เอเจนซี่ เซลส์ รหัสจอง
+ *   ยกเว้น event กิจกรรมเอเจนซี่ (agency.*, lib/agencyActivity.ts) ที่ส่ง customerName ตาม requirement BK-08 (ไม่มีเบอร์/อีเมล)
  */
 
 export const WEBHOOK_SOURCE = "booking.chaithanin.com";
@@ -103,8 +105,11 @@ export function backoffMinutes(attempt: number): number {
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
+/** ทุก event ที่ส่งผ่านคิวนี้ (สถานะห้อง + กิจกรรมเอเจนซี่) */
+export type OutboundEvent = BookingEvent | AgencyActivityEvent;
+
 /** สร้างแถวคิวส่ง (เรียกใน transaction เดียวกับการเปลี่ยนสถานะได้) — ไม่ทำอะไรถ้ายังไม่ตั้งค่า webhook */
-export async function enqueueBookingEvent(db: Db, event: BookingEvent): Promise<boolean> {
+export async function enqueueBookingEvent(db: Db, event: OutboundEvent): Promise<boolean> {
   if (!webhooksEnabled()) return false;
   await db.webhookDelivery.create({
     data: { eventId: event.id, eventType: event.type, payload: event as unknown as Prisma.InputJsonValue, url: webhookConfig().url },

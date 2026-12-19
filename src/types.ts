@@ -64,13 +64,17 @@ export interface Project {
   floors?: number;
 }
 
-export type QuotationStatus = 'pending' | 'approved' | 'rejected';
+/** adjusted = อนุมัติแต่ปรับตัวเลขส่วนลด (ดู approvedDiscount) */
+export type QuotationStatus = 'pending' | 'approved' | 'rejected' | 'adjusted';
 
 export interface AuditLogEntry {
-  status: QuotationStatus | 'submitted' | 'pdf_generated';
+  status: QuotationStatus | 'submitted' | 'pdf_generated' | 'issued';
   timestamp: string;
   user: string;
   reason?: string;
+  source?: 'booking' | 'agency-care';
+  approvedDiscount?: number;
+  quotationNo?: string;
 }
 
 export interface QuotationRequest {
@@ -94,6 +98,19 @@ export interface QuotationRequest {
   createdBy: string;
   auditLog: AuditLogEntry[];
   pdfData?: any; // To store data needed for PDF generation later
+  /** โควตาตามใบเสนอราคา (Foreigner / Thai / Thai Company) */
+  quota?: string;
+  /** ส่วนลดที่เอเจนซี่ขอ (BK-06) — เป็นแค่คำขอ ไม่ได้ใช้กับใบเสนอราคาจนกว่าจะอนุมัติ */
+  requestedDiscount?: number;
+  /** ส่วนลดที่อนุมัติแล้ว (BK-07) — 0 ถ้ายังไม่อนุมัติ/ไม่อนุมัติ (เซิร์ฟเวอร์คำนวณให้) */
+  approvedDiscount?: number;
+  /** เหตุผลของผู้อนุมัติ (อนุมัติ/ปรับตัวเลข/ไม่อนุมัติ) */
+  decisionReason?: string | null;
+  decidedBy?: { id: string; name: string } | null;
+  decidedAt?: string | null;
+  decisionSource?: 'booking' | 'agency-care' | null;
+  /** เลขใบเสนอราคาที่ออกจากคำขอนี้แล้ว (ใช้ได้ครั้งเดียว) */
+  usedQuotationNo?: string | null;
 }
 
 export interface SaleUser {

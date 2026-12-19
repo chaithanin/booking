@@ -1,9 +1,13 @@
 import { apiFetch } from '../lib/apiClient';
 import { QuotationRequest, QuotationStatus } from '../types';
 
-export const submitQuotationApproval = async (
-  requestData: Omit<QuotationRequest, 'id' | 'createdAt' | 'status' | 'auditLog'>,
-) => {
+type NewRequest = Omit<
+  QuotationRequest,
+  'id' | 'createdAt' | 'status' | 'auditLog' | 'approvedDiscount' | 'decisionReason' | 'decidedBy' | 'decidedAt' | 'decisionSource' | 'usedQuotationNo'
+>;
+
+/** ส่งคำขอ (ส่วนลด) ให้ทีมอนุมัติ — สถานะเริ่มที่ pending เสมอ เซิร์ฟเวอร์เป็นคนกำหนด */
+export const submitQuotationApproval = async (requestData: NewRequest) => {
   const id = `QT-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Date.now().toString().slice(-4)}`;
 
   const newRequest = {
@@ -43,6 +47,7 @@ export const submitQuotationApproval = async (
                 ['Customer', requestData.customerName],
                 ['Agency', requestData.agency],
                 ['Price', requestData.price.toLocaleString()],
+                ...(requestData.requestedDiscount ? [['Discount', requestData.requestedDiscount.toLocaleString()]] : []),
               ].map(([label, value]) => ({
                 type: 'box',
                 layout: 'horizontal',
@@ -69,9 +74,15 @@ export const getPendingQuotations = async (): Promise<QuotationRequest[]> => {
   return (res?.data || []).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 };
 
-export const updateQuotationStatus = async (id: string, status: QuotationStatus, userName: string, reason?: string) => {
+/** คำขอทุกสถานะที่ผู้ใช้เห็นได้ (เอเจนซี่เห็นเฉพาะของตัวเอง — กรองที่เซิร์ฟเวอร์) */
+export const getQuotationRequests = async (): Promise<QuotationRequest[]> => {
+  const res = await apiFetch<{ data: QuotationRequest[] }>('/api/quotation-requests');
+  return (res?.data || []).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+};
+
+export const updateQuotationStatus = async (id: string, status: QuotationStatus, userName: string, reason?: string, approvedDiscount?: number) => {
   await apiFetch(`/api/quotation-requests/${encodeURIComponent(id)}/status`, {
     method: 'PUT',
-    body: JSON.stringify({ status, user: userName, ...(reason ? { reason } : {}) }),
+    body: JSON.stringify({ status, user: userName, ...(reason ? { reason } : {}), ...(approvedDiscount !== undefined ? { approvedDiscount } : {}) }),
   });
 };

@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../db";
 import { currentFlags, requireAuth, requireFunction, userHasFunction, type AuthedRequest } from "../auth";
 import { checkRoomAvailableInMango, mangoCheckMode } from "../lib/mangoAvailability";
+import { parseDiscountFromRemark } from "../../src/lib/quotation";
 
 export const quotationsRouter = Router();
 
@@ -36,6 +37,15 @@ export const toClient = (q: {
  * ที่เข้าถึงชื่อ/อีเมล/เบอร์โทร/รหัสลูกค้าได้ จึงต้องใช้กติกาเดียวกัน
  * เอเจนซี่ยังเห็นของใบที่ตัวเองออก (ลูกค้าของตัวเอง) — การกรองเจ้าของทำที่ชั้น query อยู่แล้ว
  */
+/**
+ * เอเจนซี่ออกใบเสนอราคาได้เองเฉพาะราคามาตรฐาน (BK-05)
+ * ส่วนลดต้องไปทาง /api/quotation-requests ให้ทีมเราอนุมัติก่อน
+ */
+export const agencyDirectIssueError = (isAgencyOnly: boolean, remark: string) =>
+  isAgencyOnly && parseDiscountFromRemark(remark) > 0
+    ? { status: 403, error: "เอเจนซี่ออกใบเสนอราคาที่มีส่วนลดเองไม่ได้ ต้องส่งขออนุมัติส่วนลด", code: "AGENCY_DISCOUNT_NEEDS_APPROVAL" }
+    : null;
+
 export const PRIVATE_QUOTATION_FIELDS = ["CustomerID", "ContactName", "Email", "Phone"] as const;
 export function maskQuotation(q: ReturnType<typeof toClient>): ReturnType<typeof toClient> {
   return { ...q, CustomerID: "", ContactName: "", Email: "", Phone: "" };
@@ -90,6 +100,10 @@ quotationsRouter.post("/api/quotations", requireFunction("quotation.create"), as
   if (!quotationNo) return res.status(400).json({ error: "QuotationNo required" });
   if (await prisma.quotation.findUnique({ where: { quotationNo } })) return res.status(409).json({ error: "Quotation number already exists" });
   const s = (k: string) => String(b[k] ?? "");
+
+  const flags = await currentFlags(req.user!);
+  const blocked = agencyDirectIssueError(flags.isAgency && !flags.isAdmin, s("Remark"));
+  if (blocked) return res.status(blocked.status).json({ error: blocked.error, code: blocked.code });
 
   // ห้ามออกใบเสนอราคาให้ห้องที่ไม่ว่างแล้วใน Mango — Mango เป็นต้นทางความจริงของสถานะห้อง
   const mode = mangoCheckMode();

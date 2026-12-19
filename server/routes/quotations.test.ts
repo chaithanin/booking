@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { maskQuotation, toClient, PRIVATE_QUOTATION_FIELDS } from "./quotations";
+import { agencyDirectIssueError, maskQuotation, toClient, PRIVATE_QUOTATION_FIELDS } from "./quotations";
 
 const row = {
   project: "OLYMPUS", quotationNo: "Q-001", date: "2026-11-10", agency: "ACME",
@@ -37,5 +37,21 @@ describe("maskQuotation", () => {
     const full = toClient(row);
     maskQuotation(full);
     expect(full.ContactName).toBe("คุณเอ");
+  });
+});
+
+describe("agencyDirectIssueError (BK-05)", () => {
+  it("เอเจนซี่ออกใบราคามาตรฐานได้", () => {
+    expect(agencyDirectIssueError(true, "Unit: 927, Quota: Thai")).toBeNull();
+  });
+
+  it("เอเจนซี่ใส่ส่วนลดเองไม่ได้ ต้องขออนุมัติ", () => {
+    const err = agencyDirectIssueError(true, "Unit: 927, Quota: Thai, Discount: 50,000");
+    expect(err?.status).toBe(403);
+    expect(err?.code).toBe("AGENCY_DISCOUNT_NEEDS_APPROVAL");
+  });
+
+  it("ผู้ใช้ภายใน (หรือแอดมินที่เป็นเอเจนซี่ด้วย) ใส่ส่วนลดได้ตามเดิม", () => {
+    expect(agencyDirectIssueError(false, "Discount: 50000")).toBeNull();
   });
 });

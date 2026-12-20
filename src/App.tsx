@@ -2,7 +2,7 @@ import { toCanvas } from 'html-to-image';
 import { syncMyAgencyPermissions } from './services/agencyPermission';
 import { getToken, setToken, AUTH_EXPIRED_EVENT, SESSION_EXPIRED_MESSAGE, apiFetch } from './lib/apiClient';
 import { useSearchParams } from 'react-router-dom';
-import React, { useState, useEffect, useCallback, useMemo } from "react";
+import React, { useState, useEffect, useCallback, useMemo, Suspense, lazy } from "react";
 import { Room, Project, RoomStatus, SaleUser } from "./types";
 import { fetchRooms, resetRoomsCache, updateRoomStatus } from "./services/api";
 import { FloorPlan } from "./components/FloorPlan";
@@ -15,6 +15,7 @@ import { RoomManager } from "./components/RoomManager";
 import { AgencyPermissionManager } from "./components/AgencyPermissionManager";
 import { SplashScreen } from "./components/SplashScreen";
 import { MatrixReport } from "./components/MatrixReport";
+const PriceByFloorReport = lazy(() => import("./components/PriceByFloorReport"));
 import { QuotationModal } from "./components/QuotationModal";
 import { QuotationApprovals } from "./components/QuotationApprovals";
 import { QuotationListModal } from "./components/QuotationListModal";
@@ -1084,6 +1085,7 @@ export default function App() {
     "CASH" | "QR Code" | "Credit Card" | "Transfer" | null
   >(null);
   const [showQRModal, setShowQRModal] = useState(false);
+  const [showPriceByFloor, setShowPriceByFloor] = useState(false);
   const [bookingDetails, setBookingDetails] = useState<{
     id: string;
     time: string;
@@ -3415,6 +3417,19 @@ export default function App() {
                                   <Printer size={13} />
                                   <span>{t("Print Matrix")}</span>
                                 </button>
+                                {activeProject === "loveit" && hasPermission("price.view") && (
+                                  <>
+                                    <div className="w-px h-4 bg-slate-700" />
+                                    <button
+                                      onClick={() => setShowPriceByFloor(true)}
+                                      className="flex items-center gap-1.5 text-[#c9a84c] hover:text-white px-2 py-1 rounded-lg font-black text-[11px] uppercase transition-colors"
+                                      title={t("Price by Floor")}
+                                    >
+                                      <FileText size={13} />
+                                      <span>{t("Price by Floor")}</span>
+                                    </button>
+                                  </>
+                                )}
                                 <div className="w-px h-4 bg-slate-700" />
                                 <div className="flex items-baseline gap-1.5 px-1">
                                   <span className="text-[10px] font-bold text-slate-400 uppercase">{t("Total:")}</span>
@@ -3896,6 +3911,15 @@ export default function App() {
       />
       <AnimatePresence>
         {showChangePassword && <ChangePasswordModal onClose={() => setShowChangePassword(false)} />}
+        {showPriceByFloor && (
+          <Suspense fallback={null}>
+            <PriceByFloorReport
+              rooms={visibleRooms.filter((r) => getProjectType(r) === "loveit")}
+              userName={saleUser?.name}
+              onClose={() => setShowPriceByFloor(false)}
+            />
+          </Suspense>
+        )}
         {showLoginModal && (
           <LoginModal
             key="login-modal"

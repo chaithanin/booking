@@ -135,13 +135,32 @@ function drawTag(ctx: CanvasRenderingContext2D, plan: PlanGroup, t: ReturnType<t
   }
 }
 
+/** ผังของโครงการที่ไม่มีป้ายราคาทับ — วาดรูปตามสัดส่วนเดิม ไม่มีรูป (โหลดไม่ได้) = ไม่มีผังในหน้านี้ */
+async function renderPlainPlan(src: string, width: number): Promise<HTMLCanvasElement | null> {
+  let img: HTMLImageElement;
+  try {
+    img = await loadImage(src);
+  } catch {
+    return null;
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(width);
+  canvas.height = Math.round((width * img.naturalHeight) / img.naturalWidth);
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  return canvas;
+}
+
 /**
  * วาดผังของชั้นนี้พร้อมป้ายราคาทุกห้อง — คืน null เมื่อชั้นนี้ไม่มีผัง
  * width = ความกว้างของ canvas ที่ต้องการ (สูงตามสัดส่วนของรูป)
  */
 export async function renderFloorPlan(floor: FloorReport, width: number): Promise<HTMLCanvasElement | null> {
   const plan = floor.plan;
-  if (!plan) return null;
+  if (!plan) return floor.planImage ? renderPlainPlan(floor.planImage, width) : null;
   await loadReportFonts();
   const img = await loadImage(plan.image);
   const canvas = document.createElement('canvas');

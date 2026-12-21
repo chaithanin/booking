@@ -14,7 +14,7 @@ export function floorPageHtml(f: FloorReport, meta: ReportMeta, planSrc: string 
   const W = f.decimals ? [900, 700, 1480, 1960, 1960] : [940, 720, 1540, 1720, 1720];
   const mm = (tw: number) => `${(tw / 56.693).toFixed(2)}mm`;
   const td = (style: string, html: string, extra = '') => `<td${extra} style="border:0.18mm solid #${C.border};padding:0 1.6mm;height:8.55mm;${style}">${html}</td>`;
-  const head = ['Unit', 'm²', 'Type', 'TQ (THB)', 'FQ (THB)']
+  const head = [f.project.unitLabel, f.sizeUnit, 'Type', 'TQ (THB)', 'FQ (THB)']
     .map((h, i) => `<th style="background:#${i === 3 ? C.teal : C.brown};color:#fff;height:10.2mm;font-weight:700;font-size:11pt;border:0.18mm solid #${C.border};padding:0 1.6mm;text-align:${i < 2 ? 'center' : i === 2 ? 'left' : 'right'};width:${mm(W[i])}">${h}</th>`)
     .join('');
   const rows = f.rows
@@ -28,22 +28,24 @@ export function floorPageHtml(f: FloorReport, meta: ReportMeta, planSrc: string 
     })
     .join('');
   const legend = `<span style="color:#${C.teal};font-weight:700">TQ</span> = Thai Quota price&nbsp;&nbsp;&nbsp;&nbsp; <span style="color:#${C.brown};font-weight:700">FQ</span> = Foreign Quota price&nbsp;&nbsp;&nbsp;&nbsp; <span style="color:#${C.soldRed};font-weight:700">SOLD</span> = Unit sold${
-    f.decimals ? '&nbsp;&nbsp;&nbsp;&nbsp; Prices on the plan are rounded to the nearest baht' : ''
+    f.decimals && f.plan ? '&nbsp;&nbsp;&nbsp;&nbsp; Prices on the plan are rounded to the nearest baht' : ''
   }`;
   const notes = floorNotes(f).map((n) => `<div style="margin-top:1.6mm">${esc(n)}</div>`).join('');
   return `<section class="pr-page" style="position:relative;box-sizing:border-box;width:420mm;height:297mm;padding:6mm 12mm 0 12mm;background:#fff;color:#${C.ink};font-family:${FONT};font-size:11.5pt;overflow:hidden;page-break-after:always;break-after:page">
   <div style="display:flex;justify-content:space-between;align-items:flex-end;height:15mm">
-    <img src="/price-report/logo.png" alt="Love It Wongamat Beach" style="height:11.3mm">
-    <div style="font-size:11pt"><b>Price Comparison by Floor</b><span style="color:#555">&nbsp;&nbsp;&nbsp;${esc(reportHeaderDate(meta))}</span></div>
+    <img src="${f.project.logo}" alt="${esc(f.project.name)}" style="height:11.3mm">
+    <div style="font-size:11pt"><b>${esc(f.project.reportTitle)}</b><span style="color:#555">&nbsp;&nbsp;&nbsp;${esc(reportHeaderDate(meta))}</span></div>
   </div>
-  <div style="font-size:18pt;font-weight:700;color:#${C.brown};margin:3mm 0 2.5mm">Building ${f.building} – Floor ${f.floor}</div>
+  <div style="font-size:18pt;font-weight:700;color:#${C.brown};margin:3mm 0 2.5mm">${esc(f.title)}</div>
   <div style="display:flex;align-items:center;gap:4.2mm">
     <table style="border-collapse:collapse;table-layout:fixed;flex:none;font-size:11.5pt">${`<thead><tr>${head}</tr></thead><tbody>${rows}</tbody>`}</table>
-    <div style="flex:1;text-align:center;font-size:10pt">
-      ${planSrc ? `<img src="${planSrc}" alt="Building ${f.building} Floor ${f.floor} plan" style="width:100%;display:block">` : ''}
-      <div style="margin-top:3mm">${legend}</div>${notes}
-    </div>
+    ${
+      planSrc
+        ? `<div style="flex:1;text-align:center;font-size:10pt"><img src="${planSrc}" alt="${esc(f.title)} plan" style="width:100%;display:block;max-height:215mm;object-fit:contain"><div style="margin-top:3mm">${legend}</div>${notes}</div>`
+        : ''
+    }
   </div>
+  ${planSrc ? '' : `<div style="margin-top:5mm;font-size:10pt">${legend}${notes}</div>`}
   <div style="position:absolute;left:12mm;right:12mm;bottom:5mm;display:flex;justify-content:space-between;font-size:8.5pt;color:#666">
     <span>${esc(reportFooter(meta))}</span><span>Page ${page} / ${total}</span>
   </div>

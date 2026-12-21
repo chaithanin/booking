@@ -2,17 +2,21 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Download, FileText, Loader2, Printer, X } from 'lucide-react';
 import type { Room } from '../types';
 import { buildPriceReport, type PriceReport } from '../lib/priceReport/model';
+import { buildGenericPriceReport } from '../lib/priceReport/generic';
+import { REPORT_PROJECTS, type ReportProjectId } from '../lib/priceReport/projects';
 import { reportFileName, type ReportMeta } from '../lib/priceReport/meta';
 import { floorPageHtml, printDocumentHtml } from '../lib/priceReport/pageHtml';
 import { loadReportFonts, renderFloorPlan } from '../lib/priceReport/render';
 import { logPricelistDownload, projectsLabel } from '../services/activity';
 import { useT } from '../i18n';
 
-type BuildingFilter = 'ALL' | 'A' | 'B' | 'C' | 'D';
+type BuildingFilter = string; // 'ALL' หรือชื่อตึก
 
 interface Props {
-  /** ห้อง LOVEIT ที่ผู้ใช้คนนี้มองเห็น */
+  /** ห้องของโครงการนี้ที่ผู้ใช้คนนี้มองเห็น */
   rooms: Room[];
+  /** โครงการของรายงาน (ไม่ระบุ = LOVEIT) */
+  project?: ReportProjectId;
   onClose: () => void;
   userName?: string;
 }
@@ -42,10 +46,11 @@ async function renderPlans(report: PriceReport, width: number, onProgress?: (n: 
 }
 
 /**
- * รายงานราคารายชั้นของ LOVEIT — สร้างใหม่จากข้อมูลห้องทุกครั้งที่เปิด
+ * รายงานราคารายชั้นของ LOVEIT / Lumina / Marina / Olympus / Harmonia — สร้างใหม่จากข้อมูลห้องทุกครั้งที่เปิด
  * ดูบนจอ แล้วพิมพ์ หรือดาวน์โหลดเป็น Word / PDF
  */
-export const PriceByFloorReport: React.FC<Props> = ({ rooms, onClose, userName }) => {
+export const PriceByFloorReport: React.FC<Props> = ({ rooms, onClose, userName, project: projectId = 'loveit' }) => {
+  const proj = REPORT_PROJECTS[projectId];
   const { t } = useT();
   const [building, setBuilding] = useState<BuildingFilter>('ALL');
   const [generatedAt, setGeneratedAt] = useState(() => new Date());
@@ -57,12 +62,14 @@ export const PriceByFloorReport: React.FC<Props> = ({ rooms, onClose, userName }
 
   // จับข้อมูล ณ ตอนเปิด/กดรีเฟรช — ราคาไม่เปลี่ยนกลางคันระหว่างดูหรือดาวน์โหลด
   const snapshot = useMemo(() => rooms.slice(), [generatedAt]); // eslint-disable-line react-hooks/exhaustive-deps
-  const allBuildings = useMemo(() => buildPriceReport(snapshot), [snapshot]);
-  const available = useMemo(() => Array.from(new Set(allBuildings.floors.map((f) => f.building))).sort(), [allBuildings]);
-  const report = useMemo(() => buildPriceReport(snapshot, building === 'ALL' ? undefined : [building]), [snapshot, building]);
+  const build = (buildings?: string[]) =>
+    projectId === 'loveit' ? buildPriceReport(snapshot, buildings as Parameters<typeof buildPriceReport>[1]) : buildGenericPriceReport(snapshot, projectId, { buildings });
+  const allBuildings = useMemo(() => build(), [snapshot, projectId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const available = useMemo(() => Array.from(new Set(allBuildings.floors.map((f) => f.building))).filter(Boolean).sort((a, b) => a.localeCompare(b, 'en', { numeric: true })), [allBuildings]);
+  const report = useMemo(() => build(building === 'ALL' ? undefined : [building]), [snapshot, building, projectId]); // eslint-disable-line react-hooks/exhaustive-deps
   const meta: ReportMeta = useMemo(
-    () => ({ generatedAt, buildings: Array.from(new Set(report.floors.map((f) => f.building))), user: userName }),
-    [generatedAt, report, userName],
+    () => ({ generatedAt, project: proj, buildings: Array.from(new Set(report.floors.map((f) => f.building))).filter(Boolean), user: userName }),
+    [generatedAt, report, userName, proj],
   );
 
   useEffect(() => {
@@ -149,15 +156,16 @@ export const PriceByFloorReport: React.FC<Props> = ({ rooms, onClose, userName }
   const btn = 'flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold disabled:opacity-50 transition-colors';
 
   return (
-    <div className="fixed inset-0 z-[200] bg-slate-900/70 flex flex-col" role="dialog" aria-modal="true" aria-label={t('Price by Floor')}>
+    <div className="fixed inset-0 z-[200] bg-slate-900/70 flex flex-col" role="dialog" aria-modal="true" aria-label={t(proj.kind === 'house' ? 'Price List' : 'Price by Floor')}>
       <div className="bg-white border-b border-slate-200 px-4 py-3 flex flex-wrap items-center gap-2">
         <div className="mr-auto min-w-0">
-          <div className="font-black text-slate-900 text-sm">{t('Price by Floor')} · Love It Wongamat Beach</div>
+          <div className="font-black text-slate-900 text-sm">{t(proj.kind === 'house' ? 'Price List' : 'Price by Floor')} · {proj.name}</div>
           <div className="text-[11px] text-slate-500">
             {t('Live data')} {generatedAt.toLocaleString('en-GB', { timeZone: 'Asia/Bangkok', dateStyle: 'medium', timeStyle: 'short' })} · {report.available} {t('available')} · {report.sold} SOLD
           </div>
         </div>
-        <div className="flex rounded-lg border border-slate-200 overflow-hidden" role="group" aria-label={t('Building')}>
+        {available.length > 1 && (
+        <div className="flex rounded-lg border border-slate-200 overflow-hidden flex-wrap" role="group" aria-label={t('Building')}>
           {(['ALL', ...available] as BuildingFilter[]).map((b) => (
             <button
               key={b}
@@ -168,6 +176,7 @@ export const PriceByFloorReport: React.FC<Props> = ({ rooms, onClose, userName }
             </button>
           ))}
         </div>
+        )}
         <button className={`${btn} bg-slate-100 text-slate-700 hover:bg-slate-200`} onClick={() => setGeneratedAt(new Date())} disabled={!!busy}>
           {t('Refresh')}
         </button>
@@ -191,14 +200,14 @@ export const PriceByFloorReport: React.FC<Props> = ({ rooms, onClose, userName }
       )}
       <div ref={wrapRef} className="flex-1 overflow-auto p-2 bg-slate-500/40">
         {!report.floors.length ? (
-          <div className="text-white text-sm p-8 text-center">{t('No Love It units to show.')}</div>
+          <div className="text-white text-sm p-8 text-center">{t('No units to show.')}</div>
         ) : !plans ? (
           <div className="text-white text-sm p-8 flex items-center justify-center gap-2">
             <Loader2 size={16} className="animate-spin" /> {t('Building the report…')}
           </div>
         ) : (
           pages.map((html, i) => (
-            <div key={`${report.floors[i].building}${report.floors[i].floor}`} style={{ width: A3_WIDTH_PX * scale, height: (A3_WIDTH_PX * 297 * scale) / 420, margin: '0 auto 12px' }} className="shadow-lg">
+            <div key={`${report.floors[i].building}|${report.floors[i].floor}|${i}`} style={{ width: A3_WIDTH_PX * scale, height: (A3_WIDTH_PX * 297 * scale) / 420, margin: '0 auto 12px' }} className="shadow-lg">
               <div style={{ transform: `scale(${scale})`, transformOrigin: 'top left', width: A3_WIDTH_PX }} dangerouslySetInnerHTML={{ __html: html }} />
             </div>
           ))

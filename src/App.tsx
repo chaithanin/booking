@@ -86,6 +86,7 @@ import { ProjectManagement } from "./components/projects/ProjectManagement";
 import { ProjectPlanView } from "./components/projects/ProjectPlanView";
 import { IntegrationKeys } from "./components/IntegrationKeys";
 import { AuditLogViewer } from "./components/AuditLogViewer";
+import { reportProjectOf, type ReportProjectId } from "./lib/priceReport/projects";
 import { KeyRound, ScrollText } from "lucide-react";
 import MaterialsRequisitionButton from "./components/MaterialsRequisitionButton";
 import { listPublicProjects, type ProjectSummary } from "./services/projects";
@@ -1646,6 +1647,9 @@ export default function App() {
   }, [filteredRooms, globalSearchTerm]);
 
   const isMarinaTab = activeProject === "other" && selectedFloor === MARINA_PROJECT_NAME;
+  /** โครงการที่รายงานราคา (Price by Floor / Price List) ใช้กับหน้าที่เปิดอยู่ — null = โครงการนี้ไม่มีรายงาน */
+  const reportProject: ReportProjectId | null =
+    activeProject === "loveit" || activeProject === "lumina" || activeProject === "olympus" || activeProject === "harmonia" ? activeProject : isMarinaTab ? "marina" : null;
   /** ชั้นของ Marina ในช่วงที่เลือก พร้อมจำนวนห้อง (เรียงจากชั้นล่างขึ้นบน) */
   const marinaFloorsInRange = useMemo(() => {
     if (!isMarinaTab || selectedFloorRange === "ALL") return [] as { floor: number; count: number }[];
@@ -2254,6 +2258,16 @@ export default function App() {
                                 >
                                   <KeyRound size={14} className={viewMode === "integrations" ? "text-[#c9a84c]" : "text-slate-400"} />
                                   {t("Integrations")}
+                                </button>
+                              )}
+
+                              {saleUser && reportProject && hasPermission("price.view") && (
+                                <button
+                                  onClick={() => { setShowPriceByFloor(true); setIsHeaderMenuOpen(false); }}
+                                  className="px-4 py-2 text-left text-xs font-bold font-display hover:bg-slate-50 flex items-center gap-2 w-full text-slate-700"
+                                >
+                                  <FileText size={14} className="text-slate-400" />
+                                  {t(reportProject === "lumina" ? "Price List" : "Price by Floor")}
                                 </button>
                               )}
 
@@ -3444,7 +3458,7 @@ export default function App() {
                                   <Printer size={13} />
                                   <span>{t("Print Matrix")}</span>
                                 </button>
-                                {activeProject === "loveit" && hasPermission("price.view") && (
+                                {reportProject && hasPermission("price.view") && (
                                   <>
                                     <div className="w-px h-4 bg-slate-700" />
                                     <button
@@ -3941,7 +3955,8 @@ export default function App() {
         {showPriceByFloor && (
           <Suspense fallback={null}>
             <PriceByFloorReport
-              rooms={visibleRooms.filter((r) => getProjectType(r) === "loveit")}
+              project={reportProject}
+              rooms={visibleRooms.filter((r) => reportProjectOf(r) === reportProject)}
               userName={saleUser?.name}
               onClose={() => setShowPriceByFloor(false)}
             />

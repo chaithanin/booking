@@ -1,4 +1,5 @@
 /** ข้อความหัว/ท้ายกระดาษ ชื่อไฟล์ และสีที่ใช้ร่วมกันทุกรูปแบบ (หน้าจอ / Word / PDF) */
+import { REPORT_PROJECTS, type ReportProject } from './projects';
 
 export const REPORT_COLORS = {
   ink: '222222',
@@ -12,6 +13,8 @@ export const REPORT_COLORS = {
 } as const;
 
 export interface ReportMeta {
+  /** โครงการของรายงาน (ไม่ระบุ = LOVEIT) */
+  project?: ReportProject;
   /** เวลาที่ดึงข้อมูลห้อง */
   generatedAt: Date;
   /** ตึกที่อยู่ในรายงาน เช่น ['A','B','C','D'] */
@@ -36,8 +39,10 @@ export function reportFileName(m: ReportMeta, ext = 'docx') {
   const dd = d.toLocaleDateString('en-GB', { timeZone: TZ, day: '2-digit' });
   const mon = d.toLocaleDateString('en-GB', { timeZone: TZ, month: 'short' });
   const yy = d.toLocaleDateString('en-GB', { timeZone: TZ, year: '2-digit' });
+  const p = m.project ?? REPORT_PROJECTS.loveit;
   const b = m.buildings.length > 1 ? `${m.buildings[0]}-${m.buildings[m.buildings.length - 1]}` : m.buildings[0] ?? '';
-  return `Love It Price by Floor ${b} ${dd}-${mon}-${yy}.${ext}`;
+  const what = p.kind === 'house' ? 'Price List' : 'Price by Floor';
+  return `${[`${p.fileLabel} ${what}`, b, `${dd}-${mon}-${yy}`].filter(Boolean).join(' ')}.${ext}`;
 }
 
 /** สีตัวอักษรบนพื้นสี hex — พื้นเข้มใช้ตัวขาว */

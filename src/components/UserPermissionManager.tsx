@@ -330,6 +330,28 @@ export const UserPermissionManager: React.FC<UserPermissionManagerProps> = ({ on
 
           {/* CONTENT */}
           <div className="flex-1 overflow-y-auto p-5 sm:p-6 bg-white relative">
+            {/* มือถือ: ไม่มีคอลัมน์รายชื่อผู้ใช้ (ซ่อนที่ < md) จึงต้องมีตัวเลือกผู้ใช้ตรงนี้ ไม่งั้นเห็นแต่บัญชีที่ล็อกอินอยู่ */}
+            <div className="md:hidden mb-4 space-y-2" data-testid="mobile-user-picker">
+              <label htmlFor="mobile-user-select" className="block text-[11px] font-black uppercase tracking-wider text-slate-500">ผู้ใช้ ({users.length})</label>
+              <div className="flex gap-2">
+                <select
+                  id="mobile-user-select"
+                  value={creating ? '' : selectedUserId}
+                  onChange={(e) => { setCreating(false); setSelectedUserId(e.target.value); }}
+                  className="flex-1 min-w-0 px-3 py-2.5 bg-white border border-slate-300 rounded-xl text-sm font-bold text-slate-900 outline-none focus:border-amber-400"
+                >
+                  {creating && <option value="">(ผู้ใช้ใหม่)</option>}
+                  {users.map((u) => (
+                    <option key={u.id} value={u.id}>{u.name} · {u.id} · {u.isAdmin ? 'Admin' : u.isAgency ? 'Agency' : 'Sale'}</option>
+                  ))}
+                </select>
+                {canManageUsers && (
+                  <button type="button" onClick={startCreate} className="shrink-0 flex items-center gap-1.5 bg-slate-900 text-white px-3 py-2.5 rounded-xl font-bold text-xs hover:bg-slate-800">
+                    <Plus size={14} /> Add
+                  </button>
+                )}
+              </div>
+            </div>
             {/* mobile tabs */}
             <div className="flex lg:hidden gap-2 mb-4 overflow-x-auto">
               {TABS.map((tab) => <button key={tab.id} onClick={() => setActiveTab(tab.id)} className={`px-3 py-1.5 rounded-lg text-xs font-bold ${activeTab === tab.id ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600'}`}>{tab.label}</button>)}

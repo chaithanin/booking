@@ -97,12 +97,13 @@ scope `read:agency-users` · `updatedSince` (ISO — นับทั้งกา
 ```json
 { "ok": true, "version": "v1", "page": 1, "limit": 100, "total": 41, "pages": 1,
   "data": [ { "userId": "agency_a", "name": "Agency A", "agencyCode": "AG-0123", "active": true,
-              "updatedAt": "2026-12-10T08:00:00.000Z",
+              "status": "active", "suspendedAt": null, "updatedAt": "2026-12-10T08:00:00.000Z",
               "projects": [ { "key": "loveit", "code": "LOVEIT", "name": "Project LOVEIT", "status": "active" } ] } ] }
 ```
 
 - `projects` = สิทธิ์เอเจนซี่ที่ `active` เรียงตาม `key` · `key` คือคีย์สั้นในตารางสิทธิ์ (loveit, marina …) · `code` คือ `Project.code` ของ Booking — เป็น `null` ถ้าจับคู่กับโครงการในระบบไม่ได้ (ไม่เดารหัส)
-- บัญชีที่ถูกลบจะหายจากรายการ (Booking ไม่มีธงปิดบัญชี) — ผู้เรียกที่ซิงก์ต้องถือว่า "ไม่อยู่ในรายการเต็ม = ปิด" เมื่อดึงรายการเต็ม (ไม่ใส่ `updatedSince`)
+- `active` = `false` และ `status` = `"suspended"` เมื่อ Admin ระงับบัญชีชั่วคราว (`suspendedAt` = เวลาที่ระงับ) — บัญชีที่ถูกระงับล็อกอินไม่ได้ ข้อมูลอื่นยังอยู่ · การระงับ/เปิดคืนนับเป็นการแก้บัญชี จึงติดมากับ `updatedSince`
+- บัญชีที่ถูกลบจะหายจากรายการ — ผู้เรียกที่ซิงก์ต้องถือว่า "ไม่อยู่ในรายการเต็ม = ปิด" เมื่อดึงรายการเต็ม (ไม่ใส่ `updatedSince`)
 - ไม่ส่ง: รหัสผ่าน อีเมล เบอร์ ข้อมูลลูกค้า ใบเสนอราคา
 
 ### GET /agency-users/{userId}

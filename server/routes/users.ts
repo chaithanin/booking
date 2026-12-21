@@ -2,6 +2,8 @@ import { Router } from "express";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db";
 import { currentFlags, hashPassword, requireAdmin, requireAuth, requireFunction, userHasFunction, type AuthedRequest } from "../auth";
+import { forgetSuspension, normalizeSuspendReason, suspensionTargetError } from "../lib/suspension";
+import { buildAccountEvent, recordAgencyActivity } from "../lib/agencyActivity";
 import { READ_ONLY_FUNCTION } from "../lib/readOnly";
 import { FUNCTION_IDS } from "../../src/services/userPermission";
 import { normalizeAgencyCode } from "../lib/agencyUsers";
@@ -48,12 +50,14 @@ function sanitizeProjects(raw: unknown): Prisma.InputJsonValue {
   return out;
 }
 
-const publicUser = (u: { id: string; name: string; isAdmin: boolean; isAgency: boolean; agencyCode?: string | null }) => ({
+const publicUser = (u: { id: string; name: string; isAdmin: boolean; isAgency: boolean; agencyCode?: string | null; suspendedAt?: Date | null; suspendReason?: string | null }) => ({
   id: u.id,
   name: u.name,
   isAdmin: u.isAdmin,
   isAgency: u.isAgency,
   agencyCode: u.agencyCode ?? null,
+  suspendedAt: u.suspendedAt ? u.suspendedAt.toISOString() : null,
+  suspendReason: u.suspendReason ?? null,
 });
 
 /**
@@ -63,7 +67,7 @@ const publicUser = (u: { id: string; name: string; isAdmin: boolean; isAgency: b
 usersRouter.get("/api/users", requireAuth, async (req: AuthedRequest, res) => {
   const users = await prisma.user.findMany({ orderBy: { createdAt: "asc" } });
   const full = (await userHasFunction(req.user!, "admin.users")) || (await userHasFunction(req.user!, "admin.permissions"));
-  res.json({ status: "success", data: users.map((u) => (full ? publicUser(u) : (({ agencyCode: _omit, ...rest }) => ({ ...rest, isAdmin: false }))(publicUser(u)))) });
+  res.json({ status: "success", data: users.map((u) => (full ? publicUser(u) : (({ agencyCode: _omit, suspendedAt: _s, suspendReason: _r, ...rest }) => ({ ...rest, isAdmin: false }))(publicUser(u)))) });
 });
 
 /**
@@ -188,6 +192,46 @@ usersRouter.delete("/api/users/:id", requireFunction("admin.users"), async (req:
   } catch {
     res.status(404).json({ error: "User not found" });
   }
+});
+
+// ---------- ระงับ / เปิดคืนบัญชีเอเจนซี่ (C-01..C-07) ----------
+
+/**
+ * POST /api/users/:id/suspend { reason } — Admin เท่านั้น (อ่านธงจากฐานข้อมูล) ระงับได้เฉพาะบัญชีเอเจนซี่ล้วน
+ * บัญชีถูกเตะออกทันทีที่ instance นี้ และภายใน ~15 วินาทีที่ instance อื่น (lib/suspension) ข้อมูลอื่นไม่ถูกแตะ
+ */
+usersRouter.post("/api/users/:id/suspend", requireAdmin, async (req: AuthedRequest, res) => {
+  const id = String(req.params.id).trim().toLowerCase();
+  const reason = normalizeSuspendReason(req.body?.reason);
+  if (reason.ok === false) return res.status(400).json({ error: reason.error });
+  const target = await prisma.user.findUnique({ where: { id } });
+  const bad = suspensionTargetError(target, req.user!.uid, "suspend");
+  if (bad) return res.status(bad.status).json({ error: bad.error });
+  const now = new Date();
+  // updateMany + เงื่อนไข suspendedAt: null กันกดซ้อนกันสองคน (คนหลังได้ 409)
+  const { count } = await prisma.user.updateMany({ where: { id, suspendedAt: null }, data: { suspendedAt: now, suspendedBy: req.user!.uid, suspendReason: reason.value } });
+  if (!count) return res.status(409).json({ error: "Account is already suspended" });
+  forgetSuspension(id);
+  void recordAudit({ action: "user.suspend", actor: actorOf(req.user), req, targetType: "user", targetId: id, summary: `ระงับบัญชี ${id}`, meta: { reason: reason.value } });
+  void recordAgencyActivity(buildAccountEvent("agency.account_suspended", { uid: target!.id, name: target!.name, agencyCode: target!.agencyCode }, { id: req.user!.uid, name: req.user!.name }, reason.value, now));
+  const user = await prisma.user.findUnique({ where: { id } });
+  res.json({ status: "success", data: publicUser(user!) });
+});
+
+/** POST /api/users/:id/reactivate — Admin เท่านั้น ล้างการระงับ บัญชีล็อกอินได้ทันที */
+usersRouter.post("/api/users/:id/reactivate", requireAdmin, async (req: AuthedRequest, res) => {
+  const id = String(req.params.id).trim().toLowerCase();
+  const target = await prisma.user.findUnique({ where: { id } });
+  const bad = suspensionTargetError(target, req.user!.uid, "reactivate");
+  if (bad) return res.status(bad.status).json({ error: bad.error });
+  const now = new Date();
+  const { count } = await prisma.user.updateMany({ where: { id, suspendedAt: { not: null } }, data: { suspendedAt: null, suspendedBy: null, suspendReason: null } });
+  if (!count) return res.status(409).json({ error: "Account is not suspended" });
+  forgetSuspension(id);
+  void recordAudit({ action: "user.reactivate", actor: actorOf(req.user), req, targetType: "user", targetId: id, summary: `เปิดบัญชี ${id} คืน`, meta: { suspendedAt: target!.suspendedAt, reason: target!.suspendReason } });
+  void recordAgencyActivity(buildAccountEvent("agency.account_reactivated", { uid: target!.id, name: target!.name, agencyCode: target!.agencyCode }, { id: req.user!.uid, name: req.user!.name }, null, now));
+  const user = await prisma.user.findUnique({ where: { id } });
+  res.json({ status: "success", data: publicUser(user!) });
 });
 
 // ---------- per-user permissions ----------

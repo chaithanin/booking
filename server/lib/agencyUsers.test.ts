@@ -72,9 +72,15 @@ describe("agencyUserOut", () => {
     expect(agencyUserOut({ ...user, agencyCode: "  " }, perms, keyList, projects)).toBeNull();
   });
 
+  it("reports a suspended account as inactive with the time it was suspended (C-07)", () => {
+    expect(agencyUserOut(user, perms, keyList, projects)).toMatchObject({ active: true, status: "active", suspendedAt: null });
+    const at = t("2026-12-21T03:00:00Z");
+    expect(agencyUserOut({ ...user, suspendedAt: at }, perms, keyList, projects)).toMatchObject({ active: false, status: "suspended", suspendedAt: "2026-12-21T03:00:00.000Z" });
+  });
+
   it("carries nothing but what Agency Care needs", () => {
     const out = agencyUserOut(user, perms, keyList, projects)!;
-    expect(Object.keys(out).sort()).toEqual(["active", "agencyCode", "name", "projects", "updatedAt", "userId"]);
+    expect(Object.keys(out).sort()).toEqual(["active", "agencyCode", "name", "projects", "status", "suspendedAt", "updatedAt", "userId"]);
     expect(JSON.stringify(out)).not.toMatch(/password|hash|email|phone/i);
   });
 });

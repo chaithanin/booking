@@ -1,7 +1,7 @@
 import { toCanvas } from 'html-to-image';
 import { syncMyAgencyPermissions } from './services/agencyPermission';
 import { logDownload } from './services/activity';
-import { getToken, setToken, AUTH_EXPIRED_EVENT, SESSION_EXPIRED_MESSAGE, apiFetch } from './lib/apiClient';
+import { getToken, setToken, AUTH_EXPIRED_EVENT, SESSION_EXPIRED_MESSAGE, ACCOUNT_SUSPENDED_MESSAGE, apiFetch } from './lib/apiClient';
 import { useSearchParams } from 'react-router-dom';
 import React, { useState, useEffect, useCallback, useMemo, Suspense, lazy } from "react";
 import { Room, Project, RoomStatus, SaleUser } from "./types";
@@ -1170,11 +1170,13 @@ export default function App() {
   const openProjectPlan = (p: { name: string }) => { setPlanProjectName(p.name); setViewMode("project-plan"); };
   const [showLoginModal, setShowLoginModal] = useState(false);
   const [sessionExpired, setSessionExpired] = useState(false);
+  const [accountSuspended, setAccountSuspended] = useState(false);
   // โทเค็นหมดอายุ (7 วัน) / ไม่ถูกต้อง → เซิร์ฟเวอร์ตอบ 401: ออกจากระบบฝั่ง client แล้วเปิดหน้าล็อกอินพร้อมข้อความ
   React.useEffect(() => {
-    const onExpired = () => {
+    const onExpired = (e: Event) => {
       setSaleUser(null);
       setSessionExpired(true);
+      setAccountSuspended(!!(e as CustomEvent<{ suspended?: boolean }>).detail?.suspended);
       setShowLoginModal(true);
       resetRoomsCache();
       loadData();
@@ -2806,7 +2808,7 @@ export default function App() {
                 className="h-full w-full bg-slate-50 overflow-hidden"
               >
                 {/* หน้าเดียวรวมบัญชีผู้ใช้กับสิทธิ์ — แท็บ Account โผล่เฉพาะคนที่มีสิทธิ์ admin.users */}
-                <UserPermissionManager canManageUsers={hasPermission("admin.users")} />
+                <UserPermissionManager canManageUsers={hasPermission("admin.users")} canSuspend={!!saleUser?.isAdmin} />
               </motion.div>
             ) : viewMode === "agency-permissions" ? (
               <motion.div
@@ -3950,7 +3952,7 @@ export default function App() {
         {showLoginModal && (
           <LoginModal
             key="login-modal"
-            notice={sessionExpired ? t(SESSION_EXPIRED_MESSAGE) : undefined}
+            notice={sessionExpired ? t(accountSuspended ? ACCOUNT_SUSPENDED_MESSAGE : SESSION_EXPIRED_MESSAGE) : undefined}
             onClose={() => { setShowLoginModal(false); setSessionExpired(false); }}
             onLogin={(user) => {
               setSaleUser(user);

@@ -106,6 +106,10 @@ const TH: Record<string, string> = {
   'Authenticate': 'เข้าสู่ระบบ',
   'Invalid username or password': 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง',
   'Your session has expired. Please log in again.': 'เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่',
+  'This account is suspended. Please contact Agency Support.': 'บัญชีนี้ถูกระงับ กรุณาติดต่อ Agency Support',
+  'Suspended': 'ถูกระงับ',
+  'Suspend account': 'ระงับบัญชี',
+  'Reactivate account': 'เปิดบัญชีคืน',
 
   // change password
   'Current password': 'รหัสผ่านปัจจุบัน',

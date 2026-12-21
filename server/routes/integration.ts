@@ -66,7 +66,7 @@ const AGENCY_USER_LIMIT = 200;
 const agencyUserBase: Prisma.UserWhereInput = { isAgency: true, agencyCode: { not: null } };
 
 async function loadAgencyUsers(where: Prisma.UserWhereInput, skip: number, take: number) {
-  const users = await prisma.user.findMany({ where, orderBy: { id: "asc" }, skip, take, select: { id: true, name: true, agencyCode: true, updatedAt: true } });
+  const users = await prisma.user.findMany({ where, orderBy: { id: "asc" }, skip, take, select: { id: true, name: true, agencyCode: true, updatedAt: true, suspendedAt: true } });
   const ids = users.map((u) => u.id.toLowerCase());
   const [permissions, projects] = await Promise.all([
     ids.length ? prisma.agencyPermission.findMany({ where: { agencyId: { in: ids } }, select: { agencyId: true, projectId: true, status: true, updatedAt: true } }) : [],

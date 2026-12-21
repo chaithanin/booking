@@ -4,6 +4,9 @@ export const TOKEN_KEY = "app_token";
 /** ยิงเมื่อเซิร์ฟเวอร์ตอบ 401 ทั้งที่มีโทเค็น (หมดอายุ / secret เปลี่ยน) */
 export const AUTH_EXPIRED_EVENT = "booking:auth-expired";
 export const SESSION_EXPIRED_MESSAGE = "Your session has expired. Please log in again.";
+/** เซิร์ฟเวอร์ตอบ code นี้เมื่อบัญชีถูกระงับ (server/lib/suspension.ts) */
+export const ACCOUNT_SUSPENDED_CODE = "ACCOUNT_SUSPENDED";
+export const ACCOUNT_SUSPENDED_MESSAGE = "This account is suspended. Please contact Agency Support.";
 
 export const getToken = (): string => {
   try {
@@ -53,7 +56,8 @@ export async function apiFetch<T = any>(path: string, options: RequestInit = {})
       setToken(null);
       try { localStorage.removeItem("current_sale_user"); } catch { /* ignore */ }
       // แจ้งแอปให้ออกจากระบบทันที (state ผู้ใช้ยังค้างอยู่) และเปิดหน้าล็อกอิน
-      try { window.dispatchEvent(new CustomEvent(AUTH_EXPIRED_EVENT)); } catch { /* ignore */ }
+      // detail.suspended = บัญชีถูกระงับ (แสดงข้อความต่างจากหมดอายุ)
+      try { window.dispatchEvent(new CustomEvent(AUTH_EXPIRED_EVENT, { detail: { suspended: json?.code === ACCOUNT_SUSPENDED_CODE } })); } catch { /* ignore */ }
     }
     throw new ApiError(res.status, json?.error || json?.message || `Request failed (${res.status})`);
   }

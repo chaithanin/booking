@@ -3,6 +3,7 @@ import express from "express";
 import path from "node:path";
 import { prisma } from "./db";
 import { blockReadOnlyWrites, getBearer, jwtSecret, readToken } from "./auth";
+import { blockSuspendedAccounts } from "./lib/suspension";
 import { authRouter } from "./routes/auth";
 import { roomsRouter } from "./routes/rooms";
 import { roomAdminRouter } from "./routes/roomAdmin";
@@ -75,6 +76,7 @@ async function startServer() {
     next();
   });
 
+  app.use(blockSuspendedAccounts); // บัญชีที่ถูกระงับ: token เดิมใช้ไม่ได้ทุก endpoint ต้องอยู่ก่อน router ทุกตัว
   app.use(blockReadOnlyWrites);   // โหมดตรวจสอบ (Audit): ปฏิเสธทุกคำขอที่เขียนข้อมูล ต้องอยู่ก่อน router ทุกตัว
   app.use(authRouter);
   app.use(roomAdminRouter);

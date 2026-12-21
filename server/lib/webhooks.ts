@@ -1,7 +1,7 @@
 import { createHmac, randomUUID } from "node:crypto";
 import type { Prisma, PrismaClient, Room as DbRoom } from "@prisma/client";
 import { prisma } from "../db";
-import type { AgencyActivityEvent } from "./agencyActivity";
+import type { AgencyAccountEvent, AgencyActivityEvent } from "./agencyActivity";
 
 /**
  * Outbound webhooks → Agency Care (และระบบอื่นในอนาคต)
@@ -106,7 +106,7 @@ export function backoffMinutes(attempt: number): number {
 type Db = PrismaClient | Prisma.TransactionClient;
 
 /** ทุก event ที่ส่งผ่านคิวนี้ (สถานะห้อง + กิจกรรมเอเจนซี่) */
-export type OutboundEvent = BookingEvent | AgencyActivityEvent;
+export type OutboundEvent = BookingEvent | AgencyActivityEvent | AgencyAccountEvent;
 
 /** สร้างแถวคิวส่ง (เรียกใน transaction เดียวกับการเปลี่ยนสถานะได้) — ไม่ทำอะไรถ้ายังไม่ตั้งค่า webhook */
 export async function enqueueBookingEvent(db: Db, event: OutboundEvent): Promise<boolean> {

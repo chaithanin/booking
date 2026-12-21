@@ -2,6 +2,7 @@ import { Router } from "express";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "../db";
+import { actorOf, recordAudit } from "../lib/auditLog";
 import { requireFunction, type AuthedRequest } from "../auth";
 const requireAdmin = requireFunction("admin.integrations"); // ผู้ที่มีฟังก์ชัน Integrations (Admin ผ่านเสมอ)
 import { DEFAULT_SCOPES, INTEGRATION_SCOPES, generateKey, normalizeScopes, requireApiKey, type IntegrationRequest } from "../lib/integrationAuth";
@@ -241,23 +242,26 @@ integrationRouter.post("/api/admin/integration-keys", requireAdmin, async (req: 
   if (!scopes.length) return res.status(400).json({ error: "Choose at least one scope" });
   const gen = generateKey();
   const row = await prisma.integrationKey.create({ data: { name: parsed.data.name, prefix: gen.prefix, keyHash: gen.keyHash, scopes, createdBy: req.user ? req.user.name || req.user.uid : "" } });
+  void recordAudit({ action: "integration.key", actor: actorOf(req.user), req, targetType: "integration_key", targetId: row.id, summary: `สร้าง API key "${row.name}"`, meta: { event: "create", prefix: row.prefix, scopes } });
   res.status(201).json({ status: "success", key: gen.key, data: { id: row.id, name: row.name, prefix: row.prefix, scopes, enabled: true, createdAt: row.createdAt.toISOString() } });
 });
 
-integrationRouter.patch("/api/admin/integration-keys/:id", requireAdmin, async (req, res) => {
+integrationRouter.patch("/api/admin/integration-keys/:id", requireAdmin, async (req: AuthedRequest, res) => {
   const row = await prisma.integrationKey.findUnique({ where: { id: String(req.params.id) } });
   if (!row) return res.status(404).json({ error: "Key not found" });
   const parsed = z.object({ name: z.string().trim().min(1).max(80).optional(), scopes: z.array(z.string()).optional(), enabled: z.boolean().optional() }).safeParse(req.body ?? {});
   if (!parsed.success) return res.status(400).json({ error: "Invalid input" });
   const b = parsed.data;
   const updated = await prisma.integrationKey.update({ where: { id: row.id }, data: { ...(b.name !== undefined ? { name: b.name } : {}), ...(b.scopes !== undefined ? { scopes: normalizeScopes(b.scopes) } : {}), ...(b.enabled !== undefined ? { enabled: b.enabled } : {}) } });
+  void recordAudit({ action: "integration.key", actor: actorOf(req.user), req, targetType: "integration_key", targetId: updated.id, summary: `แก้ไข API key "${updated.name}"`, meta: { event: "update", changed: Object.keys(b), enabled: updated.enabled } });
   res.json({ status: "success", data: { id: updated.id, name: updated.name, scopes: normalizeScopes(updated.scopes), enabled: updated.enabled && !updated.revokedAt } });
 });
 
 /** เพิกถอนคีย์ (ใช้ต่อไม่ได้ทันที) */
-integrationRouter.delete("/api/admin/integration-keys/:id", requireAdmin, async (req, res) => {
+integrationRouter.delete("/api/admin/integration-keys/:id", requireAdmin, async (req: AuthedRequest, res) => {
   const row = await prisma.integrationKey.findUnique({ where: { id: String(req.params.id) } });
   if (!row) return res.status(404).json({ error: "Key not found" });
   await prisma.integrationKey.update({ where: { id: row.id }, data: { enabled: false, revokedAt: new Date() } });
+  void recordAudit({ action: "integration.key", actor: actorOf(req.user), req, targetType: "integration_key", targetId: row.id, summary: `เพิกถอน API key "${row.name}"`, meta: { event: "revoke", prefix: row.prefix } });
   res.json({ status: "success" });
 });

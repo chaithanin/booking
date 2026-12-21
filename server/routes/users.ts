@@ -5,6 +5,7 @@ import { currentFlags, hashPassword, requireAdmin, requireAuth, requireFunction,
 import { READ_ONLY_FUNCTION } from "../lib/readOnly";
 import { FUNCTION_IDS } from "../../src/services/userPermission";
 import { normalizeAgencyCode } from "../lib/agencyUsers";
+import { actorOf, recordAudit } from "../lib/auditLog";
 
 export const usersRouter = Router();
 
@@ -107,6 +108,8 @@ usersRouter.put("/api/users", requireFunction("admin.users"), async (req: Authed
     }
   }
 
+  const before = new Map((await prisma.user.findMany({ select: { id: true, isAdmin: true, isAgency: true, agencyCode: true } })).map((u) => [u.id, u]));
+  const passwordSet = new Set<string>();
   const ids: string[] = [];
   await prisma.$transaction(async (tx) => {
     for (const raw of list) {
@@ -125,6 +128,7 @@ usersRouter.put("/api/users", requireFunction("admin.users"), async (req: Authed
         ...(codes.has(id) ? { agencyCode: codes.get(id) } : {}),
         ...(password ? { passwordHash: hashPassword(password) } : {}),
       };
+      if (password) passwordSet.add(id);
       if (existing) {
         await tx.user.update({ where: { id }, data });
       } else {
@@ -135,6 +139,24 @@ usersRouter.put("/api/users", requireFunction("admin.users"), async (req: Authed
   });
 
   const users = await prisma.user.findMany({ orderBy: { createdAt: "asc" } });
+  // บันทึกเฉพาะส่วนที่เปลี่ยนจริง (หน้าจอส่งรายชื่อทั้งชุดกลับมาทุกครั้ง)
+  const after = new Map(users.map((u) => [u.id, u]));
+  const created = users.filter((u) => !before.has(u.id)).map((u) => u.id);
+  const removed = [...before.keys()].filter((id) => !after.has(id));
+  const flagChanges = users
+    .filter((u) => before.has(u.id) && (before.get(u.id)!.isAdmin !== u.isAdmin || before.get(u.id)!.isAgency !== u.isAgency || (before.get(u.id)!.agencyCode ?? null) !== (u.agencyCode ?? null)))
+    .map((u) => ({ id: u.id, isAdmin: u.isAdmin, isAgency: u.isAgency, agencyCode: u.agencyCode }));
+  const passwordChanged = [...passwordSet].filter((id) => before.has(id));
+  if (created.length || removed.length || flagChanges.length || passwordChanged.length) {
+    void recordAudit({
+      action: "user.sync",
+      actor: actorOf(req.user),
+      req,
+      targetType: "user",
+      summary: `บันทึกผู้ใช้: เพิ่ม ${created.length}, ลบ ${removed.length}, เปลี่ยนสิทธิ์/ธง ${flagChanges.length}, ตั้งรหัสผ่านใหม่ ${passwordChanged.length}`,
+      meta: { created, removed, flagChanges, passwordChanged },
+    });
+  }
   res.json({ status: "success", data: users.map(publicUser) });
 });
 
@@ -152,6 +174,7 @@ usersRouter.post("/api/users", requireFunction("admin.users"), async (req: Authe
   const user = await prisma.user.create({
     data: { id, name, passwordHash: hashPassword(password), isAdmin: !!req.body?.isAdmin, isAgency: !!req.body?.isAgency, agencyCode: code.value },
   });
+  void recordAudit({ action: "user.create", actor: actorOf(req.user), req, targetType: "user", targetId: user.id, summary: `สร้างผู้ใช้ ${user.id}`, meta: { isAdmin: user.isAdmin, isAgency: user.isAgency, agencyCode: user.agencyCode } });
   res.status(201).json({ status: "success", data: publicUser(user) });
 });
 
@@ -160,6 +183,7 @@ usersRouter.delete("/api/users/:id", requireFunction("admin.users"), async (req:
   if (id === req.user!.uid) return res.status(400).json({ error: "Cannot delete yourself" });
   try {
     await prisma.user.delete({ where: { id } });
+    void recordAudit({ action: "user.delete", actor: actorOf(req.user), req, targetType: "user", targetId: id, summary: `ลบผู้ใช้ ${id}` });
     res.json({ status: "success" });
   } catch {
     res.status(404).json({ error: "User not found" });
@@ -176,7 +200,7 @@ usersRouter.get("/api/users/:id/permissions", requireAuth, async (req: AuthedReq
   res.json({ status: "success", data: perm ? { user_id: id, projects: perm.projects, functions: perm.functions } : null });
 });
 
-usersRouter.put("/api/users/:id/permissions", requireFunction("admin.permissions"), async (req, res) => {
+usersRouter.put("/api/users/:id/permissions", requireFunction("admin.permissions"), async (req: AuthedRequest, res) => {
   const id = String(req.params.id);
   if (!(await prisma.user.findUnique({ where: { id } }))) return res.status(404).json({ error: "User not found" });
   const projects = sanitizeProjects(req.body?.projects);
@@ -186,10 +210,11 @@ usersRouter.put("/api/users/:id/permissions", requireFunction("admin.permissions
     update: { projects, functions },
     create: { userId: id, projects, functions },
   });
+  void recordAudit({ action: "permission.update", actor: actorOf(req.user), req, targetType: "user", targetId: id, summary: `แก้ไขสิทธิ์ผู้ใช้ ${id}`, meta: { projects: perm.projects, functions: perm.functions } });
   res.json({ status: "success", data: { user_id: id, projects: perm.projects, functions: perm.functions } });
 });
 
-usersRouter.put("/api/users/permissions/bulk", requireFunction("admin.permissions"), async (req, res) => {
+usersRouter.put("/api/users/permissions/bulk", requireFunction("admin.permissions"), async (req: AuthedRequest, res) => {
   const userIds = Array.isArray(req.body?.userIds) ? (req.body.userIds as string[]) : null;
   if (!userIds) return res.status(400).json({ error: "userIds must be an array" });
   const projects = sanitizeProjects(req.body?.permissions?.projects);
@@ -204,6 +229,7 @@ usersRouter.put("/api/users/permissions/bulk", requireFunction("admin.permission
     });
     updated.push({ user_id: id, projects: perm.projects, functions: perm.functions });
   }
+  void recordAudit({ action: "permission.update", actor: actorOf(req.user), req, targetType: "user", targetId: updated.map((u) => u.user_id).join(", "), summary: `แก้ไขสิทธิ์ผู้ใช้หลายคน (${updated.length} คน)`, meta: { users: updated.map((u) => u.user_id), projects, functions } });
   res.json({ status: "success", message: `Updated permissions for ${updated.length} users`, data: updated });
 });
 
@@ -229,13 +255,15 @@ usersRouter.post("/api/admin/permission-templates", canManagePermissions, async 
     update: { description, functions, projects },
     create: { name, description, functions, projects, createdBy: req.user?.uid ?? "" },
   });
+  void recordAudit({ action: "permission.template", actor: actorOf(req.user), req, targetType: "permission_template", targetId: row.id, summary: `บันทึก template สิทธิ์ "${row.name}"`, meta: { event: "upsert", functions, projects } });
   res.status(201).json({ status: "success", data: { id: row.id, name: row.name, description: row.description, projects: row.projects, functions: row.functions } });
 });
 
-usersRouter.delete("/api/admin/permission-templates/:id", canManagePermissions, async (req, res) => {
+usersRouter.delete("/api/admin/permission-templates/:id", canManagePermissions, async (req: AuthedRequest, res) => {
   const id = String(req.params.id);
   const existing = await prisma.permissionTemplate.findUnique({ where: { id } });
   if (!existing) return res.status(404).json({ error: "Template not found" });
   await prisma.permissionTemplate.delete({ where: { id } });
+  void recordAudit({ action: "permission.template", actor: actorOf(req.user), req, targetType: "permission_template", targetId: id, summary: `ลบ template สิทธิ์ "${existing.name}"`, meta: { event: "delete" } });
   res.json({ status: "success" });
 });

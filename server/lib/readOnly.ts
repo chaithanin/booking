@@ -18,7 +18,8 @@ const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
  * เปลี่ยนรหัสผ่านก็ให้ผ่าน เพราะแก้ได้แค่รหัสผ่านของตัวเองและต้องยืนยันรหัสเดิม
  * ไม่ใช่ข้อมูลในระบบ และการห้ามหมุนรหัสผ่านตัวเองเป็นความเสี่ยงมากกว่าประโยชน์
  */
-const ALWAYS_ALLOWED = [/^\/api\/auth\/(login|logout|refresh|change-password)\/?$/i];
+// /api/audit/download แค่เพิ่มแถว audit ของผู้เรียกเอง — บัญชีโหมดตรวจสอบดาวน์โหลดได้ ต้องถูกบันทึกด้วย (ไม่ใช่การแก้ข้อมูลธุรกิจ)
+const ALWAYS_ALLOWED = [/^\/api\/auth\/(login|logout|refresh|change-password)\/?$/i, /^\/api\/audit\/download\/?$/i];
 
 /** คำขอนี้เข้าข่ายต้องถูกบล็อกในโหมดตรวจสอบหรือไม่ (ยังไม่ดูว่าผู้ใช้เป็นใคร) */
 export function isReadOnlyBlocked(method: string, path: string): boolean {

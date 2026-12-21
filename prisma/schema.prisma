@@ -365,3 +365,28 @@ model IntegrationKey {
 
   @@index([enabled])
 }
+
+/// Audit log กลาง: ใครทำอะไรเมื่อไรจากที่ไหน (login, ใบเสนอราคา, ดาวน์โหลด, งานผู้ดูแล ฯลฯ) — เขียนอย่างเดียว ไม่มี API ลบ
+model AuditLog {
+  id         String   @id @default(cuid())
+  createdAt  DateTime @default(now())
+  /// รหัสเหตุการณ์ เช่น auth.login, quotation.create, download.pricelist
+  action     String
+  /// success | failure | denied
+  outcome    String   @default("success")
+  userId     String   @default("")
+  userName   String   @default("")
+  isAdmin    Boolean  @default(false)
+  isAgency   Boolean  @default(false)
+  ip         String   @default("")
+  userAgent  String   @default("")
+  project    String   @default("")
+  targetType String   @default("")
+  targetId   String   @default("")
+  summary    String   @default("")
+  meta       Json?
+
+  @@index([createdAt])
+  @@index([action, createdAt])
+  @@index([userId, createdAt])
+}

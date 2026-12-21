@@ -2,6 +2,7 @@ import { Router } from "express";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db";
 import { currentFlags, requireAuth, requireFunction, userHasFunction, type AuthedRequest } from "../auth";
+import { actorOf, recordAudit } from "../lib/auditLog";
 import { checkRoomAvailableInMango, mangoCheckMode } from "../lib/mangoAvailability";
 import { approvedDiscountOf, parseDiscountFromRemark, quotaCode, requestedDiscountOf, usedQuotationNoOf } from "../../src/lib/quotation";
 import {
@@ -213,6 +214,16 @@ quotationsRouter.post("/api/quotations", requireFunction("quotation.create"), as
     q = await prisma.quotation.create({ data: quotationData });
   }
   res.status(201).json({ status: "success", data: toClient(q) });
+  void recordAudit({
+    action: "quotation.create",
+    actor: actorOf(user),
+    req,
+    project: q.project,
+    targetType: "quotation",
+    targetId: q.quotationNo,
+    summary: `ออกใบเสนอราคา ${q.quotationNo} ห้อง ${q.unit} (${q.quota})`,
+    meta: { unit: q.unit, quota: q.quota, customerName: q.contactName, agency: q.agency, discount, discountRequestId: approvedRequest?.id ?? null },
+  });
 
   // BK-08: แจ้ง Agency Care ว่าเอเจนซี่ออกใบเสนอราคา (หลังตอบผู้ใช้แล้ว ส่งไม่ได้ก็ไม่กระทบ)
   if (isAgencyOnly) {
@@ -293,6 +304,16 @@ quotationsRouter.post("/api/quotation-requests", requireFunction("quotation.crea
   };
   const row = await prisma.quotationRequest.create({ data: { id, status: "pending", data: data as Prisma.InputJsonValue } });
   res.status(201).json({ status: "success", data: requestToClient(row) });
+  void recordAudit({
+    action: "quotation.request",
+    actor: actorOf(user),
+    req,
+    project: String(body.project ?? pdf.Project ?? ""),
+    targetType: "quotation_request",
+    targetId: id,
+    summary: requestedDiscount > 0 ? `ขออนุมัติส่วนลด ${requestedDiscount}% (${id})` : `ส่งคำขออนุมัติใบเสนอราคา (${id})`,
+    meta: { room: String(body.room ?? pdf.Unit ?? ""), quota, requestedDiscount, customerName: String(body.customerName ?? pdf.ContactName ?? "") },
+  });
 
   // BK-08: แจ้ง Agency Care ว่ามีคำขอส่วนลดใหม่ (AC-01 แจ้งเตือนฝั่งโน้น)
   if (isAgencyOnly && requestedDiscount > 0) {
@@ -340,5 +361,15 @@ quotationsRouter.put("/api/quotation-requests/:id/status", requireFunction("quot
   const updated = await prisma.quotationRequest.updateMany({ where: { id, updatedAt: row.updatedAt }, data: { status, data: data as Prisma.InputJsonValue } });
   if (updated.count !== 1) return res.status(409).json({ error: "คำขอนี้ถูกแก้ไขพร้อมกันจากที่อื่น กรุณาโหลดใหม่", code: "REQUEST_CHANGED" });
   const fresh = await prisma.quotationRequest.findUnique({ where: { id } });
+  void recordAudit({
+    action: "quotation.decision",
+    actor: actorOf(user),
+    req,
+    project: String(current.project ?? ""),
+    targetType: "quotation_request",
+    targetId: id,
+    summary: `ตั้งสถานะคำขอ ${id} เป็น ${status}`,
+    meta: { from: row.status, to: status, approvedDiscount: resolved.value, reason },
+  });
   res.json({ status: "success", data: fresh ? requestToClient(fresh) : { ...data, id } });
 });

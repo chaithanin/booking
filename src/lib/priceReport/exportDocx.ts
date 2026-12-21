@@ -41,7 +41,7 @@ export async function buildPriceReportDocx(report: PriceReport, meta: ReportMeta
   const priceTable = (f: FloorReport, W: number[]) => {
     const TW = W.reduce((a, b) => a + b, 0);
     const head: [string, (typeof AlignmentType)[keyof typeof AlignmentType]][] = [
-      ['Unit', AlignmentType.CENTER], ['m²', AlignmentType.CENTER], ['Type', AlignmentType.LEFT], ['TQ (THB)', AlignmentType.RIGHT], ['FQ (THB)', AlignmentType.RIGHT],
+      [f.project.unitLabel, AlignmentType.CENTER], [f.sizeUnit, AlignmentType.CENTER], ['Type', AlignmentType.LEFT], ['TQ (THB)', AlignmentType.RIGHT], ['FQ (THB)', AlignmentType.RIGHT],
     ];
     const rows = [
       new TableRow({
@@ -80,7 +80,7 @@ export async function buildPriceReportDocx(report: PriceReport, meta: ReportMeta
     const W = f.decimals ? [900, 700, 1480, 1960, 1960] : [940, 720, 1540, 1720, 1720];
     const TW = W.reduce((a, b) => a + b, 0);
     const RW = PAGE - TW;
-    body.push(new Paragraph({ heading: HeadingLevel.HEADING_1, pageBreakBefore: body.length > 0, children: [new TextRun({ text: `Building ${f.building} – Floor ${f.floor}` })] }));
+    body.push(new Paragraph({ heading: HeadingLevel.HEADING_1, pageBreakBefore: body.length > 0, children: [new TextRun({ text: f.title })] }));
 
     const right: InstanceType<typeof Paragraph>[] = [];
     const canvas = await renderFloorPlan(f, 2400);
@@ -92,18 +92,21 @@ export async function buildPriceReportDocx(report: PriceReport, meta: ReportMeta
           type: 'jpg',
           data: await canvasToJpeg(canvas),
           transformation: { width: iw, height: ih },
-          altText: { title: `Building ${f.building} Floor ${f.floor}`, name: `plan-${f.building}${f.floor}`, description: `Building ${f.building} Floor ${f.floor} plan with TQ and FQ prices or sold status` },
+          altText: { title: f.title, name: `plan-${f.building}${f.floor}`, description: f.plan ? `${f.title} plan with TQ and FQ prices or sold status` : `${f.title} plan` },
         })], AlignmentType.CENTER),
       );
     }
-    right.push(
+    const LS = canvas ? 20 : 16; // ใต้ตาราง (ไม่มีผัง) พื้นที่แคบ ใช้ตัวเล็กลงให้พอดีบรรทัดเดียว
+    const legendParas: InstanceType<typeof Paragraph>[] = [
       P([
-        R('TQ', { bold: true, color: C.teal }), R(' = Thai Quota price     '),
-        R('FQ', { bold: true, color: C.brown }), R(' = Foreign Quota price     '),
-        R('SOLD', { bold: true, color: C.soldRed }), R(` = Unit sold${f.decimals ? '     Prices on the plan are rounded to the nearest baht' : ''}`),
+        R('TQ', { bold: true, color: C.teal, size: LS }), R(' = Thai Quota price   ', { size: LS }),
+        R('FQ', { bold: true, color: C.brown, size: LS }), R(' = Foreign Quota price   ', { size: LS }),
+        R('SOLD', { bold: true, color: C.soldRed, size: LS }), R(` = Unit sold${f.decimals && f.plan ? '     Prices on the plan are rounded to the nearest baht' : ''}`, { size: LS }),
       ], AlignmentType.CENTER, 160),
-    );
-    for (const n of floorNotes(f)) right.push(P([R(n)], AlignmentType.CENTER, 80));
+    ];
+    for (const n of floorNotes(f)) legendParas.push(P([R(n)], AlignmentType.CENTER, 80));
+    // ไม่มีผัง: คำอธิบายอยู่ใต้ตารางแทนคอลัมน์ขวา
+    if (canvas) right.push(...legendParas);
 
     body.push(
       new Table({
@@ -115,8 +118,8 @@ export async function buildPriceReportDocx(report: PriceReport, meta: ReportMeta
           new TableRow({
             cantSplit: true,
             children: [
-              new TableCell({ width: { size: TW, type: WidthType.DXA }, borders: NB, margins: { left: 0, right: 0, top: 0, bottom: 0 }, children: [priceTable(f, W), new Paragraph({ spacing: { line: 20, lineRule: 'exact' }, children: [] })] }),
-              new TableCell({ width: { size: RW, type: WidthType.DXA }, borders: NB, margins: { left: 240, right: 0, top: 0, bottom: 0 }, verticalAlign: VerticalAlign.CENTER, children: right }),
+              new TableCell({ width: { size: TW, type: WidthType.DXA }, borders: NB, margins: { left: 0, right: 0, top: 0, bottom: 0 }, children: [priceTable(f, W), new Paragraph({ spacing: { line: 20, lineRule: 'exact' }, children: [] }), ...(canvas ? [] : legendParas)] }),
+              new TableCell({ width: { size: RW, type: WidthType.DXA }, borders: NB, margins: { left: 240, right: 0, top: 0, bottom: 0 }, verticalAlign: VerticalAlign.CENTER, children: right.length ? right : [new Paragraph({ children: [] })] }),
             ],
           }),
         ],
@@ -126,7 +129,7 @@ export async function buildPriceReportDocx(report: PriceReport, meta: ReportMeta
     onProgress?.(++done, report.floors.length);
   }
 
-  const logo = new Uint8Array(await (await fetch('/price-report/logo.png')).arrayBuffer());
+  const logo = new Uint8Array(await (await fetch(report.project.logo)).arrayBuffer());
   const tabs = [{ type: TabStopType.RIGHT, position: PAGE }];
   const doc = new Document({
     title: reportFileName(meta).replace(/\.\w+$/, ''),
@@ -146,8 +149,8 @@ export async function buildPriceReportDocx(report: PriceReport, meta: ReportMeta
               new Paragraph({
                 tabStops: tabs,
                 children: [
-                  new ImageRun({ type: 'png', data: logo, transformation: { width: 106, height: 64 }, altText: { title: 'Logo', name: 'logo', description: 'Love It Wongamat Beach Pattaya' } }),
-                  R('\t'), R('Price Comparison by Floor', { size: 22, bold: true }), R(`   ${reportHeaderDate(meta)}`, { size: 22, color: '555555' }),
+                  new ImageRun({ type: report.project.logoType, data: logo, transformation: { width: Math.round(64 * report.project.logoAspect), height: 64 }, altText: { title: 'Logo', name: 'logo', description: report.project.name } }),
+                  R('\t'), R(report.project.reportTitle, { size: 22, bold: true }), R(`   ${reportHeaderDate(meta)}`, { size: 22, color: '555555' }),
                 ],
               }),
             ],

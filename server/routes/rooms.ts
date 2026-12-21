@@ -8,6 +8,7 @@ import { FQ_LIMIT_PERCENT, HOLD_STATUSES, INACTIVE_NOTE, ROOM_STATUSES, canonica
 import { buildingResolver, renameRoomsInShapes, type PlanShape } from "../lib/projects";
 import { scopeRooms, type AgencyScope, type ProjectScope, type UnitVisibility } from "../lib/roomScope";
 import { clientIp } from "../lib/rateLimit";
+import { actorOf, recordAudit } from "../lib/auditLog";
 
 export const roomsRouter = Router();
 
@@ -219,6 +220,7 @@ roomsRouter.post("/api/rooms/update", requireAuth, async (req: AuthedRequest, re
   }
   const scope = await scopeOptionsFor(user);
 
+  let prevStatus = "";
   try {
     const result = await prisma.$transaction(async (tx) => {
       // หา candidate ห้อง (รหัสห้องอาจซ้ำข้ามโครงการ จึงใช้ project/building ช่วยเลือก)
@@ -231,6 +233,7 @@ roomsRouter.post("/api/rooms/update", requireAuth, async (req: AuthedRequest, re
       // ล็อกแถวเพื่อกัน race condition
       await tx.$queryRaw`SELECT id FROM "Room" WHERE id = ${room.id} FOR UPDATE`;
       const fresh = await tx.room.findUniqueOrThrow({ where: { id: room.id } });
+      prevStatus = fresh.status;
 
       // แก้ได้เฉพาะห้องที่อยู่ในขอบเขตของตัวเอง ไม่งั้นเรียก API ตรงข้ามโครงการได้
       if (scopeRooms([toClientRoom(fresh)], scope).length === 0) {
@@ -329,6 +332,17 @@ roomsRouter.post("/api/rooms/update", requireAuth, async (req: AuthedRequest, re
     });
 
     scheduleDelivery();
+    const statusChanged = prevStatus !== result.status;
+    void recordAudit({
+      action: statusChanged ? "room.status_change" : "room.update",
+      actor: actorOf(user),
+      req,
+      project: result.project,
+      targetType: "room",
+      targetId: result.room,
+      summary: statusChanged ? `ห้อง ${result.room}: ${prevStatus} → ${result.status}` : `แก้ไขข้อมูลห้อง ${result.room}`,
+      meta: { from: prevStatus, to: result.status, quota: result.quota, customer: result.customer, agency: result.agency, sale: result.sale },
+    });
     res.json({ status: "success", data: toClientRoom(result) });
   } catch (e) {
     const err = e as Error & { status?: number };
@@ -500,6 +514,15 @@ roomsRouter.post("/api/admin/rooms/import", requireFunction("room.import_export"
   );
 
   const normalizedNames = await normalizeProjectNames();
+  void recordAudit({
+    action: "room.import",
+    actor: actorOf(req.user),
+    req,
+    targetType: "project",
+    targetId: [...new Set(normalized.map((r) => r.project))].slice(0, 10).join(", "),
+    summary: `Import ห้อง (${mode}): สร้าง ${created}, แก้ ${updated}, ลบ ${deleted}, ข้าม ${skipped}`,
+    meta: { mode, created, updated, deleted, skipped, total: normalized.length },
+  });
   res.json({ status: "success", created, updated, deleted, skipped, prefixed: disambiguated.renamed.length, prefixes: disambiguated.prefixes, total: normalized.length, ...normalizedNames });
 });
 
@@ -531,7 +554,7 @@ async function syncPlanShapesAfterRename(
   return changed;
 }
 
-roomsRouter.put("/api/admin/rooms/:id", requireAdmin, async (req, res) => {
+roomsRouter.put("/api/admin/rooms/:id", requireAdmin, async (req: AuthedRequest, res) => {
   const id = String(req.params.id);
   const body = (req.body ?? {}) as Record<string, unknown>;
   const existing = await prisma.room.findUnique({ where: { id } });
@@ -556,6 +579,16 @@ roomsRouter.put("/api/admin/rooms/:id", requireAdmin, async (req, res) => {
   );
   try {
     const room = await prisma.room.update({ where: { id }, data });
+    void recordAudit({
+      action: "room.update",
+      actor: actorOf(req.user),
+      req,
+      project: room.project,
+      targetType: "room",
+      targetId: room.room,
+      summary: `แก้ไขห้อง ${room.room} (Admin): ${Object.keys(data).join(", ")}`,
+      meta: { fields: Object.keys(data), statusFrom: existing.status, statusTo: room.status },
+    });
     // เปลี่ยนเลขห้องแล้วต้องตามไปแก้กรอบบนแปลนด้วย ไม่งั้นกรอบจะหลุดจากห้องเงียบๆ
     const plansFixed = room.room !== existing.room
       ? await syncPlanShapesAfterRename(prisma, room.project, new Map([[existing.room.trim().toUpperCase(), room.room]]))
@@ -570,6 +603,7 @@ roomsRouter.delete("/api/admin/rooms/:id", requireFunction("room.delete"), async
   try {
     const room = await prisma.room.delete({ where: { id: String(req.params.id) } });
     console.log(`[rooms] deleted ${room.project} ${room.room} by ${req.user?.uid}`);
+    void recordAudit({ action: "room.delete", actor: actorOf(req.user), req, project: room.project, targetType: "room", targetId: room.room, summary: `ลบห้อง ${room.room}`, meta: { status: room.status } });
     res.json({ status: "success" });
   } catch {
     res.status(404).json({ error: "Room not found" });
@@ -593,6 +627,7 @@ roomsRouter.delete("/api/admin/rooms/project/:name", requireAdmin, requireFuncti
   if (names.length === 0) return res.status(404).json({ error: "Project not found" });
   const result = await prisma.room.deleteMany({ where: { project: { in: names } } });
   console.log(JSON.stringify({ severity: "WARNING", message: `[rooms] deleted ALL ${result.count} rooms of ${names.join(" / ")} by ${req.user?.uid}` }));
+  void recordAudit({ action: "room.delete", actor: actorOf(req.user), req, project: names.join(" / "), targetType: "project", targetId: target, summary: `ลบห้องทั้งโครงการ ${target} (${result.count} ห้อง)`, meta: { deleted: result.count, projects: names } });
   res.json({ status: "success", deleted: result.count, projects: names });
 });
 
@@ -648,6 +683,7 @@ roomsRouter.post("/api/admin/rooms/renumber", requireFunction("room.edit"), asyn
   );
 
   console.log(JSON.stringify({ severity: "NOTICE", message: `[rooms] renumbered ${plan.renames.length} rooms of ${rooms[0].project} by ${user.uid} (${plansFixed} floor plans updated)` }));
+  void recordAudit({ action: "room.update", actor: actorOf(user), req, project: rooms[0].project, targetType: "project", targetId: rooms[0].project, summary: `เปลี่ยนรหัสห้อง ${plan.renames.length} ห้อง`, meta: { renamed: plan.renames.length, plansFixed } });
   res.json({ status: "success", renamed: plan.renames.length, plansFixed, ...summary });
 });
 

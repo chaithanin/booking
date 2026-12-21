@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { prisma } from "../db";
 import { requireAuth, type AuthedRequest } from "../auth";
+import { actorOf, recordAudit } from "../lib/auditLog";
 import { RateLimiter } from "../lib/rateLimit";
 import { signTicket, ssoConfig, ssoRedirectUrl } from "../lib/ssoTicket";
 
@@ -34,6 +35,7 @@ ssoRouter.post("/api/sso/agency-care/ticket", requireAuth, async (req: AuthedReq
 
   const { ticket, claims } = signTicket({ sub: row.id, agencyCode }, { privateKeyPem: cfg.privateKeyPem, kid: cfg.kid });
   // บันทึกว่าใครขอ (ไม่บันทึกตั๋ว) — ใช้ตรวจย้อนหลังคู่กับฝั่ง Agency Care ที่บันทึกการแลกตั๋วด้วย jti เดียวกัน
+  void recordAudit({ action: "auth.sso_ticket", actor: actorOf(req.user), req, targetType: "agency", targetId: agencyCode, summary: "ขอเข้า Agency Care ผ่าน SSO", meta: { jti: claims.jti } });
   console.log(JSON.stringify({ severity: "NOTICE", message: "sso ticket issued", user: row.id, agencyCode, jti: claims.jti }));
   res.setHeader("Cache-Control", "no-store");
   res.json({ ticket, expiresAt: new Date(claims.exp * 1000).toISOString(), redirectUrl: ssoRedirectUrl(cfg.targetUrl, ticket) });

@@ -21,6 +21,12 @@ describe("isReadOnlyBlocked", () => {
     expect(isReadOnlyBlocked("POST", "/api/auth/change-password/")).toBe(false);
   });
 
+  it("ยังแจ้ง audit การดาวน์โหลดของตัวเองได้ แต่เส้นทางอื่นใต้ /api/audit ยังถูกบล็อก", () => {
+    expect(isReadOnlyBlocked("POST", "/api/audit/download")).toBe(false);
+    expect(isReadOnlyBlocked("POST", "/api/audit/download/")).toBe(false);
+    expect(isReadOnlyBlocked("POST", "/api/audit/download/x")).toBe(true);
+  });
+
   it("ไม่หลุดจากเส้นทางที่แค่ขึ้นต้นเหมือนกัน", () => {
     expect(isReadOnlyBlocked("POST", "/api/auth/login/steal")).toBe(true);
     expect(isReadOnlyBlocked("DELETE", "/api/users/u1")).toBe(true);

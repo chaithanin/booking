@@ -1,5 +1,6 @@
 import { toCanvas } from 'html-to-image';
 import { syncMyAgencyPermissions } from './services/agencyPermission';
+import { logDownload } from './services/activity';
 import { getToken, setToken, AUTH_EXPIRED_EVENT, SESSION_EXPIRED_MESSAGE, apiFetch } from './lib/apiClient';
 import { useSearchParams } from 'react-router-dom';
 import React, { useState, useEffect, useCallback, useMemo, Suspense, lazy } from "react";
@@ -84,7 +85,8 @@ import { Compass, FolderKanban, Eye, ShieldCheck } from "lucide-react";
 import { ProjectManagement } from "./components/projects/ProjectManagement";
 import { ProjectPlanView } from "./components/projects/ProjectPlanView";
 import { IntegrationKeys } from "./components/IntegrationKeys";
-import { KeyRound } from "lucide-react";
+import { AuditLogViewer } from "./components/AuditLogViewer";
+import { KeyRound, ScrollText } from "lucide-react";
 import MaterialsRequisitionButton from "./components/MaterialsRequisitionButton";
 import { listPublicProjects, type ProjectSummary } from "./services/projects";
 import { motion, AnimatePresence } from "motion/react";
@@ -2255,6 +2257,19 @@ export default function App() {
                                 </button>
                               )}
 
+                              {saleUser && hasPermission("admin.audit") && (
+                                <button
+                                  onClick={() => { setViewMode("audit-log"); setIsHeaderMenuOpen(false); }}
+                                  className={cn(
+                                    "px-4 py-2 text-left text-xs font-bold font-display hover:bg-slate-50 flex items-center gap-2 w-full",
+                                    viewMode === "audit-log" ? "bg-slate-50 text-slate-900" : "text-slate-700"
+                                  )}
+                                >
+                                  <ScrollText size={14} className={viewMode === "audit-log" ? "text-[#c9a84c]" : "text-slate-400"} />
+                                  {t("Audit Log")}
+                                </button>
+                              )}
+
                               {saleUser && hasPermission("quotation.approve") && (
                               <button
                                 onClick={() => { setViewMode("quotation-approvals"); setIsHeaderMenuOpen(false); }}
@@ -2750,6 +2765,17 @@ export default function App() {
                 className="h-full w-full bg-slate-50 overflow-hidden"
               >
                 <IntegrationKeys />
+              </motion.div>
+            ) : viewMode === "audit-log" ? (
+              <motion.div
+                key="audit-log"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.3, ease: "easeInOut" }}
+                className="h-full w-full bg-slate-50 overflow-hidden"
+              >
+                {hasPermission("admin.audit") ? <AuditLogViewer /> : null}
               </motion.div>
             ) : viewMode === "project-plan" ? (
               <motion.div
@@ -3404,6 +3430,7 @@ export default function App() {
                                       const imgY = margin;
                                       pdf.addImage(imgData, 'PNG', imgX, imgY, imgWidth * ratio, imgHeight * ratio);
                                       pdf.save(`Building_Matrix_${selectedBuilding}.pdf`);
+                                      logDownload('pricelist', { format: 'pdf', label: `Building Matrix ${selectedBuilding}` });
                                     } catch (err) {
                                       console.error(err);
                                       alert('Failed to generate PDF');

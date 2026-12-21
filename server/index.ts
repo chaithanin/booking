@@ -18,6 +18,7 @@ import { projectsRouter } from "./routes/projects";
 import { integrationRouter } from "./routes/integration";
 import { ssoRouter } from "./routes/sso";
 import { activityRouter } from "./routes/activity";
+import { auditRouter } from "./routes/audit";
 import { AGENCY_CARE_DECISIONS_PATH, discountDecisionsRouter } from "./routes/discountDecisions";
 import { startWebhookWorker, stopWebhookWorker } from "./lib/webhooks";
 
@@ -87,6 +88,7 @@ async function startServer() {
   app.use(integrationRouter);
   app.use(ssoRouter);
   app.use(activityRouter);
+  app.use(auditRouter);
   app.use(discountDecisionsRouter);
 
   app.use("/api", (_req, res) => res.status(404).json({ error: "Not found" }));

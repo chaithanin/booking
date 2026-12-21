@@ -24,6 +24,7 @@ interface RoomDetailsModalProps {
   canDiscount?: boolean;     // quotation.discount
 }
 import { getHardcodedImages, getRoomPreview } from '../lib/roomImages';
+import { logDownload } from '../services/activity';
 import { formatPricePerSqm, roomPricePerSqm } from '../lib/pricePerSqm';
 export { getHardcodedImages, getRoomPreview } from '../lib/roomImages';
 
@@ -569,7 +570,7 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
                     {room.BookingID && !isLobby && (
                       <button
                         type="button"
-                        onClick={() => window.print()}
+                        onClick={() => { logDownload('report', { format: 'print', project: room.Project, label: `Booking ${room.BookingID} (${room.Room})` }); window.print(); }}
                         className="w-full py-3 bg-slate-800 text-white text-center rounded-lg font-display font-bold text-sm hover:bg-slate-700 transition-colors"
                       >
                         🖨️ Print Booking Document

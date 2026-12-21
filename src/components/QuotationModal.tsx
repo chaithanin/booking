@@ -337,7 +337,7 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
             // But quotation fits beautifully in one A4 page, so we just scale it to fit.
             pdf.addImage(imgData, 'JPEG', 0, 0, pdfWidth, pdfHeight);
             pdf.save(`Quotation_${currentQuotationNo}.pdf`);
-            if (isAgencyUser) logQuotationDownload(`No. ${currentQuotationNo}`, 'pdf'); // BK-08
+            logQuotationDownload(`No. ${currentQuotationNo}`, 'pdf'); // BK-08 + audit log
           }
         } catch (pdfErr) {
           console.error('Error generating PDF:', pdfErr);
@@ -352,7 +352,7 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
   };
 
   const handlePrintOnly = () => {
-    if (isAgencyUser && isSaved) logQuotationDownload(savedQuotationNo || `No. ${quotationNo}`, 'print'); // BK-08
+    if (isSaved) logQuotationDownload(savedQuotationNo || `No. ${quotationNo}`, 'print'); // BK-08 + audit log
     try {
       if (window.self !== window.top) {
         setPrintError(true);

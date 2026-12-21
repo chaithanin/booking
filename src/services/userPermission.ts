@@ -141,6 +141,7 @@ export const ALL_FUNCTIONS: PermissionFunction[] = [
   { id: 'admin.permissions', label: 'Permission Management', group: 'Administration', desc: 'เมนูจัดการสิทธิ์ผู้ใช้และ templates', enforced: ['ui', 'api'] },
   { id: 'admin.agency_permissions', label: 'Agency Permission Settings', group: 'Administration', desc: 'เมนู Permission Settings ของเอเจนซี่ (โครงการที่เอเจนซี่เห็น)', enforced: ['ui', 'api'] },
   { id: 'admin.integrations', label: 'Integrations / API Keys', group: 'Administration', desc: 'เมนู Integrations: สร้างและเพิกถอน API key สำหรับระบบภายนอก', enforced: ['ui', 'api'] },
+  { id: 'admin.audit', label: 'Audit Log', group: 'Administration', desc: 'เมนู Audit Log: ดูและดาวน์โหลดประวัติการเข้าสู่ระบบ ออกใบเสนอราคา ดาวน์โหลด และงานผู้ดูแล', enforced: ['ui', 'api'] },
 ];
 
 export const FUNCTION_IDS = new Set(ALL_FUNCTIONS.map((f) => f.id));

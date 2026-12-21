@@ -25,8 +25,22 @@ const post = (path: string, body: Record<string, unknown>) => {
 export const projectsLabel = (projects: (string | undefined | null)[]) =>
   Array.from(new Set(projects.map((p) => String(p || '').trim()).filter(Boolean))).sort().join(', ').slice(0, 200);
 
-export const logPricelistDownload = (project: string, format: 'pdf' | 'print') =>
-  post('/api/activity/pricelist-download', { project, format });
+export type DownloadKind = 'pricelist' | 'quotation' | 'report' | 'export';
+export type DownloadFormat = 'pdf' | 'print' | 'excel' | 'xlsx' | 'csv' | 'docx' | 'image';
 
-export const logQuotationDownload = (quotationNo: string, format: 'pdf' | 'print') =>
+/**
+ * Audit log กลาง (ทุกบัญชี): ใครดาวน์โหลด/พิมพ์/export อะไร — การสร้างไฟล์เกิดใน browser เซิร์ฟเวอร์รู้ได้จากการแจ้งนี้เท่านั้น
+ * ไม่รอผลและไม่ทำให้การดาวน์โหลดสะดุด เช่นเดียวกับ BK-08
+ */
+export const logDownload = (kind: DownloadKind, opts: { format?: DownloadFormat; project?: string; target?: string; label?: string } = {}) =>
+  post('/api/audit/download', { kind, ...opts });
+
+export const logPricelistDownload = (project: string, format: 'pdf' | 'print') => {
+  post('/api/activity/pricelist-download', { project, format });
+  logDownload('pricelist', { format, project });
+};
+
+export const logQuotationDownload = (quotationNo: string, format: 'pdf' | 'print') => {
   post('/api/activity/quotation-download', { quotationNo, format });
+  logDownload('quotation', { format, target: quotationNo });
+};

@@ -6,6 +6,7 @@ import {
   ChevronUp, ChevronDown, ChevronsUpDown, ChevronLeft, ChevronRight, History, Clock, Save, Merge, ImageOff, Scissors,
 } from 'lucide-react';
 import { Room } from '../types';
+import { logDownload } from '../services/activity';
 import { apiFetch, ApiError, SESSION_EXPIRED_MESSAGE } from '../lib/apiClient';
 import { RoomTypeImagePicker } from './RoomTypeImagePicker';
 import { getRoomPreview } from '../lib/roomImages';
@@ -113,6 +114,7 @@ const downloadWorkbook = (rows: Record<string, unknown>[], fileName: string, for
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Rooms');
   XLSX.writeFile(wb, `${fileName}.${format}`, { bookType: format });
+  logDownload('export', { format, label: `${fileName}.${format} (${rows.length} rows)` });
 };
 
 const useDebounced = <T,>(value: T, ms: number) => {
@@ -410,6 +412,7 @@ export const RoomManager: React.FC<RoomManagerProps> = ({ currentUser, can, onRo
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(placeholder.length ? placeholder : [{ Project: '', Building: '', Floor: '', Room: '' }]), 'soon.jpg');
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(summaryRows), 'Summary');
       XLSX.writeFile(wb, `rooms-without-photos-${scope}-${stamp}.xlsx`, { bookType: 'xlsx' });
+      logDownload('export', { format: 'xlsx', project: project || undefined, label: `rooms-without-photos-${scope}` });
       showToast('ok', `${res.count.toLocaleString()} of ${res.total.toLocaleString()} rooms have no photo (${placeholder.length.toLocaleString()} show soon.jpg).`);
     } catch (e) {
       showToast('error', e instanceof Error ? e.message : 'Report failed');

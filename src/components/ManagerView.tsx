@@ -2,6 +2,7 @@ import * as XLSX from 'xlsx';
 import { Download } from 'lucide-react';
 import React, { useMemo } from 'react';
 import { Room } from '../types';
+import { logDownload } from '../services/activity';
 import { PieChart, Pie, Cell, ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, Legend } from 'recharts';
 import { formatCurrency, formatDisplayPrice, cn, getStatusColor, getRoomPrice } from '../lib/utils';
 import { Users, TrendingUp, Home, CheckCircle2, AlertCircle, ArrowLeft } from 'lucide-react';
@@ -99,6 +100,7 @@ export const ManagerView: React.FC<ManagerViewProps> = ({ rooms, onBack, onRoomC
 
     // Save
     XLSX.writeFile(wb, `Condo_Sales_Report_${new Date().toISOString().split('T')[0]}.xlsx`);
+    logDownload('report', { format: 'xlsx', label: 'Condo Sales Report' });
   };
 
   const bookedRate = ((stats.Booked / stats.total) * 100).toFixed(1);

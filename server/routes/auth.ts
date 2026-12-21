@@ -2,6 +2,7 @@ import { Router } from "express";
 import { prisma } from "../db";
 import { hashPassword, needsRehash, requireAuth, signToken, verifyPassword, type AuthedRequest } from "../auth";
 import { clientIp, loginIpLimiter, loginUserLimiter, secretIpLimiter } from "../lib/rateLimit";
+import { actorOf, recordAudit } from "../lib/auditLog";
 import { buildAgencyEvent, loginEventId, recordAgencyActivity, type AgencyLoginEvent } from "../lib/agencyActivity";
 
 export const authRouter = Router();
@@ -29,6 +30,15 @@ authRouter.post("/api/auth/login", loginIpLimiter.guard(clientIp), async (req, r
     loginIpLimiter.hit(clientIp(req));
     loginUserLimiter.hit(userKey);
     console.log(JSON.stringify({ severity: "WARNING", message: `login failed for ${username}`, remoteIp: clientIp(req), attemptsForUser: loginUserLimiter.count(userKey) }));
+    // ชื่อที่พิมพ์มาบันทึกเฉพาะเมื่อเป็นบัญชีที่มีอยู่จริง — ไม่งั้นอาจเป็นรหัสผ่านที่พิมพ์ผิดช่อง
+    void recordAudit({
+      action: "auth.login_failed",
+      outcome: "failure",
+      actor: user ? { uid: user.id, name: user.name, isAdmin: user.isAdmin, isAgency: user.isAgency } : null,
+      req,
+      summary: user ? `รหัสผ่านไม่ถูกต้อง (${user.id})` : "ชื่อผู้ใช้ไม่พบในระบบ",
+      meta: { knownUser: !!user, attemptsForUser: loginUserLimiter.count(userKey) },
+    });
     return res.status(401).json({ error: "Invalid username or password" });
   }
   loginUserLimiter.reset(userKey);
@@ -50,6 +60,7 @@ authRouter.post("/api/auth/login", loginIpLimiter.guard(clientIp), async (req, r
   }
 
   const payload = { uid: user.id, name: user.name, isAdmin: user.isAdmin, isAgency: user.isAgency };
+  void recordAudit({ action: "auth.login", actor: payload, req, summary: `${user.name} เข้าสู่ระบบ` });
   res.json({
     token: signToken(payload),
     user: { id: user.id, name: user.name, isAdmin: user.isAdmin, isAgency: user.isAgency },
@@ -72,9 +83,11 @@ authRouter.post("/api/auth/change-password", requireAuth, secretIpLimiter.guard(
   if (!user) return res.status(401).json({ error: "Unauthorized" });
   if (!verifyPassword(currentPassword, user.passwordHash)) {
     secretIpLimiter.hit(clientIp(req));
+    void recordAudit({ action: "auth.password_changed", outcome: "failure", actor: actorOf(req.user), req, summary: "รหัสผ่านเดิมไม่ถูกต้อง" });
     return res.status(400).json({ error: "Current password is incorrect" });
   }
   await prisma.user.update({ where: { id: user.id }, data: { passwordHash: hashPassword(newPassword) } });
   console.log(`[auth] password changed for ${user.id}`);
+  void recordAudit({ action: "auth.password_changed", actor: actorOf(req.user), req, summary: "เปลี่ยนรหัสผ่านของตัวเอง" });
   res.json({ status: "success" });
 });

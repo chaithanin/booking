@@ -5,6 +5,7 @@ import { useT } from '../i18n';
 import { LayoutGrid, Building2, Layers, Printer } from 'lucide-react';
 import { MatrixReport } from './MatrixReport';
 import { LoveitPlanPair } from './LoveitPlanPair';
+import { logPricelistDownload, projectsLabel } from '../services/activity';
 
 interface MatrixViewProps {
   rooms: Room[];
@@ -108,7 +109,7 @@ export const MatrixView: React.FC<MatrixViewProps> = ({ rooms, onRoomClick, onBu
             
             <div className="flex items-center gap-4">
               <button
-                onClick={() => window.print()}
+                onClick={() => { logPricelistDownload(projectsLabel(displayRooms.map(r => r.Project)), 'print'); window.print(); }}
                 className="flex items-center gap-2 bg-slate-800 text-white px-4 py-2 rounded-lg font-bold text-sm hover:bg-slate-700 transition-colors shadow-sm whitespace-nowrap"
               >
                 <Printer size={16} />

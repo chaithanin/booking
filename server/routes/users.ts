@@ -4,6 +4,7 @@ import { prisma } from "../db";
 import { currentFlags, hashPassword, requireAdmin, requireAuth, requireFunction, userHasFunction, type AuthedRequest } from "../auth";
 import { READ_ONLY_FUNCTION } from "../lib/readOnly";
 import { FUNCTION_IDS } from "../../src/services/userPermission";
+import { normalizeAgencyCode } from "../lib/agencyUsers";
 
 export const usersRouter = Router();
 
@@ -14,6 +15,11 @@ export const usersRouter = Router();
  * สิทธิ์ "จัดการผู้ใช้" ก็เท่ากับสิทธิ์ Admin เต็ม ซึ่งเปิดทางยกระดับสิทธิ์
  */
 const ADMIN_FLAG_DENIED = "Forbidden - only an admin can grant or revoke admin rights";
+/**
+ * การผูกบัญชีกับรหัสเอเจนซี่ (agencyCode) = ให้บัญชีนั้นเข้าข้อมูลของเอเจนซี่รายนั้นใน Agency Care ผ่าน SSO
+ * จึงเป็นสิทธิ์ระดับเดียวกับการตั้งธง Admin — มีแต่ Admin ที่ตั้ง/เปลี่ยน/ล้างได้
+ */
+const AGENCY_CODE_DENIED = "Forbidden - only an admin can link an account to an agency code";
 
 /** รับเฉพาะคีย์ที่เป็น function id ที่ระบบรู้จัก (รวมธงโหมดตรวจสอบ) และค่าที่เป็น boolean */
 function sanitizeFunctions(raw: unknown): Prisma.InputJsonValue {
@@ -41,11 +47,12 @@ function sanitizeProjects(raw: unknown): Prisma.InputJsonValue {
   return out;
 }
 
-const publicUser = (u: { id: string; name: string; isAdmin: boolean; isAgency: boolean }) => ({
+const publicUser = (u: { id: string; name: string; isAdmin: boolean; isAgency: boolean; agencyCode?: string | null }) => ({
   id: u.id,
   name: u.name,
   isAdmin: u.isAdmin,
   isAgency: u.isAgency,
+  agencyCode: u.agencyCode ?? null,
 });
 
 /**
@@ -55,7 +62,7 @@ const publicUser = (u: { id: string; name: string; isAdmin: boolean; isAgency: b
 usersRouter.get("/api/users", requireAuth, async (req: AuthedRequest, res) => {
   const users = await prisma.user.findMany({ orderBy: { createdAt: "asc" } });
   const full = (await userHasFunction(req.user!, "admin.users")) || (await userHasFunction(req.user!, "admin.permissions"));
-  res.json({ status: "success", data: users.map((u) => (full ? publicUser(u) : { ...publicUser(u), isAdmin: false })) });
+  res.json({ status: "success", data: users.map((u) => (full ? publicUser(u) : (({ agencyCode: _omit, ...rest }) => ({ ...rest, isAdmin: false }))(publicUser(u)))) });
 });
 
 /**
@@ -79,13 +86,24 @@ usersRouter.put("/api/users", requireFunction("admin.users"), async (req: Authed
   });
   if (short) return res.status(400).json({ error: `Password for "${String(short.id ?? "")}" must be at least 8 characters` });
 
+  // รหัสเอเจนซี่: ถ้าส่งมา ต้องถูกรูปแบบ (ไม่ส่ง = ไม่แตะค่าเดิม)
+  const codes = new Map<string, string | null>();
+  for (const raw of list) {
+    if (raw?.agencyCode === undefined) continue;
+    const parsed = normalizeAgencyCode(raw.agencyCode);
+    if (parsed.ok === false) return res.status(400).json({ error: `${parsed.error} (user "${String(raw?.id ?? "")}")` });
+    codes.set(String(raw?.id ?? "").trim().toLowerCase(), parsed.value);
+  }
+
   // ผู้เรียกที่ไม่ใช่ Admin ต้องส่งธง isAdmin ให้ตรงกับค่าที่เป็นอยู่ ไม่งั้นปฏิเสธทั้งคำขอ
   if (!callerIsAdmin) {
-    const current = new Map((await prisma.user.findMany({ select: { id: true, isAdmin: true } })).map((u) => [u.id, u.isAdmin]));
+    const current = new Map((await prisma.user.findMany({ select: { id: true, isAdmin: true, agencyCode: true } })).map((u) => [u.id, u]));
     for (const raw of list) {
       const id = String(raw?.id ?? "").trim().toLowerCase();
       if (!id) continue;
-      if (!!raw?.isAdmin !== (current.get(id) ?? false)) return res.status(403).json({ error: ADMIN_FLAG_DENIED });
+      if (!!raw?.isAdmin !== (current.get(id)?.isAdmin ?? false)) return res.status(403).json({ error: ADMIN_FLAG_DENIED });
+      // ส่งรหัสเอเจนซี่มาได้ แต่ต้องเท่าเดิมเป๊ะ (หน้าจอส่งรายการทั้งชุดกลับมาทุกครั้ง)
+      if (codes.has(id) && codes.get(id) !== (current.get(id)?.agencyCode ?? null)) return res.status(403).json({ error: AGENCY_CODE_DENIED });
     }
   }
 
@@ -104,6 +122,7 @@ usersRouter.put("/api/users", requireFunction("admin.users"), async (req: Authed
         name,
         isAdmin: callerIsAdmin ? !!raw?.isAdmin : (existing?.isAdmin ?? false),
         isAgency: !!raw?.isAgency,
+        ...(codes.has(id) ? { agencyCode: codes.get(id) } : {}),
         ...(password ? { passwordHash: hashPassword(password) } : {}),
       };
       if (existing) {
@@ -126,9 +145,12 @@ usersRouter.post("/api/users", requireFunction("admin.users"), async (req: Authe
   if (!id || !name || !password) return res.status(400).json({ error: "id, name and password are required" });
   if (password.length < 8) return res.status(400).json({ error: "Password must be at least 8 characters" });
   if (!!req.body?.isAdmin && !(await currentFlags(req.user!)).isAdmin) return res.status(403).json({ error: ADMIN_FLAG_DENIED });
+  const code = normalizeAgencyCode(req.body?.agencyCode);
+  if (code.ok === false) return res.status(400).json({ error: code.error });
+  if (code.value && !(await currentFlags(req.user!)).isAdmin) return res.status(403).json({ error: AGENCY_CODE_DENIED });
   if (await prisma.user.findUnique({ where: { id } })) return res.status(409).json({ error: "User ID already exists" });
   const user = await prisma.user.create({
-    data: { id, name, passwordHash: hashPassword(password), isAdmin: !!req.body?.isAdmin, isAgency: !!req.body?.isAgency },
+    data: { id, name, passwordHash: hashPassword(password), isAdmin: !!req.body?.isAdmin, isAgency: !!req.body?.isAgency, agencyCode: code.value },
   });
   res.status(201).json({ status: "success", data: publicUser(user) });
 });

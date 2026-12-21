@@ -72,7 +72,7 @@ export const UserPermissionManager: React.FC<UserPermissionManagerProps> = ({ on
   useEffect(() => {
     if (creating) return;
     const u = users.find((x) => x.id === selectedUserId);
-    setAcct(u ? { id: u.id, name: u.name, isAdmin: u.isAdmin, isAgency: u.isAgency, password: '' } : {});
+    setAcct(u ? { id: u.id, name: u.name, isAdmin: u.isAdmin, isAgency: u.isAgency, agencyCode: u.agencyCode, password: '' } : {});
     setShowPw(false);
   }, [selectedUserId, users, creating]);
 
@@ -200,7 +200,7 @@ export const UserPermissionManager: React.FC<UserPermissionManagerProps> = ({ on
 
     setAcctSaving(true);
     try {
-      const row = { id, name, isAdmin: !!acct.isAdmin, isAgency: !!acct.isAgency, ...(pw ? { password: pw } : {}) } as SaleUser;
+      const row = { id, name, isAdmin: !!acct.isAdmin, isAgency: !!acct.isAgency, ...(acct.agencyCode !== undefined ? { agencyCode: String(acct.agencyCode ?? '').trim() || null } : {}), ...(pw ? { password: pw } : {}) } as SaleUser;
       const next = creating ? [...users, row] : users.map((u) => (u.id === acct.id ? { ...u, ...row } : u));
       await saveSalesUsers(next);
       const fresh = await getSalesUsers();
@@ -243,7 +243,7 @@ export const UserPermissionManager: React.FC<UserPermissionManagerProps> = ({ on
   const cancelCreate = () => {
     setCreating(false);
     const u = users.find((x) => x.id === selectedUserId);
-    setAcct(u ? { id: u.id, name: u.name, isAdmin: u.isAdmin, isAgency: u.isAgency, password: '' } : {});
+    setAcct(u ? { id: u.id, name: u.name, isAdmin: u.isAdmin, isAgency: u.isAgency, agencyCode: u.agencyCode, password: '' } : {});
   };
 
   return (
@@ -397,6 +397,14 @@ export const UserPermissionManager: React.FC<UserPermissionManagerProps> = ({ on
                         </div>
                         <Toggle checked={!!acct.isAgency} onChange={() => setAcct({ ...acct, isAgency: !acct.isAgency })} label="Agency" />
                       </label>
+                      {acct.isAgency && (
+                        <label className="block pt-3 border-t border-slate-100">
+                          <div className="font-bold text-sm text-slate-900">รหัสเอเจนซี่ (Agency Care)</div>
+                          <div className="text-[11px] text-slate-500 mb-1.5">Agency.code ใน Agency Care — ผูกบัญชีนี้กับทะเบียนเอเจนซี่เพื่อเข้า Marketing Materials ผ่านการล็อกอินครั้งเดียว · เฉพาะ Admin ตั้งได้ · เว้นว่าง = ยังไม่ผูก</div>
+                          <input value={acct.agencyCode ?? ''} onChange={(e) => setAcct({ ...acct, agencyCode: e.target.value })} maxLength={64}
+                            placeholder="เช่น AG-0123" className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm font-mono" />
+                        </label>
+                      )}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-3 pt-1">

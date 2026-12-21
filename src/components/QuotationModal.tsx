@@ -1,13 +1,14 @@
 import React, { useState } from 'react';
-import { Room, SaleUser } from '../types';
+import { QuotationRequest, Room, SaleUser } from '../types';
 import { X, Printer, Save, Send, Share2, Copy, Check, Download, Mail, MessageCircle, FileText, Globe } from 'lucide-react';
 import { BOOKING_FEE_STANDARD, formatCurrency, formatDisplayPrice, getBookingFee, getRoomPrice } from '../lib/utils';
-import { MAX_DISCOUNT, applyDiscount, clampDiscount, parseDiscountFromRemark } from '../lib/quotation';
+import { MAX_DISCOUNT, agencyQuotationAction, applyDiscount, clampDiscount, isQuotationFormValid, parseDiscountFromRemark } from '../lib/quotation';
 import { getFloorPlanUrl } from '../lib/utils';
 import { getRoomPreview } from './RoomDetailsModal';
 import { saveQuotation, checkQuotationExists, checkRoomStatusInMango, QuotationData, MangoRoomStatus } from '../services/api';
 import { apiFetch } from '../lib/apiClient';
 import { submitQuotationApproval } from '../services/quotationApproval';
+import { logQuotationDownload } from '../services/activity';
 import { toCanvas } from 'html-to-image';
 import { jsPDF } from 'jspdf';
 import { useT } from '../i18n';
@@ -21,6 +22,11 @@ interface QuotationModalProps {
   saleUser?: SaleUser | null;
   /** สิทธิ์ใส่ส่วนลด (quotation.discount) — ปิด = ช่องส่วนลดอ่านอย่างเดียว */
   canDiscount?: boolean;
+  /**
+   * BK-07: ออกใบเสนอราคาจากคำขอส่วนลดที่อนุมัติแล้ว (เอเจนซี่) — ส่วนลด/ห้อง/โควตา/ชื่อลูกค้าล็อกตามคำขอ
+   * เซิร์ฟเวอร์ตรวจซ้ำว่าส่วนลดเท่ากับที่อนุมัติ และผูกเลขใบกับคำขอ (ใช้ได้ครั้งเดียว)
+   */
+  approvedRequest?: QuotationRequest | null;
   onClose: () => void;
 }
 
@@ -78,15 +84,17 @@ const AgencySearchInput: React.FC<{ value: string; onChange: (name: string, code
   );
 };
 
-export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSrc, allRooms, defaultSalesPerson, saleUser, initialData, onClose, canDiscount = true }) => {
+export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSrc, allRooms, defaultSalesPerson, saleUser, initialData, onClose, canDiscount = true, approvedRequest }) => {
   const { bi, lang } = useT();
-  const [customerName, setCustomerName] = useState(initialData?.ContactName || '');
-  const [telNo, setTelNo] = useState(initialData?.Phone || '');
-  const [email, setEmail] = useState(initialData?.Email || '');
-  const [agencyName, setAgencyName] = useState(initialData?.Agency || (saleUser?.isAgency ? saleUser.name : ''));
-  const [agencyCode, setAgencyCode] = useState(initialData?.agency_id || '');
-  const [salesPerson, setSalesPerson] = useState(initialData?.SalesPerson || defaultSalesPerson || saleUser?.name || '');
-  const initQuota = initialData?.Quota as any;
+  // ค่าตั้งต้นของฟอร์ม: ใบที่บันทึกแล้ว หรือข้อมูลจากคำขอส่วนลดที่อนุมัติแล้ว
+  const seed: Partial<QuotationData> | undefined = initialData ?? (approvedRequest?.pdfData as Partial<QuotationData> | undefined);
+  const [customerName, setCustomerName] = useState(seed?.ContactName || approvedRequest?.customerName || '');
+  const [telNo, setTelNo] = useState(seed?.Phone || '');
+  const [email, setEmail] = useState(seed?.Email || '');
+  const [agencyName, setAgencyName] = useState(seed?.Agency || (saleUser?.isAgency ? saleUser.name : ''));
+  const [agencyCode, setAgencyCode] = useState(seed?.agency_id || '');
+  const [salesPerson, setSalesPerson] = useState(seed?.SalesPerson || defaultSalesPerson || saleUser?.name || '');
+  const initQuota = (approvedRequest?.quota || seed?.Quota) as any;
   const [quota, setQuota] = useState<'Foreigner' | 'Thai' | 'Thai Company'>(
     ['Foreigner', 'Thai', 'Thai Company'].includes(initQuota) ? initQuota : 'Foreigner'
   );
@@ -94,7 +102,10 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
   // เงินจองขั้นต่ำ = ค่าจองของห้องนั้น (ห้องสองห้องนอนและ LUMINA คือ 200,000 ที่เหลือ 100,000)
   const [deposit, setDeposit] = useState(() => getBookingFee(room) || BOOKING_FEE_STANDARD);
   const [installmentsCount, setInstallmentsCount] = useState(24);
-  const [discount, setDiscount] = useState(() => parseDiscountFromRemark(initialData?.Remark));
+  const [discount, setDiscount] = useState(() => (approvedRequest ? approvedRequest.approvedDiscount || 0 : parseDiscountFromRemark(initialData?.Remark)));
+  // BK-06: เอเจนซี่ใส่ได้แค่ "ส่วนลดที่ขอ" — ไม่แสดงในใบเสนอราคาจนกว่าจะอนุมัติ
+  const [requestedDiscount, setRequestedDiscount] = useState(0);
+  const [savedQuotationNo, setSavedQuotationNo] = useState('');
   
   // Template Customization Options
   const [includeFloorPlan, setIncludeFloorPlan] = useState(true);
@@ -106,12 +117,12 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
   const [printError, setPrintError] = useState(false);
 
   const availableProjects = allRooms ? Array.from(new Set(allRooms.map(r => r.Project).filter(Boolean))) : [];
-  const [manualProject, setManualProject] = useState(initialData?.Project || room?.Project || availableProjects[0] || '');
+  const [manualProject, setManualProject] = useState(seed?.Project || room?.Project || availableProjects[0] || '');
   
-  const initialRoomMatch = initialData && allRooms ? allRooms.find(r => r.Project === initialData.Project && r.Room === initialData.Unit) : null;
+  const initialRoomMatch = seed && allRooms ? allRooms.find(r => r.Project === seed.Project && r.Room === seed.Unit) : null;
   const [manualBuilding, setManualBuilding] = useState(initialRoomMatch?.Building || room?.Building || '');
   const [manualFloor, setManualFloor] = useState(initialRoomMatch?.Floor || room?.Floor || '');
-  const [manualRoom, setManualRoom] = useState(initialData?.Unit || room?.Room || '');
+  const [manualRoom, setManualRoom] = useState(seed?.Unit || room?.Room || '');
 
   React.useEffect(() => {
     if (!manualProject && availableProjects.length > 0) {
@@ -172,7 +183,7 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
   const [randomSuffix] = useState(Date.now().toString().slice(-3));
   
   const quotationNo = React.useMemo(() => {
-    if (initialData?.QuotationNo) return initialData.QuotationNo.replace('No. ', '');
+    if (seed?.QuotationNo) return seed.QuotationNo.replace('No. ', '');
     const prefix = currentProjectName === 'Project LOVEIT' ? 'LV' : currentProjectName === 'Project LUMINA' ? 'LU' : 'QT';
     const date = new Date();
     const d = String(date.getDate()).padStart(2, '0');
@@ -192,14 +203,24 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
     year: 'numeric', month: 'long', day: 'numeric'
   }).format(validUntilDate);
 
-  const isFormValid = customerName.trim() !== '' &&
-    telNo.trim() !== '' &&
-    email.trim() !== '' &&
-    salesPerson.trim() !== '' &&
-    (activeRoom?.Room || manualRoom) !== '' &&
-    (activeRoom?.Project || manualProject) !== '' &&
-    deposit >= minDeposit &&
-    installmentsCount > 0;
+  const isAgencyUser = !!saleUser?.isAgency;
+  const isFormValid = isQuotationFormValid({
+    isAgency: isAgencyUser,
+    customerName,
+    telNo,
+    email,
+    salesPerson,
+    room: activeRoom?.Room || manualRoom || '',
+    project: activeRoom?.Project || manualProject || '',
+    deposit,
+    minDeposit,
+    installmentsCount,
+  });
+  // เอเจนซี่: ไม่ขอส่วนลด = ออกใบเสนอราคาราคามาตรฐานเองได้ทันที, ขอส่วนลด = ส่งคำขอ (BK-06)
+  // ออกจากคำขอที่อนุมัติแล้ว = ออกใบได้ด้วยส่วนลดที่อนุมัติ (BK-07)
+  const agencyRequestMode = isAgencyUser && !approvedRequest && !initialData;
+  const agencyAction = approvedRequest ? 'issue' : agencyQuotationAction(agencyRequestMode ? requestedDiscount : discount);
+  const lockedByRequest = !!approvedRequest;
 
   const [isSaved, setIsSaved] = useState(!!initialData);
 
@@ -243,7 +264,7 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
         ExpireDate: validUntilStr,
         SalesPerson: salesPerson || saleUser?.name || saleUser?.id || '',
         Unit: activeRoom?.Room || manualRoom || '',
-        Remark: `Unit: ${activeRoom?.Room || manualRoom}, Quota: ${quota}${appliedDiscount > 0 ? `, Discount: ${appliedDiscount}` : ''}`,
+        Remark: `Unit: ${activeRoom?.Room || manualRoom}, Quota: ${quota}${appliedDiscount > 0 ? `, Discount: ${appliedDiscount}` : ''}${approvedRequest ? `, Approval: ${approvedRequest.id}` : ''}`,
         agency_id: saleUser?.isAgency ? saleUser.id : (agencyCode || ''),
         created_by: saleUser?.name || saleUser?.id || ''
       };
@@ -251,13 +272,13 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
       console.log('--- PREPARING TO SAVE QUOTATION ---');
       console.log('Quotation Data payload structure:', JSON.stringify(quotationData, null, 2));
       
-      if (saleUser?.isAgency) {
-        if (activeRoom?.Status !== 'Available') {
-            alert('Cannot submit quotation. Room is not available.');
-            setIsSaving(false);
-            return;
-        }
+      if (isAgencyUser && activeRoom?.Status !== 'Available') {
+        alert('Cannot submit quotation. Room is not available.');
+        setIsSaving(false);
+        return;
+      }
 
+      if (isAgencyUser && agencyAction === 'request-approval') {
         await submitQuotationApproval({
           quotationNo: `No. ${currentQuotationNo}`,
           room: activeRoom?.Room || manualRoom || '',
@@ -270,21 +291,27 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
           customerPassport: '',
           customerIDCard: '',
           nationality: quota === 'Foreigner' ? 'Foreigner' : 'Thai',
-          price: activeRoom?.Price || 0,
+          price: sellingPrice || activeRoom?.Price || 0,
           currentPrice: activeRoom?.Price || 0,
+          quota,
+          requestedDiscount: clampDiscount(requestedDiscount),
           pdfData: quotationData,
           createdBy: saleUser?.name
         });
         setIsSaved(true);
-        alert('Quotation submitted for approval.');
+        alert(bi(
+          'ส่งคำขอส่วนลดแล้ว ติดตามสถานะได้ที่ Quotation List → Discount Requests',
+          'Discount request submitted. Track its status in Quotation List → Discount Requests.',
+        ));
         onClose();
         return;
       }
 
       // เซิร์ฟเวอร์เป็นคนตัดสินใจสุดท้าย ถ้าไม่ผ่าน (เช่น Mango บอกว่าห้องไม่ว่างแล้ว) ต้องไม่ออกไฟล์ PDF ตามมา
-      const saved = await saveQuotation(quotationData);
+      const saved = await saveQuotation(approvedRequest ? { ...quotationData, discountRequestId: approvedRequest.id } : quotationData);
       if (!saved) { setIsSaving(false); return; }
       setIsSaved(true);
+      setSavedQuotationNo(`No. ${currentQuotationNo}`);
 
       // Generate and download PDF
       setTimeout(async () => {
@@ -310,6 +337,7 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
             // But quotation fits beautifully in one A4 page, so we just scale it to fit.
             pdf.addImage(imgData, 'JPEG', 0, 0, pdfWidth, pdfHeight);
             pdf.save(`Quotation_${currentQuotationNo}.pdf`);
+            if (isAgencyUser) logQuotationDownload(`No. ${currentQuotationNo}`, 'pdf'); // BK-08
           }
         } catch (pdfErr) {
           console.error('Error generating PDF:', pdfErr);
@@ -324,6 +352,7 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
   };
 
   const handlePrintOnly = () => {
+    if (isAgencyUser && isSaved) logQuotationDownload(savedQuotationNo || `No. ${quotationNo}`, 'print'); // BK-08
     try {
       if (window.self !== window.top) {
         setPrintError(true);
@@ -471,7 +500,7 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
         <div className="p-4 space-y-4">
           <div className="border-b pb-4">
             <label className="block text-xs font-bold mb-1">Quota <span className="text-red-500">*</span></label>
-            <select className="w-full border p-2 rounded bg-slate-50" value={quota} onChange={e => setQuota(e.target.value as any)}>
+            <select className="w-full border p-2 rounded bg-slate-50" value={quota} onChange={e => setQuota(e.target.value as any)} disabled={lockedByRequest}>
               {currentProjectName !== 'Project LUMINA' && <option value="Foreigner">Foreigner</option>}
               <option value="Thai">Thai</option>
               <option value="Thai Company">Thai Company</option>
@@ -481,7 +510,7 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
             <div className="grid grid-cols-2 gap-2 pb-4 border-b">
               <div className="col-span-2">
                 <label className="block text-xs font-bold mb-1">Project Name <span className="text-red-500">*</span></label>
-                <select className="w-full border p-2 rounded bg-white" value={manualProject} onChange={e => { 
+                <select className="w-full border p-2 rounded bg-white" value={manualProject} disabled={lockedByRequest} onChange={e => { 
                   setManualProject(e.target.value); 
                   setManualBuilding('');
                   setManualFloor('');
@@ -493,7 +522,7 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
 
               <div>
                 <label className="block text-xs font-bold mb-1">Building <span className="text-red-500">*</span></label>
-                <select className="w-full border p-2 rounded bg-white" value={manualBuilding} onChange={e => {
+                <select className="w-full border p-2 rounded bg-white" value={manualBuilding} disabled={lockedByRequest} onChange={e => {
                   setManualBuilding(e.target.value);
                   setManualFloor('');
                   setManualRoom('');
@@ -507,7 +536,7 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
 
               <div>
                 <label className="block text-xs font-bold mb-1">Floor</label>
-                <select className="w-full border p-2 rounded bg-white" value={manualFloor} onChange={e => {
+                <select className="w-full border p-2 rounded bg-white" value={manualFloor} disabled={lockedByRequest} onChange={e => {
                   setManualFloor(e.target.value);
                   setManualRoom('');
                 }}>
@@ -542,7 +571,7 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
 
               <div className="col-span-2">
                 <label className="block text-xs font-bold mb-1">Room <span className="text-red-500">*</span></label>
-                <select className="w-full border p-2 rounded bg-white" value={manualRoom} onChange={e => setManualRoom(e.target.value)}>
+                <select className="w-full border p-2 rounded bg-white" value={manualRoom} disabled={lockedByRequest} onChange={e => setManualRoom(e.target.value)}>
                   <option value="">Select Room</option>
                   {availableRoomsInFloor.map((r, i) => (
                     <option key={`${r.Room}-${i}`} value={r.Room}>Building {r.Building || '-'} FL {r.Floor || '-'} Room {String(r.Room || '').slice(-3)}</option>
@@ -562,8 +591,31 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
               <label className="block text-xs font-bold mb-1">{bi("Selling Price / ราคาขาย")}</label>
               <input type="text" className="w-full border p-2 rounded bg-slate-50 text-slate-500" value={formatCurrency(sellingPrice)} disabled />
             </div>
+            {agencyRequestMode ? (
+              <div>
+                {/* BK-06: เอเจนซี่ "ขอ" ส่วนลดได้เท่านั้น — ใบเสนอราคายังเป็นราคามาตรฐานจนกว่าจะอนุมัติ */}
+                <label className="block text-xs font-bold mb-1">{bi("Request Discount / ขอส่วนลด ")}<span className="font-normal text-slate-500">(max {formatCurrency(MAX_DISCOUNT)})</span></label>
+                <input
+                  type="number"
+                  min={0}
+                  max={MAX_DISCOUNT}
+                  step={1000}
+                  inputMode="numeric"
+                  aria-label="Requested discount"
+                  className="w-full border p-2 rounded"
+                  value={requestedDiscount || ''}
+                  placeholder="0"
+                  onChange={e => setRequestedDiscount(clampDiscount(Number(e.target.value)))}
+                />
+                {requestedDiscount > 0 && (
+                  <div className="text-[10px] text-amber-700 mt-1">
+                    {bi('เป็นคำขอเท่านั้น ใบเสนอราคาจะมีส่วนลดหลังได้รับอนุมัติ', 'Request only — the quotation shows the discount after approval')}
+                  </div>
+                )}
+              </div>
+            ) : (
             <div>
-              <label className="block text-xs font-bold mb-1">{bi("Discount / ส่วนลด ")}<span className="font-normal text-slate-500">(max {formatCurrency(MAX_DISCOUNT)})</span></label>
+              <label className="block text-xs font-bold mb-1">{approvedRequest ? bi("Approved Discount / ส่วนลดที่อนุมัติ ") : bi("Discount / ส่วนลด ")}<span className="font-normal text-slate-500">(max {formatCurrency(MAX_DISCOUNT)})</span></label>
               <input
                 type="number"
                 min={0}
@@ -571,17 +623,18 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
                 step={1000}
                 inputMode="numeric"
                 aria-label="Discount"
-                className={`w-full border p-2 rounded ${canDiscount ? '' : 'bg-slate-50 text-slate-400'}`}
+                className={`w-full border p-2 rounded ${canDiscount && !isAgencyUser ? '' : 'bg-slate-50 text-slate-400'}`}
                 value={discount || ''}
                 placeholder="0"
-                disabled={!canDiscount}
-                title={canDiscount ? undefined : 'No permission to apply a discount (quotation.discount)'}
+                disabled={!canDiscount || isAgencyUser}
+                title={approvedRequest ? `Approved in request ${approvedRequest.id}` : canDiscount ? undefined : 'No permission to apply a discount (quotation.discount)'}
                 onChange={e => setDiscount(clampDiscount(Number(e.target.value)))}
               />
               {appliedDiscount < clampDiscount(discount) && (
                 <div className="text-[10px] text-red-600 mt-1">{bi("Discount cannot exceed selling price / ส่วนลดเกินราคาขาย")}</div>
               )}
             </div>
+            )}
             <div className="col-span-2">
               <label className="block text-xs font-bold mb-1">{bi("Special Price / ราคาพิเศษ (net)")}</label>
               <input type="text" className="w-full border p-2 rounded bg-emerald-50 font-bold text-emerald-800" value={formatCurrency(specialPrice)} disabled />
@@ -589,18 +642,18 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
           </div>
           <div>
             <label className="block text-xs font-bold mb-1">Customer Name <span className="text-red-500">*</span></label>
-            <input type="text" className="w-full border p-2 rounded" value={customerName} onChange={e => setCustomerName(e.target.value)} />
+            <input type="text" className="w-full border p-2 rounded disabled:bg-slate-50" value={customerName} disabled={lockedByRequest} onChange={e => setCustomerName(e.target.value)} />
           </div>
           <div>
-            <label className="block text-xs font-bold mb-1">Tel No. <span className="text-red-500">*</span></label>
+            <label className="block text-xs font-bold mb-1">Tel No. {!isAgencyUser && <span className="text-red-500">*</span>}</label>
             <input type="tel" className="w-full border p-2 rounded" value={telNo} onChange={e => setTelNo(e.target.value)} />
           </div>
           <div className="col-span-2">
-            <label className="block text-xs font-bold mb-1">Email <span className="text-red-500">*</span></label>
+            <label className="block text-xs font-bold mb-1">Email {!isAgencyUser && <span className="text-red-500">*</span>}</label>
             <input type="email" className="w-full border p-2 rounded" value={email} onChange={e => setEmail(e.target.value)} />
           </div>
           <div className="col-span-2">
-            <label className="block text-xs font-bold mb-1">Sales Person <span className="text-red-500">*</span></label>
+            <label className="block text-xs font-bold mb-1">Sales Person {!isAgencyUser && <span className="text-red-500">*</span>}</label>
             <input type="text" className="w-full border p-2 rounded" value={salesPerson} onChange={e => setSalesPerson(e.target.value)} />
           </div>
           <div className="col-span-2">
@@ -721,13 +774,14 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
                 (isSaving || !isFormValid) ? 'bg-gray-400 cursor-not-allowed' : (isSaved ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-[#c9a84c] hover:bg-[#b0923e]')
               }`}
             >
-              {saleUser?.isAgency ? (
-                 <><Send size={18} /> {isSaving ? 'Submitting...' : (isSaved ? 'Submitted' : 'Submit for Approval')}</>
+              {isAgencyUser && agencyAction === 'request-approval' ? (
+                 <><Send size={18} /> {isSaving ? 'Submitting...' : (isSaved ? 'Submitted' : 'Request Discount')}</>
               ) : (
-                 <><Save size={18} /> {isSaving ? 'Saving...' : (isSaved ? 'Saved' : 'Save')}</>
+                 <><Save size={18} /> {isSaving ? 'Saving...' : (isSaved ? 'Saved' : (isAgencyUser ? 'Save & Download PDF' : 'Save'))}</>
               )}
             </button>
-            {!saleUser?.isAgency && (
+            {/* เอเจนซี่พิมพ์ได้หลังบันทึกแล้วเท่านั้น เพื่อให้ทุกใบที่ส่งถึงลูกค้ามีบันทึกในระบบ */}
+            {(!isAgencyUser || (isSaved && agencyAction === 'issue')) && (
                 <button 
                 onClick={handlePrintOnly}
                 className={`flex-1 text-white font-bold py-3 rounded-lg flex items-center justify-center gap-2 transition-colors ${
@@ -741,7 +795,9 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
           </div>
           {!isFormValid && (
             <div className="mt-2 text-xs text-red-500 text-center">
-              Please fill all required fields, including Room, Customer, Tel, Email, and Sales Person.
+              {isAgencyUser
+                ? 'Please fill in the Customer Name and select a Room.'
+                : 'Please fill all required fields, including Room, Customer, Tel, Email, and Sales Person.'}
             </div>
           )}
           {printError && (

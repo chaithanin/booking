@@ -138,6 +138,11 @@ try {
     datasets.pricelist = overlay.pricelist;
     priceSheet = overlay.stats;
     log(`ใบราคา ${PRICE_SHEET}: ${priceSheet.sheetRows} แถว มี ${THAI_COL} ${priceSheet.withThaiPrice} ห้อง · เติมให้ข้อมูลสด ${priceSheet.applied} ห้อง${priceSheet.added ? ` · เพิ่มแถวที่ข้อมูลสดไม่มี ${priceSheet.added} ห้อง` : ""}`);
+    if (priceSheet.withThaiPrice > 0 && priceSheet.applied === 0) {
+      // ไม่มียูนิตในใบราคาตรงกับข้อมูลสดของบริษัทนี้เลย = ผิดไฟล์ (โครงการ/บริษัทอื่น หรือไฟล์เก่า) — ไม่ปล่อยให้ไปเทียบต่อ
+      console.error(`✖ ใบราคา ${PRICE_SHEET} ไม่ตรงกับข้อมูล Mango ของบริษัท ${auth.maincode} เลยสักห้อง (0 จาก ${priceSheet.withThaiPrice}) — น่าจะเป็นไฟล์ของโครงการอื่นหรือไฟล์เก่า ใช้ไฟล์ล่าสุดที่ export จากโครงการนี้ แล้วรันใหม่`);
+      process.exit(2);
+    }
     if (priceSheet.askingMismatch.length) {
       // ใบราคาเป็นภาพ ณ วันที่ export — asking_price ไม่ตรงกับของสด แปลว่า Mango แก้ราคาหลังจากนั้น ราคาไทยในไฟล์อาจเก่าไปด้วย
       log(`  ⚠ asking_price ในใบราคาไม่ตรงกับ Mango ตอนนี้ ${priceSheet.askingMismatch.length} ห้อง — ใบราคาอาจเก่า export ใหม่ก่อนรันจริง: ${priceSheet.askingMismatch.slice(0, 30).map((r) => `${r.area}${r.room}`).join(", ")}${priceSheet.askingMismatch.length > 30 ? " …" : ""}`);

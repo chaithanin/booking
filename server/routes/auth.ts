@@ -2,6 +2,7 @@ import { Router } from "express";
 import { prisma } from "../db";
 import { hashPassword, needsRehash, requireAuth, signToken, verifyPassword, type AuthedRequest } from "../auth";
 import { clientIp, loginIpLimiter, loginUserLimiter, secretIpLimiter } from "../lib/rateLimit";
+import { buildAgencyEvent, loginEventId, recordAgencyActivity, type AgencyLoginEvent } from "../lib/agencyActivity";
 
 export const authRouter = Router();
 
@@ -38,6 +39,14 @@ authRouter.post("/api/auth/login", loginIpLimiter.guard(clientIp), async (req, r
       .update({ where: { id: user.id }, data: { passwordHash: hashPassword(password) } })
       .then(() => console.log(`[auth] password hash upgraded for ${user.id}`))
       .catch((e) => console.warn(`[auth] password rehash failed for ${user.id}:`, (e as Error).message));
+  }
+
+  // BK-08: แจ้ง Agency Care ว่าเอเจนซี่ล็อกอิน (ไม่รอผล และไม่ทำให้การล็อกอินล้มถ้าส่งไม่ได้)
+  if (user.isAgency && !user.isAdmin) {
+    const now = new Date();
+    void recordAgencyActivity(
+      buildAgencyEvent<AgencyLoginEvent>("agency.login", loginEventId(user.id, now.getTime()), { uid: user.id, name: user.name, agencyCode: user.agencyCode }, {}, now),
+    );
   }
 
   const payload = { uid: user.id, name: user.name, isAdmin: user.isAdmin, isAgency: user.isAgency };

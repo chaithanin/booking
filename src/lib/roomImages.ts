@@ -3,6 +3,7 @@ import { getMarinaRoomTypeImage } from '../marina';
 import { getHarmoniaRoomTypeImage, isHarmoniaRoom } from '../harmonia';
 import { getOlympusRoomTypeImage, isOlympusRoom } from '../olympus';
 import { getImagesForProjectAndRoom } from '../imageMap';
+import { getProjectUnitPlanUrl } from './projectUnitPlans';
 import room2Files from '../constants/room2_files.json';
 
 /**
@@ -124,6 +125,10 @@ export const getRoomPreview = (room: Room, extraImages: string[] = []) => {
       const olympusImg = getOlympusRoomTypeImage(room);
       if (olympusImg) return olympusImg;
     }
+
+    // Tower / Pratumnak / The Cloud / Tropicana / Paradise / Pattaya: แปลนยูนิตจาก Sales Kit เลือกตามขนาดห้อง
+    const unitPlan = getProjectUnitPlanUrl(room);
+    if (unitPlan) return unitPlan;
 
     const roomType = String(room.Type || '').trim();
     const b = String(room.Building || '').toUpperCase().trim();

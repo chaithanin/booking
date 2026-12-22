@@ -2,6 +2,7 @@ import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { getMarinaPlanUrl } from '../marina';
 import { loveitFloorPlan } from './loveitPlans';
+import { getProjectPlanUrl, projectPlanSetOf } from './projectPlans';
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -91,6 +92,12 @@ export function getFloorPlanUrl(room: any) {
 
   if (projName.includes('MARINA')) {
     const url = getMarinaPlanUrl(parseRoomCode(room).floor, [String(room.Room || '').replace(/[^0-9]/g, '').slice(-2).padStart(2, '0')]);
+    return url ? `${url}?v=${APP_CACHE_BUSTER}` : undefined;
+  }
+
+  // ต้องมาก่อนเงื่อนไข LOVEIT ด้านล่าง เพราะมันถือว่า "ตึก A-D" ทุกโครงการเป็น LOVEIT (เช่น Pratumnak ตึก A/B)
+  if (projectPlanSetOf(projName)) {
+    const url = getProjectPlanUrl(projName, parseRoomCode(room).floor);
     return url ? `${url}?v=${APP_CACHE_BUSTER}` : undefined;
   }
 

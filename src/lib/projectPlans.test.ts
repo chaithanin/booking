@@ -73,3 +73,28 @@ describe("getFloorPlanUrl กับโครงการที่มีชุด
     expect(strip(getFloorPlanUrl({ Project: "LUMINA", Building: "", Floor: "1", Room: "L01" }))).toBe("/LUMINA/Lumina.jpg");
   });
 });
+
+describe("getFloorPlanUrl ของ Olympus", () => {
+  it("ใช้แปลนอาคารตามชื่อตึก", () => {
+    const url = getFloorPlanUrl({ Project: "OLYMPUS", Building: "APOLLO", Floor: "8", Room: "810" });
+    expect(strip(url)).toBe("/OLYMPUS/APOLLO.jpg");
+    expect(strip(getFloorPlanUrl({ Project: "OLYMPUS CITY GARDEN", Building: "EDEN", Floor: "3", Room: "E305" }))).toBe("/OLYMPUS/EDEN.jpg");
+  });
+
+  it("ไฟล์แปลนอาคารมีอยู่จริงทั้ง 6 ตึก", () => {
+    for (const b of ["APOLLO", "BARCELON", "CORSICA", "DELOS", "EDEN", "FLORENCE"]) {
+      expect(existsSync(join(process.cwd(), "public", "OLYMPUS", `${b}.jpg`)), b).toBe(true);
+    }
+  });
+});
+
+describe("getFloorPlanUrl ไม่ใช้แผนผัง LOVEIT กับโครงการอื่น", () => {
+  it("City Garden Pattaya ตึก A ไม่ได้แผนผังของ LOVEIT", () => {
+    expect(getFloorPlanUrl({ Project: "CITY GARDEN PATTAYA", Building: "A", Floor: "6", Room: "604" })).toBeUndefined();
+  });
+
+  it("LOVEIT ยังได้แผนผังเดิมทั้งที่ระบุชื่อโครงการและไม่ระบุ", () => {
+    expect(getFloorPlanUrl({ Project: "Project LOVEIT", Building: "A", Floor: "6", Room: "604" })).toBeDefined();
+    expect(getFloorPlanUrl({ Project: "", Building: "A", Floor: "6", Room: "604" })).toBeDefined();
+  });
+});

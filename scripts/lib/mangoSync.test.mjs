@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ACTIVE_STATUSES, applyMapStatuses, buildingMatches, comparableCode, isNonSellableType, mapMangoStatus, planRoomSync, resolveBuildingName, roomKey, splitUnmatched, summarizePlan } from "./mangoSync.mjs";
+import { ACTIVE_STATUSES, applyMapStatuses, buildingMatches, comparableCode, formatOneSidedRooms, isNonSellableType, mapMangoStatus, planRoomSync, resolveBuildingName, roomKey, splitUnmatched, summarizePlan } from "./mangoSync.mjs";
 
 const bookingRoom = (o) => ({ Project: "OLYMPUS", Building: "APOLLO", Floor: "1", Room: "A101", Type: "1 Bedroom", Price: 2000000, PriceTC: 2000000, Status: "Available", Customer: "", BookingID: "", ...o });
 const mangoRow = (o) => ({ Project: "OLYMPUS", Building: "APOLLO", Floor: "1", Room: "101", Type: "1 Bedroom", Price: "2000000", Status: "Available", ...o });
@@ -612,5 +612,29 @@ describe("planRoomSync — ราคาเขียนเฉพาะห้อ�
   it("ไม่กระทบการซิงก์สถานะและขนาดของห้องที่ขายแล้ว", () => {
     const plan = planRoomSync([mango({ Status: "Reserved", Size: "27" })], [booking({ SizeValue: 26 })], { fields: ["status", "size", "price"] });
     expect(plan.updates[0].row).toEqual({ Project: "Project LOVEIT", Building: "A", Room: "A304", Status: "Reserved", Size: "27" });
+  });
+});
+
+describe("formatOneSidedRooms", () => {
+  it("แยกกลุ่มตามโครงการ/อาคาร เรียงเลขห้องตามตัวเลข และแสดงสถานะ", () => {
+    const lines = formatOneSidedRooms([
+      { project: "OLYMPUS", building: "APOLLO", room: "A101", status: "Available" },
+      { project: "OLYMPUS", building: "APOLLO", room: "A99", status: "Booked" },
+      { project: "Project LOVEIT", building: "", room: "L7" },
+    ]);
+    expect(lines).toEqual(["OLYMPUS/APOLLO (2): A99 [Booked], A101 [Available]", "Project LOVEIT/? (1): L7"]);
+  });
+
+  it("ตัดตามจำนวนสูงสุดและบอกว่าเหลือกี่ห้อง ไม่พิมพ์ข้อมูลลูกค้า", () => {
+    const list = Array.from({ length: 5 }, (_, i) => ({ project: "P", building: "A", room: String(100 + i), customer: "ห้ามโผล่" }));
+    const lines = formatOneSidedRooms(list, 3);
+    expect(lines[0]).toBe("P/A (5): 100, 101, 102 …");
+    expect(lines[1]).toContain("เหลืออีก 2 ห้อง");
+    expect(lines.join("\n")).not.toContain("ห้ามโผล่");
+  });
+
+  it("รายการว่างได้ผลว่าง", () => {
+    expect(formatOneSidedRooms([])).toEqual([]);
+    expect(formatOneSidedRooms(undefined)).toEqual([]);
   });
 });

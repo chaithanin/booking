@@ -41,7 +41,7 @@
 import { writeFileSync } from "node:fs";
 import { createMangoClient } from "./lib/mangoClient.mjs";
 import { analyzeUnits, indexMapStatuses, mangoRowsToBooking, mapDataRows, projectCodesFor } from "./lib/mangoProbe.mjs";
-import { DEFAULT_PRICE_MODE, DEFAULT_PRICE_SCOPE, PRICE_MODES, PRICE_SCOPES, SYNCABLE_FIELDS, applyMapStatuses, planRoomSync, splitUnmatched, summarizePlan } from "./lib/mangoSync.mjs";
+import { DEFAULT_PRICE_MODE, DEFAULT_PRICE_SCOPE, PRICE_MODES, PRICE_SCOPES, SYNCABLE_FIELDS, applyMapStatuses, planRoomSync, formatOneSidedRooms, splitUnmatched, summarizePlan } from "./lib/mangoSync.mjs";
 import { credentialProblem } from "./lib/bookingAuth.mjs";
 import { promptMissingCredentials } from "./lib/promptCredentials.mjs";
 import { DEFAULT_THAI_PRICE_COLUMN, THAI_PRICE_COLUMNS, overlayPriceSheet, priceSheetRecords } from "./lib/mangoPriceSheet.mjs";
@@ -238,6 +238,15 @@ try {
   const plan = planRoomSync(mangoRows, rooms, { fields: FIELDS, priceMode: PRICE_MODE, priceScope: PRICE_SCOPE });
   const s = summarizePlan(plan);
   log(`Plan (fields: ${FIELDS.join(", ")}, price mode: ${PRICE_MODE}): update ${s.update}, unchanged ${s.unchanged}, overwrite active bookings ${s.conflicts}, stale customer data ${s.staleCustomer}, only in Mango ${s.missingInBooking}, only in Booking ${s.missingInMango}`);
+  // รายชื่อห้องที่มีข้างเดียว — เดิม log มีแค่จำนวน ทำให้ตามไม่ได้ว่าคือห้องไหน (ไม่แตะ ไม่สร้าง ไม่ลบ แค่รายงาน)
+  if (plan.missingInBooking.length) {
+    log("  ห้องที่มีแต่ใน Mango (Booking ไม่มี — ไม่สร้างให้ ต้องเพิ่มเอง):");
+    for (const l of formatOneSidedRooms(plan.missingInBooking)) log(`    ${l}`);
+  }
+  if (plan.missingInMango.length) {
+    log("  ห้องที่มีแต่ใน Booking (Mango ไม่มี — ไม่ลบให้ อาจสะกดต่าง/เป็นห้องที่ Mango ตัดออก):");
+    for (const l of formatOneSidedRooms(plan.missingInMango)) log(`    ${l}`);
+  }
   // ห้องที่ถูกปิดไว้ (ถูกกลืนไปกับห้องรวมแล้ว) — ไม่รับค่าจาก Mango เลย ไม่งั้นจะกลับมากดจองได้
   if (plan.skippedInactive.length) {
     const reopen = plan.skippedInactive.filter((r) => r.mangoStatus === "Available");

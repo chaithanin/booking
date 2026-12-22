@@ -96,3 +96,13 @@ describe("Audit (read-only) mode", () => {
     expect(isReadOnlyConfig(null)).toBe(false);
   });
 });
+
+describe('ล็อกอินได้ทีละเครื่อง', () => {
+  it('ไม่ใช่ฟังก์ชันใน ALL_FUNCTIONS (เป็นข้อจำกัด) และ summarize บอกสถานะ', async () => {
+    const m = await import('./userPermission');
+    expect(m.FUNCTION_IDS.has(m.SINGLE_DEVICE_FUNCTION)).toBe(false);
+    expect(m.isSingleDeviceConfig({ functions: { [m.SINGLE_DEVICE_FUNCTION]: true } })).toBe(true);
+    expect(m.isSingleDeviceConfig({ functions: {} })).toBe(false);
+    expect(m.isSingleDeviceConfig(null)).toBe(false);
+  });
+});

@@ -4,6 +4,8 @@ export const TOKEN_KEY = "app_token";
 /** ยิงเมื่อเซิร์ฟเวอร์ตอบ 401 ทั้งที่มีโทเค็น (หมดอายุ / secret เปลี่ยน) */
 export const AUTH_EXPIRED_EVENT = "booking:auth-expired";
 export const SESSION_EXPIRED_MESSAGE = "Your session has expired. Please log in again.";
+/** เซิร์ฟเวอร์ตอบ 401 พร้อม code นี้เมื่อบัญชีที่ตั้งให้ล็อกอินได้ทีละเครื่องถูกเข้าสู่ระบบจากเครื่องอื่น */
+export const SESSION_REPLACED_CODE = "SESSION_REPLACED";
 
 export const getToken = (): string => {
   try {
@@ -24,9 +26,11 @@ export const setToken = (token: string | null) => {
 
 export class ApiError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  code?: string;
+  constructor(status: number, message: string, code?: string) {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -53,9 +57,11 @@ export async function apiFetch<T = any>(path: string, options: RequestInit = {})
       setToken(null);
       try { localStorage.removeItem("current_sale_user"); } catch { /* ignore */ }
       // แจ้งแอปให้ออกจากระบบทันที (state ผู้ใช้ยังค้างอยู่) และเปิดหน้าล็อกอิน
-      try { window.dispatchEvent(new CustomEvent(AUTH_EXPIRED_EVENT)); } catch { /* ignore */ }
+      // detail = ข้อความจากเซิร์ฟเวอร์เมื่อเป็นกรณีถูกแทนด้วยการล็อกอินเครื่องอื่น (ใช้แสดงในหน้าล็อกอินแทนข้อความหมดอายุ)
+      const detail = json?.code === SESSION_REPLACED_CODE ? String(json?.error ?? "") : undefined;
+      try { window.dispatchEvent(new CustomEvent(AUTH_EXPIRED_EVENT, { detail })); } catch { /* ignore */ }
     }
-    throw new ApiError(res.status, json?.error || json?.message || `Request failed (${res.status})`);
+    throw new ApiError(res.status, json?.error || json?.message || `Request failed (${res.status})`, typeof json?.code === "string" ? json.code : undefined);
   }
   return json as T;
 }

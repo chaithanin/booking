@@ -18,6 +18,8 @@ model User {
   isAgency     Boolean  @default(false)
   /// Agency.code ของ Agency Care (ต้นทางของข้อมูล Agency) — ผูกบัญชีเอเจนซี่นี้กับทะเบียนเอเจนซี่ ว่าง = ยังไม่ผูก
   agencyCode   String?
+  /// รหัสเซสชันปัจจุบันของบัญชีที่เปิด "ล็อกอินได้ทีละเครื่อง" (system.single_device) — token ที่ sid ไม่ตรงถูกปฏิเสธ ว่าง = ยังไม่เคยล็อกอินหลังเปิดธง
+  activeSessionId String?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 

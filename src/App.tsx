@@ -1171,10 +1171,13 @@ export default function App() {
   const openProjectPlan = (p: { name: string }) => { setPlanProjectName(p.name); setViewMode("project-plan"); };
   const [showLoginModal, setShowLoginModal] = useState(false);
   const [sessionExpired, setSessionExpired] = useState(false);
+  // ข้อความจากเซิร์ฟเวอร์เมื่อถูกเตะเพราะบัญชีเดียวกันล็อกอินจากเครื่องอื่น (ว่าง = หมดอายุธรรมดา)
+  const [sessionNotice, setSessionNotice] = useState('');
   // โทเค็นหมดอายุ (7 วัน) / ไม่ถูกต้อง → เซิร์ฟเวอร์ตอบ 401: ออกจากระบบฝั่ง client แล้วเปิดหน้าล็อกอินพร้อมข้อความ
   React.useEffect(() => {
-    const onExpired = () => {
+    const onExpired = (e: Event) => {
       setSaleUser(null);
+      setSessionNotice(String((e as CustomEvent<string | undefined>).detail ?? ''));
       setSessionExpired(true);
       setShowLoginModal(true);
       resetRoomsCache();
@@ -3965,11 +3968,12 @@ export default function App() {
         {showLoginModal && (
           <LoginModal
             key="login-modal"
-            notice={sessionExpired ? t(SESSION_EXPIRED_MESSAGE) : undefined}
-            onClose={() => { setShowLoginModal(false); setSessionExpired(false); }}
+            notice={sessionExpired ? (sessionNotice || t(SESSION_EXPIRED_MESSAGE)) : undefined}
+            onClose={() => { setShowLoginModal(false); setSessionExpired(false); setSessionNotice(''); }}
             onLogin={(user) => {
               setSaleUser(user);
               setSessionExpired(false);
+              setSessionNotice('');
               setShowLoginModal(false);
               resetRoomsCache();
               loadData(); // ล็อกอินแล้วดึงข้อมูลเต็ม (ชื่อลูกค้า/เบอร์โทร) ทันที

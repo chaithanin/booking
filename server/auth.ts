@@ -1,10 +1,12 @@
 import { prisma } from "./db";
 import { READ_ONLY_MESSAGE, hasReadOnlyFlag, isReadOnlyBlocked } from "./lib/readOnly";
+import { SESSION_REPLACED_CODE, SESSION_REPLACED_MESSAGE, hasSingleDeviceFlag, isSessionCheckedPath, sessionAllowed, sessionStateCache } from "./lib/singleSession";
 import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import jwt from "jsonwebtoken";
 import type { Request, Response, NextFunction } from "express";
 
-export type AuthUser = { uid: string; name: string; isAdmin: boolean; isAgency: boolean };
+/** sid = รหัสเซสชัน มีเฉพาะ token ของบัญชีที่ตั้งให้ล็อกอินได้ทีละเครื่อง (ดู lib/singleSession.ts) */
+export type AuthUser = { uid: string; name: string; isAdmin: boolean; isAgency: boolean; sid?: string };
 
 export function jwtSecret(): string {
   const s = process.env.SESSION_SECRET || process.env.JWT_SECRET;
@@ -55,7 +57,7 @@ export const needsRehash = (stored: string | null | undefined): boolean =>
 
 // ---------- JWT ----------
 
-export function signToken(user: AuthUser): string {
+export function signToken(user: AuthUser): string {  // user.sid (ถ้ามี) ถูกฝังไปใน token
   // อายุ token ตั้งได้ด้วย TOKEN_TTL (เช่น "12h") — สั้นลง = ผู้ที่ถูกถอดสิทธิ์หลุดเร็วขึ้น
   return jwt.sign(user, jwtSecret(), { expiresIn: (process.env.TOKEN_TTL || "7d") as jwt.SignOptions["expiresIn"] });
 }
@@ -70,6 +72,7 @@ export function readToken(token: string | undefined): AuthUser | null {
       name: String(decoded.name ?? decoded.uid),
       isAdmin: !!decoded.isAdmin,
       isAgency: !!decoded.isAgency,
+      ...(typeof decoded.sid === "string" && decoded.sid ? { sid: decoded.sid } : {}),
     };
   } catch {
     return null;
@@ -155,6 +158,29 @@ export async function userHasFunction(user: AuthUser, fnId: string): Promise<boo
  * **ไม่ยกเว้นให้ Admin** เพราะโหมดนี้เป็นข้อจำกัดที่ตั้งใจเปิดให้บัญชีนั้นโดยเฉพาะ
  * ไม่ใช่สิทธิ์ที่สิทธิ์อื่นที่สูงกว่าจะมาลบล้างได้
  */
+/**
+ * ด่านล็อกอินได้ทีละเครื่อง: ปฏิเสธ token ของเครื่องที่ถูกแทนด้วยการล็อกอินใหม่ (401 SESSION_REPLACED)
+ *
+ * ตั้งไว้ก่อน router ทุกตัว ครอบคลุมทุก endpoint รวมที่เพิ่มในอนาคต (เหมือน blockReadOnlyWrites)
+ * ใช้กับทุก method รวม GET เพราะเครื่องที่ถูกเตะต้องรู้ตัวทันทีที่โหลดข้อมูลครั้งถัดไป
+ * บัญชีที่ไม่เปิดธงไม่โดนอะไร (อ่านจากแคช 5 วินาที ไม่ query ทุกคำขอ)
+ */
+export async function enforceSingleDevice(req: AuthedRequest, res: Response, next: NextFunction) {
+  try {
+    if (!isSessionCheckedPath(req.path)) return next();
+    const user = readToken(getBearer(req));
+    if (!user) return next();   // ไม่มี token ของผู้ใช้ (หรือ token เสีย) → ให้ด่านอื่นจัดการ
+    const state = await sessionStateCache.get(user.uid, async () => {
+      const row = await prisma.user.findUnique({ where: { id: user.uid }, select: { activeSessionId: true, permission: { select: { functions: true } } } });
+      return row ? { singleDevice: hasSingleDeviceFlag(row.permission?.functions), activeSessionId: row.activeSessionId } : null;
+    });
+    if (sessionAllowed(state, user.sid)) return next();
+    return res.status(401).json({ error: SESSION_REPLACED_MESSAGE, code: SESSION_REPLACED_CODE });
+  } catch (e) {
+    return next(e);
+  }
+}
+
 export async function blockReadOnlyWrites(req: AuthedRequest, res: Response, next: NextFunction) {
   try {
     if (!isReadOnlyBlocked(req.method, req.path)) return next();

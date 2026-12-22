@@ -421,6 +421,13 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
         title: bi('Floor Plan / ผังชั้น'),
         src: harmoniaImg
       });
+      // Harmonia เคยได้แต่ผังชั้น ไม่มีแปลนห้อง (แปลนยูนิตอยู่ที่ getRoomPreview → public/HARMONIA)
+      if (roomPlanImage) {
+        displayImages.push({
+          title: bi('Room Plan / แปลนห้อง'),
+          src: roomPlanImage
+        });
+      }
     } else {
       if (floorPlanImage) {
         displayImages.push({

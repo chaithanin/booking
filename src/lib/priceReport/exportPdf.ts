@@ -24,8 +24,9 @@ export async function buildPriceReportPdf(report: PriceReport, meta: ReportMeta,
     const i = new Image();
     i.onload = () => resolve(i);
     i.onerror = reject;
-    i.src = '/price-report/logo.png';
+    i.src = report.project.logo;
   });
+  const LOGO_H = 11.3;
 
   const total = report.floors.length;
   for (let p = 0; p < total; p++) {
@@ -33,7 +34,7 @@ export async function buildPriceReportPdf(report: PriceReport, meta: ReportMeta,
     if (p > 0) pdf.addPage('a3', 'landscape');
 
     // หัวกระดาษ
-    pdf.addImage(logoImg, 'PNG', M, 6, 18.7, 11.3);
+    pdf.addImage(logoImg, report.project.logoType === 'png' ? 'PNG' : 'JPEG', M, 6, LOGO_H * report.project.logoAspect, LOGO_H);
     font('bold', 11);
     color(C.ink);
     const dateText = `   ${reportHeaderDate(meta)}`;
@@ -43,11 +44,11 @@ export async function buildPriceReportPdf(report: PriceReport, meta: ReportMeta,
     pdf.text(dateText, PW - M, 21, { align: 'right' });
     font('bold', 11);
     color(C.ink);
-    pdf.text('Price Comparison by Floor', PW - M - dateW, 21, { align: 'right' });
+    pdf.text(report.project.reportTitle, PW - M - dateW, 21, { align: 'right' });
 
     font('bold', 18);
     color(C.brown);
-    pdf.text(`Building ${f.building} – Floor ${f.floor}`, M, 31);
+    pdf.text(f.title, M, 31);
 
     // ตาราง
     const Wtw = f.decimals ? [900, 700, 1480, 1960, 1960] : [940, 720, 1540, 1720, 1720];
@@ -59,7 +60,7 @@ export async function buildPriceReportPdf(report: PriceReport, meta: ReportMeta,
     let y = 35;
     pdf.setDrawColor(...rgb(C.border));
     pdf.setLineWidth(0.18);
-    const heads = ['Unit', 'm²', 'Type', 'TQ (THB)', 'FQ (THB)'];
+    const heads = [f.project.unitLabel, f.sizeUnit, 'Type', 'TQ (THB)', 'FQ (THB)'];
     heads.forEach((h, i) => {
       fill(i === 3 ? C.teal : C.brown);
       pdf.rect(X[i], y, W[i], HH, 'FD');
@@ -128,17 +129,19 @@ export async function buildPriceReportPdf(report: PriceReport, meta: ReportMeta,
     const blockH = ih + 9 + notes.length * 5.5;
     const top = 35 + Math.max(0, (tableBottom - 35 - blockH) / 2);
     if (canvas) pdf.addImage(canvas.toDataURL('image/jpeg', 0.82), 'JPEG', ix, top, iw, ih, undefined, 'FAST');
-    let ly = top + ih + 7;
+    // ไม่มีผัง: วางคำอธิบายใต้ตารางชิดซ้าย
+    const legendCenter = canvas ? ix + iw / 2 : M + TW / 2;
+    let ly = canvas ? top + ih + 7 : tableBottom + 8;
     const legend: [string, string, 'bold' | 'normal'][] = [
       ['TQ', C.teal, 'bold'], [' = Thai Quota price     ', C.ink, 'normal'],
       ['FQ', C.brown, 'bold'], [' = Foreign Quota price     ', C.ink, 'normal'],
-      ['SOLD', C.soldRed, 'bold'], [` = Unit sold${f.decimals ? '     Prices on the plan are rounded to the nearest baht' : ''}`, C.ink, 'normal'],
+      ['SOLD', C.soldRed, 'bold'], [` = Unit sold${f.decimals && f.plan ? '     Prices on the plan are rounded to the nearest baht' : ''}`, C.ink, 'normal'],
     ];
     const widths = legend.map(([t, , s]) => {
       font(s, 10);
       return pdf.getTextWidth(t);
     });
-    let lx = ix + iw / 2 - widths.reduce((a, b) => a + b, 0) / 2;
+    let lx = legendCenter - widths.reduce((a, b) => a + b, 0) / 2;
     legend.forEach(([t, c, s], i) => {
       font(s, 10);
       color(c);
@@ -149,7 +152,7 @@ export async function buildPriceReportPdf(report: PriceReport, meta: ReportMeta,
       ly += 5.5;
       font('normal', 10);
       color(C.ink);
-      pdf.text(n, ix + iw / 2, ly, { align: 'center' });
+      pdf.text(n, legendCenter, ly, { align: 'center' });
     }
 
     // ท้ายกระดาษ

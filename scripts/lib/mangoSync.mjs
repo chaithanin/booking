@@ -484,6 +484,33 @@ export function planRoomSync(mangoRows, bookingRooms, opts = {}) {
 }
 
 /** สรุปสั้นๆ สำหรับ log */
+/**
+ * จัดรายการห้องที่มีข้างเดียว (มีแต่ใน Mango / มีแต่ใน Booking) เป็นบรรทัด log แยกตามโครงการ/อาคาร
+ * พิมพ์เฉพาะเลขห้องและสถานะ ไม่มีข้อมูลลูกค้า — จำกัดจำนวนห้องต่อรอบเพื่อไม่ให้ log ยาวเกิน
+ * @returns {string[]} บรรทัดละกลุ่ม เช่น "OLYMPUS/APOLLO (2): 999 [Available], A777"
+ */
+export function formatOneSidedRooms(list, limit = 60) {
+  const groups = new Map();
+  for (const r of list ?? []) {
+    const k = `${r.project}/${r.building || "?"}`;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(r);
+  }
+  const cmp = (a, b) => String(a.room).localeCompare(String(b.room), undefined, { numeric: true });
+  const lines = [];
+  let shown = 0;
+  for (const [k, rows] of [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+    rows.sort(cmp);
+    const take = rows.slice(0, Math.max(0, limit - shown));
+    shown += take.length;
+    if (!take.length) break;
+    const names = take.map((r) => (r.status ? `${r.room} [${r.status}]` : String(r.room)));
+    lines.push(`${k} (${rows.length}): ${names.join(", ")}${take.length < rows.length ? " …" : ""}`);
+  }
+  if (shown < (list?.length ?? 0)) lines.push(`… เหลืออีก ${list.length - shown} ห้อง (ดูทั้งหมดด้วย REPORT=ไฟล์.json)`);
+  return lines;
+}
+
 export const summarizePlan = (plan) => ({
   update: plan.updates.length,
   unchanged: plan.unchanged,

@@ -5,6 +5,7 @@ import { currentFlags, hashPassword, requireAdmin, requireAuth, requireFunction,
 import { forgetSuspension, normalizeSuspendReason, suspensionTargetError } from "../lib/suspension";
 import { buildAccountEvent, recordAgencyActivity } from "../lib/agencyActivity";
 import { READ_ONLY_FUNCTION } from "../lib/readOnly";
+import { SINGLE_DEVICE_FUNCTION, sessionStateCache } from "../lib/singleSession";
 import { FUNCTION_IDS } from "../../src/services/userPermission";
 import { normalizeAgencyCode } from "../lib/agencyUsers";
 import { actorOf, recordAudit } from "../lib/auditLog";
@@ -29,7 +30,7 @@ function sanitizeFunctions(raw: unknown): Prisma.InputJsonValue {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
   const out: Record<string, boolean> = {};
   for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
-    if (FUNCTION_IDS.has(k) || k === READ_ONLY_FUNCTION) out[k] = v === true;
+    if (FUNCTION_IDS.has(k) || k === READ_ONLY_FUNCTION || k === SINGLE_DEVICE_FUNCTION) out[k] = v === true;
   }
   return out;
 }
@@ -254,6 +255,7 @@ usersRouter.put("/api/users/:id/permissions", requireFunction("admin.permissions
     update: { projects, functions },
     create: { userId: id, projects, functions },
   });
+  sessionStateCache.invalidate(id);   // เปิด/ปิดธงล็อกอินได้ทีละเครื่องมีผลทันทีบน instance นี้
   void recordAudit({ action: "permission.update", actor: actorOf(req.user), req, targetType: "user", targetId: id, summary: `แก้ไขสิทธิ์ผู้ใช้ ${id}`, meta: { projects: perm.projects, functions: perm.functions } });
   res.json({ status: "success", data: { user_id: id, projects: perm.projects, functions: perm.functions } });
 });
@@ -271,6 +273,7 @@ usersRouter.put("/api/users/permissions/bulk", requireFunction("admin.permission
       update: { projects, functions },
       create: { userId: id, projects, functions },
     });
+    sessionStateCache.invalidate(id);
     updated.push({ user_id: id, projects: perm.projects, functions: perm.functions });
   }
   void recordAudit({ action: "permission.update", actor: actorOf(req.user), req, targetType: "user", targetId: updated.map((u) => u.user_id).join(", "), summary: `แก้ไขสิทธิ์ผู้ใช้หลายคน (${updated.length} คน)`, meta: { users: updated.map((u) => u.user_id), projects, functions } });

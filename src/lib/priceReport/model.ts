@@ -1,6 +1,7 @@
 import type { Room } from '../../types';
 import { loveitBuilding, type LoveitBuilding } from '../loveitPlans';
 import plansFile from './plans.json';
+import { REPORT_PROJECTS, type ReportProject } from './projects';
 
 /**
  * รายงานราคารายชั้นของ LOVEIT (Price Comparison by Floor)
@@ -72,8 +73,17 @@ export interface LobbyRow {
 export type ReportRow = UnitRow | LobbyRow;
 
 export interface FloorReport {
-  building: LoveitBuilding;
+  project: ReportProject;
+  /** ชื่อตึก (ว่างได้สำหรับบ้านจัดสรร) */
+  building: string;
+  /** 0 = ไม่มีชั้น (บ้านจัดสรร) */
   floor: number;
+  /** หัวข้อหน้า เช่น "Building A – Floor 3" หรือ "Houses 1–24" */
+  title: string;
+  /** รูปผังที่ใช้แทนเมื่อไม่มีผังพร้อมป้ายราคา (โครงการอื่นที่ไม่ใช่ LOVEIT) — ไม่มีป้ายราคาบนรูป */
+  planImage?: string;
+  /** หน่วยของคอลัมน์ขนาด */
+  sizeUnit: 'm²' | 'sq.w';
   rows: ReportRow[];
   plan: PlanGroup | null;
   /** มีราคาที่เป็นทศนิยม — ตารางแสดง 2 ตำแหน่งทั้งชั้น */
@@ -85,6 +95,7 @@ export interface FloorReport {
 }
 
 export interface PriceReport {
+  project: ReportProject;
   floors: FloorReport[];
   units: number;
   sold: number;
@@ -200,10 +211,10 @@ export function buildPriceReport(rooms: Room[], buildings?: LoveitBuilding[]): P
     }
     flushLobby();
     const decimals = rows.some((r) => r.kind === 'unit' && [r.tq, r.fq].some((v) => v !== null && Math.round(v * 100) % 100 !== 0));
-    floors.push({ building, floor, rows, plan, decimals, offPlan, combined });
+    floors.push({ project: REPORT_PROJECTS.loveit, building, floor, title: `Building ${building} – Floor ${floor}`, sizeUnit: 'm²', rows, plan, decimals, offPlan, combined });
   }
   floors.sort((a, b) => a.building.localeCompare(b.building) || a.floor - b.floor);
-  return { floors, units, sold, available: units - sold };
+  return { project: REPORT_PROJECTS.loveit, floors, units, sold, available: units - sold };
 }
 
 /** ราคาในตาราง — มีทศนิยมก็แสดง 2 ตำแหน่ง */

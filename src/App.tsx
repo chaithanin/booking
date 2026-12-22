@@ -1,7 +1,7 @@
 import { toCanvas } from 'html-to-image';
 import { syncMyAgencyPermissions } from './services/agencyPermission';
 import { logDownload } from './services/activity';
-import { getToken, setToken, AUTH_EXPIRED_EVENT, SESSION_EXPIRED_MESSAGE, ACCOUNT_SUSPENDED_MESSAGE, apiFetch } from './lib/apiClient';
+import { getToken, setToken, AUTH_EXPIRED_EVENT, SESSION_EXPIRED_MESSAGE, apiFetch } from './lib/apiClient';
 import { useSearchParams } from 'react-router-dom';
 import React, { useState, useEffect, useCallback, useMemo, Suspense, lazy } from "react";
 import { Room, Project, RoomStatus, SaleUser } from "./types";
@@ -86,6 +86,7 @@ import { ProjectManagement } from "./components/projects/ProjectManagement";
 import { ProjectPlanView } from "./components/projects/ProjectPlanView";
 import { IntegrationKeys } from "./components/IntegrationKeys";
 import { AuditLogViewer } from "./components/AuditLogViewer";
+import { reportProjectOf, type ReportProjectId } from "./lib/priceReport/projects";
 import { KeyRound, ScrollText } from "lucide-react";
 import MaterialsRequisitionButton from "./components/MaterialsRequisitionButton";
 import { listPublicProjects, type ProjectSummary } from "./services/projects";
@@ -1170,13 +1171,14 @@ export default function App() {
   const openProjectPlan = (p: { name: string }) => { setPlanProjectName(p.name); setViewMode("project-plan"); };
   const [showLoginModal, setShowLoginModal] = useState(false);
   const [sessionExpired, setSessionExpired] = useState(false);
-  const [accountSuspended, setAccountSuspended] = useState(false);
+  // ข้อความจากเซิร์ฟเวอร์เมื่อถูกเตะเพราะบัญชีเดียวกันล็อกอินจากเครื่องอื่น (ว่าง = หมดอายุธรรมดา)
+  const [sessionNotice, setSessionNotice] = useState('');
   // โทเค็นหมดอายุ (7 วัน) / ไม่ถูกต้อง → เซิร์ฟเวอร์ตอบ 401: ออกจากระบบฝั่ง client แล้วเปิดหน้าล็อกอินพร้อมข้อความ
   React.useEffect(() => {
     const onExpired = (e: Event) => {
       setSaleUser(null);
+      setSessionNotice(String((e as CustomEvent<string | undefined>).detail ?? ''));
       setSessionExpired(true);
-      setAccountSuspended(!!(e as CustomEvent<{ suspended?: boolean }>).detail?.suspended);
       setShowLoginModal(true);
       resetRoomsCache();
       loadData();
@@ -1648,6 +1650,9 @@ export default function App() {
   }, [filteredRooms, globalSearchTerm]);
 
   const isMarinaTab = activeProject === "other" && selectedFloor === MARINA_PROJECT_NAME;
+  /** โครงการที่รายงานราคา (Price by Floor / Price List) ใช้กับหน้าที่เปิดอยู่ — null = โครงการนี้ไม่มีรายงาน */
+  const reportProject: ReportProjectId | null =
+    activeProject === "loveit" || activeProject === "lumina" || activeProject === "olympus" || activeProject === "harmonia" ? activeProject : isMarinaTab ? "marina" : null;
   /** ชั้นของ Marina ในช่วงที่เลือก พร้อมจำนวนห้อง (เรียงจากชั้นล่างขึ้นบน) */
   const marinaFloorsInRange = useMemo(() => {
     if (!isMarinaTab || selectedFloorRange === "ALL") return [] as { floor: number; count: number }[];
@@ -2256,6 +2261,16 @@ export default function App() {
                                 >
                                   <KeyRound size={14} className={viewMode === "integrations" ? "text-[#c9a84c]" : "text-slate-400"} />
                                   {t("Integrations")}
+                                </button>
+                              )}
+
+                              {saleUser && reportProject && hasPermission("price.view") && (
+                                <button
+                                  onClick={() => { setShowPriceByFloor(true); setIsHeaderMenuOpen(false); }}
+                                  className="px-4 py-2 text-left text-xs font-bold font-display hover:bg-slate-50 flex items-center gap-2 w-full text-slate-700"
+                                >
+                                  <FileText size={14} className="text-slate-400" />
+                                  {t(reportProject === "lumina" ? "Price List" : "Price by Floor")}
                                 </button>
                               )}
 
@@ -3446,7 +3461,7 @@ export default function App() {
                                   <Printer size={13} />
                                   <span>{t("Print Matrix")}</span>
                                 </button>
-                                {activeProject === "loveit" && hasPermission("price.view") && (
+                                {reportProject && hasPermission("price.view") && (
                                   <>
                                     <div className="w-px h-4 bg-slate-700" />
                                     <button
@@ -3943,7 +3958,8 @@ export default function App() {
         {showPriceByFloor && (
           <Suspense fallback={null}>
             <PriceByFloorReport
-              rooms={visibleRooms.filter((r) => getProjectType(r) === "loveit")}
+              project={reportProject}
+              rooms={visibleRooms.filter((r) => reportProjectOf(r) === reportProject)}
               userName={saleUser?.name}
               onClose={() => setShowPriceByFloor(false)}
             />
@@ -3952,11 +3968,12 @@ export default function App() {
         {showLoginModal && (
           <LoginModal
             key="login-modal"
-            notice={sessionExpired ? t(accountSuspended ? ACCOUNT_SUSPENDED_MESSAGE : SESSION_EXPIRED_MESSAGE) : undefined}
-            onClose={() => { setShowLoginModal(false); setSessionExpired(false); }}
+            notice={sessionExpired ? t(sessionNotice || SESSION_EXPIRED_MESSAGE) : undefined}
+            onClose={() => { setShowLoginModal(false); setSessionExpired(false); setSessionNotice(''); }}
             onLogin={(user) => {
               setSaleUser(user);
               setSessionExpired(false);
+              setSessionNotice('');
               setShowLoginModal(false);
               resetRoomsCache();
               loadData(); // ล็อกอินแล้วดึงข้อมูลเต็ม (ชื่อลูกค้า/เบอร์โทร) ทันที

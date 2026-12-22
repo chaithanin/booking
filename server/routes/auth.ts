@@ -3,6 +3,7 @@ import { prisma } from "../db";
 import { hashPassword, needsRehash, requireAuth, signToken, verifyPassword, type AuthedRequest } from "../auth";
 import { clientIp, loginIpLimiter, loginUserLimiter, secretIpLimiter } from "../lib/rateLimit";
 import { actorOf, recordAudit } from "../lib/auditLog";
+import { hasSingleDeviceFlag, newSessionId, sessionStateCache } from "../lib/singleSession";
 import { buildAgencyEvent, loginEventId, recordAgencyActivity, type AgencyLoginEvent } from "../lib/agencyActivity";
 import { SUSPENDED_CODE, SUSPENDED_MESSAGE } from "../lib/suspension";
 
@@ -74,9 +75,26 @@ authRouter.post("/api/auth/login", loginIpLimiter.guard(clientIp), async (req, r
   }
 
   const payload = { uid: user.id, name: user.name, isAdmin: user.isAdmin, isAgency: user.isAgency };
-  void recordAudit({ action: "auth.login", actor: payload, req, summary: `${user.name} เข้าสู่ระบบ` });
+
+  // ล็อกอินได้ทีละเครื่อง: บัญชีที่ผู้ดูแลเปิดธงไว้จะได้รหัสเซสชันใหม่ทุกครั้ง เครื่องเดิมที่ล็อกอินค้างอยู่จึงใช้ต่อไม่ได้
+  // ต้องบันทึกให้สำเร็จก่อนออก token — ถ้าบันทึกไม่ได้แล้วออก token ให้ จะมีสองเครื่องใช้ได้พร้อมกัน
+  const perm = await prisma.userPermission.findUnique({ where: { userId: user.id }, select: { functions: true } });
+  const singleDevice = hasSingleDeviceFlag(perm?.functions);
+  let sid: string | undefined;
+  let replacedOther = false;
+  if (singleDevice) {
+    sid = newSessionId();
+    replacedOther = !!user.activeSessionId;
+    await prisma.user.update({ where: { id: user.id }, data: { activeSessionId: sid } });
+    sessionStateCache.invalidate(user.id);
+  }
+
+  void recordAudit({
+    action: "auth.login", actor: payload, req, summary: `${user.name} เข้าสู่ระบบ${replacedOther ? " (เครื่องเดิมที่ค้างอยู่ถูกเตะออก)" : ""}`,
+    ...(singleDevice ? { meta: { singleDevice: true, replacedPreviousSession: replacedOther } } : {}),
+  });
   res.json({
-    token: signToken(payload),
+    token: signToken(sid ? { ...payload, sid } : payload),
     user: { id: user.id, name: user.name, isAdmin: user.isAdmin, isAgency: user.isAgency },
   });
 });

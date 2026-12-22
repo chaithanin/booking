@@ -155,6 +155,16 @@ export const FUNCTION_IDS = new Set(ALL_FUNCTIONS.map((f) => f.id));
  */
 export const READ_ONLY_FUNCTION = 'system.read_only';
 
+/**
+ * ล็อกอินได้ทีละเครื่อง — ล็อกอินเครื่องใหม่แล้วเครื่องเดิมถูกเตะออก (กันใช้บัญชีเดียวกันพร้อมกัน)
+ * ไม่ใส่ใน ALL_FUNCTIONS ด้วยเหตุผลเดียวกับโหมดตรวจสอบ: เป็นข้อจำกัด ไม่ใช่สิทธิ์ที่ได้เพิ่ม
+ * ค่านี้ต้องตรงกับ SINGLE_DEVICE_FUNCTION ใน server/lib/singleSession.ts ซึ่งเป็นด่านที่บังคับจริง
+ */
+export const SINGLE_DEVICE_FUNCTION = 'system.single_device';
+
+export const isSingleDeviceConfig = (config: Pick<UserPermissionConfig, 'functions'> | null | undefined): boolean =>
+  config?.functions?.[SINGLE_DEVICE_FUNCTION] === true;
+
 /** config นี้อยู่ในโหมดตรวจสอบหรือไม่ */
 export const isReadOnlyConfig = (config: Pick<UserPermissionConfig, 'functions'> | null | undefined): boolean =>
   config?.functions?.[READ_ONLY_FUNCTION] === true;
@@ -210,8 +220,8 @@ export const summarizePermissions = (config: UserPermissionConfig, catalog: Proj
     const disabledBuildings = cfg?.buildings ? Object.entries(cfg.buildings).filter(([, v]) => v === false).map(([k]) => k) : [];
     return { id, label: entry?.label || id, access: !cfg || cfg.enabled !== false, disabledBuildings };
   });
-  const unknown = Object.keys(config.functions).filter((k) => config.functions[k] && k !== READ_ONLY_FUNCTION && !FUNCTION_IDS.has(k));
-  return { functions: enabledFns.length, totalFunctions: ALL_FUNCTIONS.length, byGroup, projects, unknownFunctions: unknown, readOnly: isReadOnlyConfig(config) };
+  const unknown = Object.keys(config.functions).filter((k) => config.functions[k] && k !== READ_ONLY_FUNCTION && k !== SINGLE_DEVICE_FUNCTION && !FUNCTION_IDS.has(k));
+  return { functions: enabledFns.length, totalFunctions: ALL_FUNCTIONS.length, byGroup, projects, unknownFunctions: unknown, readOnly: isReadOnlyConfig(config), singleDevice: isSingleDeviceConfig(config) };
 };
 
 /* ------------------------------------------------------------------ */

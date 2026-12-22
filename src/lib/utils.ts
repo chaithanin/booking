@@ -3,6 +3,7 @@ import { twMerge } from 'tailwind-merge';
 import { getMarinaPlanUrl } from '../marina';
 import { loveitFloorPlan } from './loveitPlans';
 import { getProjectPlanUrl, projectPlanSetOf } from './projectPlans';
+import { getOlympusPlanUrl, isOlympusRoom, parseOlympusRoom } from '../olympus';
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -95,13 +96,22 @@ export function getFloorPlanUrl(room: any) {
     return url ? `${url}?v=${APP_CACHE_BUSTER}` : undefined;
   }
 
+  // Olympus: แปลนอาคาร (ภาพเดียวทุกชั้น) — เคยไม่คืนค่า ทำให้ใบเสนอราคาไม่มีผังชั้น
+  if (isOlympusRoom(room)) {
+    const url = getOlympusPlanUrl(parseOlympusRoom(room).building);
+    return url ? `${url}?v=${APP_CACHE_BUSTER}` : undefined;
+  }
+
   // ต้องมาก่อนเงื่อนไข LOVEIT ด้านล่าง เพราะมันถือว่า "ตึก A-D" ทุกโครงการเป็น LOVEIT (เช่น Pratumnak ตึก A/B)
   if (projectPlanSetOf(projName)) {
     const url = getProjectPlanUrl(projName, parseRoomCode(room).floor);
     return url ? `${url}?v=${APP_CACHE_BUSTER}` : undefined;
   }
 
-  if (projName.includes('LOVEIT') || projName.includes('LOVE IT') || ['A', 'B', 'C', 'D'].includes(b)) {
+  // "ตึก A-D" ใช้เดาว่าเป็น LOVEIT ได้เฉพาะห้องที่ไม่มีชื่อโครงการ — ห้องของโครงการอื่นที่ตั้งชื่อตึกเป็น A-D
+  // (เช่น City Garden Pattaya) ต้องไม่ได้แผนผังของ LOVEIT (ตรงกับ getProjectType ที่ถือว่าเป็นโครงการอื่น)
+  const hasOtherProjectName = !!projName && projName !== 'UNDEFINED' && projName !== 'NULL' && projName !== 'FALSE';
+  if (projName.includes('LOVEIT') || projName.includes('LOVE IT') || (!hasOtherProjectName && ['A', 'B', 'C', 'D'].includes(b))) {
     // ชื่อไฟล์ทั้งหมดอยู่ที่ lib/loveitPlans.ts ที่เดียว
     return loveitFloorPlan(b, floorNum);
   }

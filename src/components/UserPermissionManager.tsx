@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ShieldAlert, X, Save, Copy, Users, Check, Search, User as UserIcon, Download, Upload, Trash2, Info, RotateCcw, Building2, LayoutGrid, Sparkles, ChevronDown, Eye, EyeOff, Plus, UserCog } from 'lucide-react';
+import { ShieldAlert, X, Save, Copy, Users, Check, Search, User as UserIcon, Download, Upload, Trash2, Info, RotateCcw, Building2, LayoutGrid, Sparkles, ChevronDown, Eye, EyeOff, Plus, UserCog, MonitorSmartphone } from 'lucide-react';
 import {
   ALL_FUNCTIONS, FUNCTION_GROUPS, PERMISSION_TEMPLATES, UserPermissionConfig, PermissionTemplate, ProjectCatalogEntry,
   buildProjectCatalog, getUserPermissionsFromFirebase, saveUserPermissionsToFirebase, bulkSaveUserPermissions,
-  listCustomTemplates, saveCustomTemplate, deleteCustomTemplate, summarizePermissions, READ_ONLY_FUNCTION, isReadOnlyConfig,
+  listCustomTemplates, saveCustomTemplate, deleteCustomTemplate, summarizePermissions, READ_ONLY_FUNCTION, isReadOnlyConfig, SINGLE_DEVICE_FUNCTION, isSingleDeviceConfig,
 } from '../services/userPermission';
 import { getSalesUsers, saveSalesUsers } from '../constants/sales';
 import { fetchRooms } from '../services/api';
@@ -109,12 +109,14 @@ export const UserPermissionManager: React.FC<UserPermissionManagerProps> = ({ on
   };
 
   const applyTemplate = (t: PermissionTemplate) => {
-    setConfig((prev) => ({ ...prev, functions: { ...t.functions }, ...(t.projects && Object.keys(t.projects).length ? { projects: JSON.parse(JSON.stringify(t.projects)) } : {}) }));
+    // ธงล็อกอินได้ทีละเครื่องเป็นข้อจำกัดรายบัญชี ไม่ใช่ส่วนของ template — ใช้ template แล้วต้องไม่ทำธงที่เปิดไว้หาย
+    setConfig((prev) => ({ ...prev, functions: { ...t.functions, ...(isSingleDeviceConfig(prev) && t.functions[SINGLE_DEVICE_FUNCTION] === undefined ? { [SINGLE_DEVICE_FUNCTION]: true } : {}) }, ...(t.projects && Object.keys(t.projects).length ? { projects: JSON.parse(JSON.stringify(t.projects)) } : {}) }));
     setSelectedTemplate(t.name);
   };
 
   const toggleFunction = (fnId: string) => setConfig((prev) => ({ ...prev, functions: { ...prev.functions, [fnId]: !prev.functions[fnId] } }));
   const readOnly = isReadOnlyConfig(config);
+  const singleDevice = isSingleDeviceConfig(config);
   const setGroup = (group: string, value: boolean) => setConfig((prev) => {
     const functions = { ...prev.functions };
     for (const f of ALL_FUNCTIONS) if (f.group === group) functions[f.id] = value;
@@ -256,7 +258,7 @@ export const UserPermissionManager: React.FC<UserPermissionManagerProps> = ({ on
             <div className="min-w-0">
               <h2 className="text-xl sm:text-2xl font-black text-white uppercase tracking-wider">Users &amp; Permissions</h2>
               <p className="text-amber-400 font-bold text-[11px] uppercase tracking-widest mt-1 truncate">
-                {selectedUser ? <>Editing <span className="text-white">{selectedUser.name}</span> · {summary.functions}/{summary.totalFunctions} functions · {summary.projects.filter((p) => p.access).length}/{summary.projects.length || '–'} projects{selectedUser.isAdmin && <span className="ml-2 text-purple-300">(Admin: all functions always allowed)</span>}{summary.readOnly && <span className="ml-2 text-amber-300">(Audit: ดูอย่างเดียว แก้ไขไม่ได้)</span>}</> : 'Manage user access and rights'}
+                {selectedUser ? <>Editing <span className="text-white">{selectedUser.name}</span> · {summary.functions}/{summary.totalFunctions} functions · {summary.projects.filter((p) => p.access).length}/{summary.projects.length || '–'} projects{selectedUser.isAdmin && <span className="ml-2 text-purple-300">(Admin: all functions always allowed)</span>}{summary.readOnly && <span className="ml-2 text-amber-300">(Audit: ดูอย่างเดียว แก้ไขไม่ได้)</span>}{summary.singleDevice && <span className="ml-2 text-sky-300">(ล็อกอินได้ทีละเครื่อง)</span>}</> : 'Manage user access and rights'}
               </p>
             </div>
           </div>
@@ -553,6 +555,19 @@ export const UserPermissionManager: React.FC<UserPermissionManagerProps> = ({ on
                         <div className="text-[9px] font-mono text-slate-300">{READ_ONLY_FUNCTION}</div>
                       </div>
                       <Toggle checked={readOnly} onChange={() => toggleFunction(READ_ONLY_FUNCTION)} label="โหมดตรวจสอบ (Audit)" />
+                    </div>
+                    {/* ล็อกอินได้ทีละเครื่อง — ข้อจำกัดรายบัญชี เปิดแล้วบัญชีนี้ใช้ได้พร้อมกันแค่เครื่องเดียว */}
+                    <div className={`flex items-start gap-3 rounded-2xl border p-4 ${singleDevice ? 'border-sky-300 bg-sky-50' : 'border-slate-200 bg-white'}`}>
+                      <MonitorSmartphone size={18} className={`mt-0.5 shrink-0 ${singleDevice ? 'text-sky-600' : 'text-slate-400'}`} />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-sm font-black text-slate-900">ล็อกอินได้ทีละเครื่อง — ป้องกันล็อกอินซ้ำ</div>
+                        <div className="text-[11px] leading-snug text-slate-500">
+                          เปิดแล้วเมื่อบัญชีนี้ล็อกอินจากเครื่องใหม่ เครื่องที่ล็อกอินค้างอยู่จะถูกเตะออกในคำขอถัดไป (ล็อกอินล่าสุดชนะ) ไม่ต้องให้ผู้ดูแลมาปลดล็อกเอง
+                          ผู้ที่ล็อกอินอยู่แล้วหลายเครื่องจะต้องล็อกอินใหม่ทันทีหลังบันทึก และการล็อกอินที่เตะเครื่องเดิมออกจะถูกบันทึกไว้ใน Audit Log
+                        </div>
+                        <div className="text-[9px] font-mono text-slate-300">{SINGLE_DEVICE_FUNCTION}</div>
+                      </div>
+                      <Toggle checked={singleDevice} onChange={() => toggleFunction(SINGLE_DEVICE_FUNCTION)} label="ล็อกอินได้ทีละเครื่อง" />
                     </div>
                     <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
                       {groupedFunctions.map(({ group, fns }) => {

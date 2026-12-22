@@ -2,7 +2,7 @@ import "dotenv/config";
 import express from "express";
 import path from "node:path";
 import { prisma } from "./db";
-import { blockReadOnlyWrites, getBearer, jwtSecret, readToken } from "./auth";
+import { blockReadOnlyWrites, enforceSingleDevice, getBearer, jwtSecret, readToken } from "./auth";
 import { authRouter } from "./routes/auth";
 import { roomsRouter } from "./routes/rooms";
 import { roomAdminRouter } from "./routes/roomAdmin";
@@ -75,6 +75,7 @@ async function startServer() {
     next();
   });
 
+  app.use(enforceSingleDevice);   // ล็อกอินได้ทีละเครื่อง: ปฏิเสธ token ของเครื่องที่ถูกแทนด้วยการล็อกอินใหม่ (เฉพาะบัญชีที่เปิดธง)
   app.use(blockReadOnlyWrites);   // โหมดตรวจสอบ (Audit): ปฏิเสธทุกคำขอที่เขียนข้อมูล ต้องอยู่ก่อน router ทุกตัว
   app.use(authRouter);
   app.use(roomAdminRouter);

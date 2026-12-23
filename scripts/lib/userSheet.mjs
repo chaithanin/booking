@@ -31,8 +31,16 @@ export function usernameFor(rawName) {
   return { username: `${first}.${initial}`, displayName: titleCase(tokens.join(" ")), ambiguous: tokens.length > 2 };
 }
 
+/** ชื่อผู้ใช้ที่ผู้ดูแลพิมพ์เองในคอลัมน์ที่ 6: ตัวพิมพ์เล็ก ตัวเลข จุด ขีด ขีดล่าง ยาว 3–40 และขึ้นต้น/ลงท้ายด้วยตัวอักษรหรือตัวเลข */
+const CUSTOM_USERNAME = /^[a-z0-9][a-z0-9._-]{1,38}[a-z0-9]$/;
+
+/** แถวหัวตาราง: ช่องรหัสขึ้นต้น "รหัส" หรือช่องชื่อขึ้นต้น "ชื่อ" (ไฟล์ต้นฉบับใช้ "รหัส"/"ชื่อ", ไฟล์ที่ export ออกไปใช้ "รหัสพนักงาน"/"ชื่อ (ในระบบ)") */
+const isHeaderRow = (code, name) => /^รหัส/.test(code) || /^ชื่อ/.test(name);
+
 /**
- * อ่านแถวจากไฟล์ (แถวแรกเป็นหัวตาราง) → รายการผู้ใช้ที่จะสร้าง
+ * อ่านแถวจากไฟล์ → รายการผู้ใช้ที่จะสร้าง (ข้ามหัวตารางและแถวว่าง)
+ * คอลัมน์ที่ 6 (ไม่บังคับ) = ชื่อผู้ใช้ที่กำหนดเอง ใช้แทนชื่อที่คำนวณจากชื่อ-นามสกุล
+ * (ไฟล์ที่ export ไว้ให้ตรวจมีคอลัมน์ Username — ผู้ดูแลแก้แล้วนำกลับมาใช้ได้เลย)
  * @returns {{ users: object[], errors: string[], duplicates: string[] }}
  *   duplicates = ชื่อผู้ใช้ที่ชนกันระหว่างคนในไฟล์ (ต้องแก้ก่อนสร้าง ไม่เดา)
  */
@@ -40,11 +48,13 @@ export function usersFromRows(rows) {
   const users = [];
   const errors = [];
   for (const row of rows ?? []) {
-    const [code, name, nickname, department, position] = (row ?? []).map((c) => String(c ?? "").trim());
-    if (!name || /^ชื่อ$/.test(name) || /^รหัส$/.test(code)) continue; // หัวตารางหรือแถวว่าง
+    const [code, name, nickname, department, position, custom] = (row ?? []).map((c) => String(c ?? "").trim());
+    if (!name || isHeaderRow(code, name)) continue; // หัวตารางหรือแถวว่าง
     const u = usernameFor(name);
     if ("error" in u) { errors.push(`รหัส ${code || "?"}: ${u.error}`); continue; }
-    users.push({ code, name, nickname, department, position, ...u });
+    const wanted = (custom ?? "").toLowerCase();
+    if (wanted && !CUSTOM_USERNAME.test(wanted)) { errors.push(`รหัส ${code || "?"}: ชื่อผู้ใช้ที่กำหนด "${custom}" ใช้ไม่ได้ (a-z 0-9 . _ - ยาว 3–40)`); continue; }
+    users.push({ code, name, nickname, department, position, ...u, ...(wanted ? { username: wanted, ambiguous: false, custom: true } : {}) });
   }
   const seen = new Map();
   for (const u of users) seen.set(u.username, [...(seen.get(u.username) ?? []), u]);

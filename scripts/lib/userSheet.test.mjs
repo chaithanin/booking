@@ -55,3 +55,25 @@ describe("usersFromRows", () => {
     expect(usersFromRows([["9", "MR ONLYONE"]]).errors).toHaveLength(1);
   });
 });
+
+describe("ไฟล์ที่ export ให้ตรวจ (หัวตารางภาษาไทยแบบยาว + คอลัมน์ Username)", () => {
+  const exported = [
+    ["รหัสพนักงาน", "ชื่อ (ในระบบ)", "ชื่อเล่น", "แผนก", "ตำแหน่ง", "Username", "รหัสผ่านเริ่มต้น", "หมายเหตุ"],
+    ["10784", "Oradee Kaowichitr", "K.PLOY", "AGENCY SUPPORT", "OFFICER", "oradee.k", "x", ""],
+    ["10851", "Marjunny Suansing Diantan", "K.MANSOR", "AGENCY SUPPORT", "OFFICER", "Marjunny.S", "x", "ตรวจชื่อ"],
+  ];
+  it("ข้ามหัวตารางทั้งสองแบบ และใช้ Username ในไฟล์แทนที่คำนวณ (แปลงเป็นตัวพิมพ์เล็ก)", () => {
+    const r = usersFromRows(exported);
+    expect(r.errors).toEqual([]);
+    expect(r.users.map((u) => u.username)).toEqual(["oradee.k", "marjunny.s"]);
+    expect(r.users[1]).toMatchObject({ custom: true, ambiguous: false, displayName: "Marjunny Suansing Diantan" });
+  });
+  it("ไม่ใส่ Username ใช้ชื่อที่คำนวณ และชื่อผู้ใช้ที่ไม่ถูกรูปแบบถูกรายงานเป็น error", () => {
+    expect(usersFromRows([["1", "MR AAA BBB", "", "", "", ""]]).users[0].username).toBe("aaa.b");
+    expect(usersFromRows([["1", "MR AAA BBB", "", "", "", "bad name!"]]).errors).toHaveLength(1);
+  });
+  it("Username ที่ซ้ำกันในไฟล์ถูกรายงาน", () => {
+    const r = usersFromRows([["1", "MR AAA BBB", "", "", "", "same.x"], ["2", "MS CCC DDD", "", "", "", "same.x"]]);
+    expect(r.duplicates).toHaveLength(1);
+  });
+});

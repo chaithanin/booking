@@ -2,7 +2,7 @@ import { Router, type Request } from "express";
 import { timingSafeEqual } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db";
-import { readToken, getBearer, optionalAuth, requireAdmin, requireAuth, requireFunction, requireFunctionWhenLoggedIn, type AuthedRequest } from "../auth";
+import { readToken, getBearer, optionalAuth, requireAdmin, requireAuth, requireFunction, type AuthedRequest } from "../auth";
 import { clientIp, forwardedChain, secretIpLimiter } from "../lib/rateLimit";
 import { isDataUri, persistImages, storageBucketName, storageEnabled } from "../lib/storage";
 import { planImages } from "../lib/planImages";
@@ -106,7 +106,7 @@ miscRouter.get("/api/room-type-images", requireAuth, async (req: AuthedRequest, 
   });
 });
 
-miscRouter.get("/api/room-details/:key", requireFunctionWhenLoggedIn("inventory.unit_detail"), async (req, res) => {
+miscRouter.get("/api/room-details/:key", requireFunction("inventory.unit_detail"), async (req, res) => {
   const row = await prisma.roomDetail.findUnique({ where: { key: String(req.params.key) } });
   res.json({ status: "success", data: row ? { description: row.description, images: row.images, updatedAt: row.updatedAt.toISOString() } : null });
 });

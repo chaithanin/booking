@@ -106,6 +106,14 @@ const TH: Record<string, string> = {
   'Password': 'รหัสผ่าน',
   'Authenticate': 'เข้าสู่ระบบ',
   'Invalid username or password': 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง',
+  'Sign in to continue': 'เข้าสู่ระบบเพื่อใช้งาน',
+  'Rooms, prices and customer data are available to signed-in staff only.': 'ข้อมูลห้อง ราคา และลูกค้า เปิดให้เฉพาะพนักงานที่เข้าสู่ระบบ',
+  'Please enter your username and password': 'กรุณากรอกชื่อผู้ใช้และรหัสผ่าน',
+  'Show password': 'แสดงรหัสผ่าน',
+  'Hide password': 'ซ่อนรหัสผ่าน',
+  'Signing in…': 'กำลังเข้าสู่ระบบ…',
+  'Network error. Please try again.': 'เชื่อมต่อไม่ได้ กรุณาลองใหม่อีกครั้ง',
+  'Forgot your password? Contact your administrator.': 'ลืมรหัสผ่าน? ติดต่อผู้ดูแลระบบ',
   'Your session has expired. Please log in again.': 'เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่',
 
   // change password

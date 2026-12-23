@@ -18,7 +18,7 @@ import { STATUS_FUNCTION } from "./rooms";
 
 const ROUTES_DIR = path.join(__dirname);
 const WRITE_METHODS = new Set(["post", "put", "patch", "delete"]);
-const GUARDS = ["requireFunction(", "requireFunctionWhenLoggedIn(", "requireAdmin", "requireApiKey("];
+const GUARDS = ["requireFunction(", "requireAdmin", "requireApiKey("];
 
 /** route ที่ตรวจสิทธิ์เองข้างใน handler (ตรวจด้วยตาแล้วว่าตรวจจริง) */
 const INNER_CHECK: Record<string, string> = {
@@ -47,7 +47,7 @@ interface RouteDef { method: string; routePath: string; middleware: string; file
 /** ชื่อย่อของ middleware ในไฟล์ เช่น `const manage = requireFunction("project.manage")` */
 function guardAliases(source: string): string[] {
   const out: string[] = [];
-  const re = /^\s*const\s+(\w+)\s*=\s*(requireFunction\(|requireFunctionWhenLoggedIn\(|requireAdmin|requireApiKey\()/gm;
+  const re = /^\s*const\s+(\w+)\s*=\s*(requireFunction\(|requireAdmin|requireApiKey\()/gm;
   for (let m = re.exec(source); m; m = re.exec(source)) out.push(m[1]);
   return out;
 }

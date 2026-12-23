@@ -61,3 +61,14 @@ export function usersFromRows(rows) {
   const duplicates = [...seen.entries()].filter(([, list]) => list.length > 1).map(([k, list]) => `${k}: ${list.map((x) => `${x.name} (${x.code})`).join(" / ")}`);
   return { users, errors, duplicates };
 }
+
+/**
+ * ผู้ใช้คนนี้ควรได้บทบาท (template สิทธิ์) ไหม
+ * @param {string[]} departments ว่าง = ทุกคน · มีค่า = เฉพาะแผนกในรายการ (เทียบแบบไม่สนตัวพิมพ์/ช่องว่างซ้ำ)
+ */
+export function wantsRole(user, role, departments = []) {
+  if (!role) return false;
+  if (!departments.length) return true;
+  const norm = (x) => String(x ?? "").replace(/\s+/g, " ").trim().toUpperCase();
+  return departments.map(norm).includes(norm(user.department));
+}

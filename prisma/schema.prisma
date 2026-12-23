@@ -25,6 +25,8 @@ model User {
   suspendReason String?
   /// รหัสเซสชันปัจจุบันของบัญชีที่เปิด "ล็อกอินได้ทีละเครื่อง" (system.single_device) — token ที่ sid ไม่ตรงถูกปฏิเสธ ว่าง = ยังไม่เคยล็อกอินหลังเปิดธง
   activeSessionId String?
+  /// ต้องเปลี่ยนรหัสผ่านก่อนใช้งานอื่น (บัญชีที่ผู้ดูแลสร้างด้วยรหัสผ่านเริ่มต้น) — เซิร์ฟเวอร์บล็อกทุก endpoint จนกว่าจะเปลี่ยน
+  mustChangePassword Boolean @default(false)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 

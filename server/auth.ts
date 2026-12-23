@@ -1,6 +1,7 @@
 import { prisma } from "./db";
 import { READ_ONLY_MESSAGE, hasReadOnlyFlag, isReadOnlyBlocked } from "./lib/readOnly";
-import { SESSION_REPLACED_CODE, SESSION_REPLACED_MESSAGE, hasSingleDeviceFlag, isSessionCheckedPath, sessionAllowed, sessionStateCache } from "./lib/singleSession";
+import { PASSWORD_CHANGE_REQUIRED_CODE, PASSWORD_CHANGE_REQUIRED_MESSAGE, isPasswordGateExempt } from "./lib/passwordChange";
+import { SESSION_REPLACED_CODE, SESSION_REPLACED_MESSAGE, hasSingleDeviceFlag, isSessionCheckedPath, sessionAllowed, sessionStateCache, type SessionState } from "./lib/singleSession";
 import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import jwt from "jsonwebtoken";
 import type { Request, Response, NextFunction } from "express";
@@ -158,6 +159,12 @@ export async function userHasFunction(user: AuthUser, fnId: string): Promise<boo
  * **ไม่ยกเว้นให้ Admin** เพราะโหมดนี้เป็นข้อจำกัดที่ตั้งใจเปิดให้บัญชีนั้นโดยเฉพาะ
  * ไม่ใช่สิทธิ์ที่สิทธิ์อื่นที่สูงกว่าจะมาลบล้างได้
  */
+/** สถานะบัญชีที่ด่านระดับ router ต้องใช้ — อ่านครั้งเดียวต่อคำขอ (ผ่านแคช) ทั้งเรื่องเซสชันและการบังคับเปลี่ยนรหัสผ่าน */
+async function loadAccountState(uid: string): Promise<SessionState | null> {
+  const row = await prisma.user.findUnique({ where: { id: uid }, select: { activeSessionId: true, mustChangePassword: true, permission: { select: { functions: true } } } });
+  return row ? { singleDevice: hasSingleDeviceFlag(row.permission?.functions), activeSessionId: row.activeSessionId, mustChangePassword: row.mustChangePassword } : null;
+}
+
 /**
  * ด่านล็อกอินได้ทีละเครื่อง: ปฏิเสธ token ของเครื่องที่ถูกแทนด้วยการล็อกอินใหม่ (401 SESSION_REPLACED)
  *
@@ -170,12 +177,34 @@ export async function enforceSingleDevice(req: AuthedRequest, res: Response, nex
     if (!isSessionCheckedPath(req.path)) return next();
     const user = readToken(getBearer(req));
     if (!user) return next();   // ไม่มี token ของผู้ใช้ (หรือ token เสีย) → ให้ด่านอื่นจัดการ
-    const state = await sessionStateCache.get(user.uid, async () => {
-      const row = await prisma.user.findUnique({ where: { id: user.uid }, select: { activeSessionId: true, permission: { select: { functions: true } } } });
-      return row ? { singleDevice: hasSingleDeviceFlag(row.permission?.functions), activeSessionId: row.activeSessionId } : null;
-    });
+    const state = await sessionStateCache.get(user.uid, () => loadAccountState(user.uid));
     if (sessionAllowed(state, user.sid)) return next();
     return res.status(401).json({ error: SESSION_REPLACED_MESSAGE, code: SESSION_REPLACED_CODE });
+  } catch (e) {
+    return next(e);
+  }
+}
+
+/**
+ * ด่านบังคับเปลี่ยนรหัสผ่าน: บัญชีที่ถูกสร้างด้วยรหัสเริ่มต้น (User.mustChangePassword) ใช้ API อื่นไม่ได้จนกว่าจะเปลี่ยนรหัส
+ *
+ * บังคับที่เซิร์ฟเวอร์ ไม่ใช่แค่หน้าจอ — ไม่งั้นเรียก API ตรงด้วย token ที่ได้จากการล็อกอินก็ข้ามได้
+ * ยอมเฉพาะ ล็อกอิน / ดูตัวเอง (/api/auth/me เพื่อให้หน้าจอรู้ว่าต้องเปลี่ยน) / เปลี่ยนรหัสผ่าน
+ * ค่า "ต้องเปลี่ยน" อ่านสดจากฐานข้อมูลเสมอก่อนตัดสินบล็อก (แคชใช้เฉพาะตอบว่า "ไม่ต้อง") —
+ * ไม่งั้น instance อื่นที่แคชค้างจะบล็อกผู้ใช้ที่เพิ่งเปลี่ยนรหัสสำเร็จไปอีกถึง 5 วินาที
+ */
+export async function requirePasswordChange(req: AuthedRequest, res: Response, next: NextFunction) {
+  try {
+    if (isPasswordGateExempt(req.path)) return next();
+    const user = readToken(getBearer(req));
+    if (!user) return next();
+    let state = await sessionStateCache.get(user.uid, () => loadAccountState(user.uid));
+    if (state?.mustChangePassword) {
+      sessionStateCache.invalidate(user.uid);
+      state = await sessionStateCache.get(user.uid, () => loadAccountState(user.uid));
+    }
+    if (!state?.mustChangePassword) return next();
+    return res.status(403).json({ error: PASSWORD_CHANGE_REQUIRED_MESSAGE, code: PASSWORD_CHANGE_REQUIRED_CODE });
   } catch (e) {
     return next(e);
   }

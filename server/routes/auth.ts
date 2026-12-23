@@ -95,14 +95,14 @@ authRouter.post("/api/auth/login", loginIpLimiter.guard(clientIp), async (req, r
   });
   res.json({
     token: signToken(sid ? { ...payload, sid } : payload),
-    user: { id: user.id, name: user.name, isAdmin: user.isAdmin, isAgency: user.isAgency },
+    user: { id: user.id, name: user.name, isAdmin: user.isAdmin, isAgency: user.isAgency, ...(user.mustChangePassword ? { mustChangePassword: true } : {}) },
   });
 });
 
 authRouter.get("/api/auth/me", requireAuth, async (req: AuthedRequest, res) => {
   const user = await prisma.user.findUnique({ where: { id: req.user!.uid } });
   if (!user) return res.status(401).json({ error: "Unauthorized" });
-  res.json({ user: { id: user.id, name: user.name, isAdmin: user.isAdmin, isAgency: user.isAgency } });
+  res.json({ user: { id: user.id, name: user.name, isAdmin: user.isAdmin, isAgency: user.isAgency, ...(user.mustChangePassword ? { mustChangePassword: true } : {}) } });
 });
 
 /** ผู้ใช้เปลี่ยนรหัสผ่านของตัวเอง — ต้องยืนยันรหัสผ่านเดิม, ใหม่อย่างน้อย 8 ตัวอักษร */
@@ -118,7 +118,8 @@ authRouter.post("/api/auth/change-password", requireAuth, secretIpLimiter.guard(
     void recordAudit({ action: "auth.password_changed", outcome: "failure", actor: actorOf(req.user), req, summary: "รหัสผ่านเดิมไม่ถูกต้อง" });
     return res.status(400).json({ error: "Current password is incorrect" });
   }
-  await prisma.user.update({ where: { id: user.id }, data: { passwordHash: hashPassword(newPassword) } });
+  await prisma.user.update({ where: { id: user.id }, data: { passwordHash: hashPassword(newPassword), mustChangePassword: false } });
+  sessionStateCache.invalidate(user.id);
   console.log(`[auth] password changed for ${user.id}`);
   void recordAudit({ action: "auth.password_changed", actor: actorOf(req.user), req, summary: "เปลี่ยนรหัสผ่านของตัวเอง" });
   res.json({ status: "success" });

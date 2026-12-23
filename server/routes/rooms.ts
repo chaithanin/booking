@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db";
-import { currentFlags, optionalAuth, requireAdmin, requireAuth, requireFunction, userHasFunction, type AuthUser, type AuthedRequest } from "../auth";
+import { currentFlags, requireAdmin, requireAuth, requireFunction, userHasFunction, type AuthUser, type AuthedRequest } from "../auth";
 import { createHash } from "node:crypto";
 import { buildBookingEvent, enqueueBookingEvent, scheduleDelivery } from "../lib/webhooks";
 import { FQ_LIMIT_PERCENT, HOLD_STATUSES, INACTIVE_NOTE, ROOM_STATUSES, canonicalProjectName, disambiguateRoomCodes, isQuotaControlled, normalizeImportRow, normalizeStatus, parseStatus, pickProvided, planShortRoomCodes, providedFields, toClientRoom, indexTypeInfo, typeInfoFor } from "../lib/rooms";
@@ -119,14 +119,13 @@ async function expireStaleHolds() {
  * - ไม่ได้ล็อกอิน: ปกปิดชื่อลูกค้า เบอร์โทร Sale Agency Booking ID (SEC-01)
  * - ETag: client ส่ง If-None-Match แล้วข้อมูลไม่เปลี่ยน → 304 ไม่ต้องส่ง 500 KB ทุก 15 วินาที
  */
-roomsRouter.get("/api/rooms", optionalAuth, async (req: AuthedRequest, res) => {
+roomsRouter.get("/api/rooms", requireAuth, async (req: AuthedRequest, res) => {
   try {
     await expireStaleHolds();
   } catch (e) {
     console.warn("expireStaleHolds failed", e);
   }
   const rooms = await prisma.room.findMany({ orderBy: [{ project: "asc" }, { building: "asc" }, { sortOrder: "asc" }, { room: "asc" }] });
-  const isPublic = !req.user;
 
   /**
    * แนบรูปกับจำนวนห้องนอนของ "แบบห้อง" มาด้วย
@@ -142,7 +141,7 @@ roomsRouter.get("/api/rooms", optionalAuth, async (req: AuthedRequest, res) => {
     await prisma.roomType.findMany({ select: { imageUrl: true, name: true, bedrooms: true, project: { select: { name: true } } } }),
   );
   const all = rooms.map((r) => {
-    const out = toClientRoom(r, { public: isPublic });
+    const out = toClientRoom(r);
     const info = typeInfoFor(r, typeInfo);
     if (!info) return out;
     return {
@@ -151,10 +150,10 @@ roomsRouter.get("/api/rooms", optionalAuth, async (req: AuthedRequest, res) => {
       ...(info.bedrooms !== null ? { Bedrooms: info.bedrooms } : {}),
     };
   });
-  // ผู้ที่ล็อกอินเห็นเฉพาะโครงการ/ตึกที่มีสิทธิ์ และเห็นข้อมูลลูกค้าเมื่อมี customer.view
-  const data = isPublic ? all : scopeRooms(all, await scopeOptionsFor(req.user!));
+  // ต้องล็อกอินก่อนเสมอ (ไม่มีชุดข้อมูลสาธารณะแล้ว) — เห็นเฉพาะโครงการ/ตึกที่มีสิทธิ์ และเห็นข้อมูลลูกค้าเมื่อมี customer.view
+  const data = scopeRooms(all, await scopeOptionsFor(req.user!));
   const body = JSON.stringify({ status: "success", data });
-  const etag = `W/"${createHash("sha1").update(body).digest("base64url")}${isPublic ? "-p" : ""}"`;
+  const etag = `W/"${createHash("sha1").update(body).digest("base64url")}"`;
   res.setHeader("ETag", etag);
   res.setHeader("Cache-Control", "private, no-cache");
   res.setHeader("Vary", "Authorization");

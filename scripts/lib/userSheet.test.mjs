@@ -1,0 +1,57 @@
+import { describe, expect, it } from "vitest";
+import { nameTokens, usernameFor, usersFromRows } from "./userSheet.mjs";
+
+describe("nameTokens", () => {
+  it("ตัดคำนำหน้าทุกแบบที่พบในไฟล์", () => {
+    expect(nameTokens("MR WATCHARAPONG KARKUNSUK")).toEqual(["WATCHARAPONG", "KARKUNSUK"]);
+    expect(nameTokens("Mrs.VACHINI KRAIRIKSH VENVELL")).toEqual(["VACHINI", "KRAIRIKSH", "VENVELL"]);
+    expect(nameTokens("MS. AYE NAING SOE")).toEqual(["AYE", "NAING", "SOE"]);
+    expect(nameTokens("MS.KAMONCHANOK  AUTTHO")).toEqual(["KAMONCHANOK", "AUTTHO"]);
+    expect(nameTokens("MR THANT SYNN  AUNG")).toEqual(["THANT", "SYNN", "AUNG"]);
+  });
+  it("ไม่ตัดชื่อที่ขึ้นต้นเหมือนคำนำหน้า", () => {
+    expect(nameTokens("MS MISSY DRAKE")).toEqual(["MISSY", "DRAKE"]);
+    expect(nameTokens("MR DRAKE MSTR")).toEqual(["DRAKE", "MSTR"]);
+    expect(nameTokens("MR MRS SMITH")).toEqual(["MRS", "SMITH"]);
+  });
+});
+
+describe("usernameFor", () => {
+  it("ตัวอย่างจากผู้ดูแล: mr. watcharapong karkunsuk → watcharapong.k", () => {
+    expect(usernameFor("mr. watcharapong karkunsuk")).toMatchObject({ username: "watcharapong.k", displayName: "Watcharapong Karkunsuk", ambiguous: false });
+  });
+  it("ชื่อสามคำใช้คำสุดท้ายเป็นนามสกุลและติดธง ambiguous", () => {
+    expect(usernameFor("MR THOMAS JAMES ROTHERHAM")).toMatchObject({ username: "thomas.r", ambiguous: true });
+  });
+  it("ชื่อสั้นสองคำ", () => {
+    expect(usernameFor("MS PU NAN")).toMatchObject({ username: "pu.n" });
+  });
+  it("ชื่อไม่ครบหรือไม่มีตัวอักษรอังกฤษ → error ไม่เดา", () => {
+    expect(usernameFor("MR SOMCHAI")).toHaveProperty("error");
+    expect(usernameFor("")).toHaveProperty("error");
+    expect(usernameFor("นาย สมชาย ใจดี")).toHaveProperty("error");
+  });
+});
+
+describe("usersFromRows", () => {
+  const rows = [
+    ["รหัส", "ชื่อ", "ชื่อเล่น", "แผนก", "ตำแหน่ง"],
+    ["1", "MR AAA BBB", "K.A", "SALES", "REP"],
+    ["", "", "", "", ""],
+    ["2", "MS CCC DDD", "K.C", "SALES", "REP", "", "", ""],
+  ];
+  it("ข้ามหัวตารางและแถวว่าง อ่านคอลัมน์เกินได้", () => {
+    const r = usersFromRows(rows);
+    expect(r.users.map((u) => u.username)).toEqual(["aaa.b", "ccc.d"]);
+    expect(r.users[0]).toMatchObject({ code: "1", department: "SALES" });
+    expect(r.errors).toEqual([]);
+  });
+  it("ชื่อผู้ใช้ชนกันถูกรายงาน ไม่ถูกแก้เงียบๆ", () => {
+    const r = usersFromRows([["1", "MR JOHN SMITH"], ["2", "MS JOHN SMART"]]);
+    expect(r.duplicates).toHaveLength(1);
+    expect(r.duplicates[0]).toContain("john.s");
+  });
+  it("แถวที่ทำไม่ได้ถูกรายงานเป็น error", () => {
+    expect(usersFromRows([["9", "MR ONLYONE"]]).errors).toHaveLength(1);
+  });
+});

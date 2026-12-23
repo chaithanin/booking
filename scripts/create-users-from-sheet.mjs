@@ -10,6 +10,9 @@
  *   SHEET             ไฟล์รายชื่อ (คอลัมน์: รหัส · ชื่อ · ชื่อเล่น · แผนก · ตำแหน่ง)
  *   INITIAL_PASSWORD  รหัสผ่านเริ่มต้น (อย่างน้อย 8 ตัว) — ไม่เก็บไว้ในรีโป
  *   APPLY=1           สร้างจริง (ไม่ใส่ = dry run แสดงรายชื่อที่จะสร้างเท่านั้น)
+ *   ROLE=Sales        บทบาท (template สิทธิ์) ที่ตั้งให้ทุกบัญชีที่สร้าง — ชื่อตรงกับ template ในหน้า User Permissions
+ *                     (Sales, Senior Sales, Closer, Sales Admin, Marketing, Agency, …) ไม่ใส่ = สร้างบัญชีเปล่าไม่มีสิทธิ์
+ *   ROLE_DEPARTMENTS="SALES,SALES SUPPORT"   ให้บทบาทเฉพาะแผนกในรายการ (ไม่ใส่ = ทุกคน)
  *   BOOKING_API_URL   ค่าเริ่มต้น https://booking.chaithanin.com
  *   BOOKING_USER, BOOKING_PASSWORD | BOOKING_TOKEN   บัญชีผู้ดูแลที่มีสิทธิ์ admin.users (ไม่ใส่ = ถามตอนรัน)
  *
@@ -17,7 +20,7 @@
  * บัญชีที่สร้างยังไม่มีสิทธิ์โครงการ/ฟังก์ชัน — ตั้งต่อในหน้า User Permissions
  */
 import { readXlsxRows } from "./lib/xlsx.mjs";
-import { usersFromRows } from "./lib/userSheet.mjs";
+import { usersFromRows, wantsRole } from "./lib/userSheet.mjs";
 import { credentialProblem } from "./lib/bookingAuth.mjs";
 import { promptMissingCredentials } from "./lib/promptCredentials.mjs";
 
@@ -25,6 +28,8 @@ const env = (k, d = "") => (process.env[k] ?? d).trim();
 const SHEET = env("SHEET");
 const INITIAL_PASSWORD = process.env.INITIAL_PASSWORD ?? "";
 const APPLY = ["1", "true", "yes"].includes(env("APPLY").toLowerCase());
+const ROLE = env("ROLE");
+const ROLE_DEPARTMENTS = env("ROLE_DEPARTMENTS").split(",").map((x) => x.trim()).filter(Boolean);
 const BOOKING = env("BOOKING_API_URL", "https://booking.chaithanin.com").replace(/\/$/, "");
 
 if (!SHEET) { console.error("ต้องระบุ SHEET=<ไฟล์ .xlsx>"); process.exit(2); }
@@ -43,7 +48,8 @@ if (duplicates.length) { console.error(`ชื่อผู้ใช้ชนก�
 if (!users.length) { console.error("ไม่พบรายชื่อในไฟล์"); process.exit(2); }
 
 console.log(`พบ ${users.length} คน — ชื่อผู้ใช้ที่จะสร้าง (? = ชื่อมากกว่าสองคำ ใช้คำสุดท้ายเป็นนามสกุล ตรวจด้วยตา):`);
-for (const u of users) console.log(`  ${u.username.padEnd(20)} ${u.displayName}${u.ambiguous ? "   ?" : ""}`);
+for (const u of users) console.log(`  ${u.username.padEnd(20)} ${u.displayName}${u.ambiguous ? "   ?" : ""}${wantsRole(u, ROLE, ROLE_DEPARTMENTS) ? `   [บทบาท ${ROLE}]` : ""}`);
+if (ROLE) console.log(`\nบทบาท ${ROLE}: ${users.filter((u) => wantsRole(u, ROLE, ROLE_DEPARTMENTS)).length}/${users.length} คน${ROLE_DEPARTMENTS.length ? ` (เฉพาะแผนก ${ROLE_DEPARTMENTS.join(", ")})` : " (ทุกคน)"} — โครงการไม่จำกัด (เข้าได้ทุกโครงการ)`);
 if (!APPLY) { console.log("\nDRY RUN: ยังไม่สร้างอะไร — ถ้ารายชื่อถูกต้อง รันซ้ำพร้อม APPLY=1"); process.exit(0); }
 
 const creds = await promptMissingCredentials(
@@ -77,8 +83,8 @@ const have = new Set((existing.body?.data ?? []).map((u) => String(u.id).toLower
 let created = 0, skipped = 0, failed = 0;
 for (const u of users) {
   if (have.has(u.username)) { console.log(`ข้าม ${u.username} (มีอยู่แล้ว ไม่แตะ)`); skipped++; continue; }
-  const r = await call("/api/users", { method: "POST", body: JSON.stringify({ id: u.username, name: u.displayName, password: INITIAL_PASSWORD, isAdmin: false, isAgency: false, mustChangePassword: true }) }, token);
-  if (r.ok) { console.log(`สร้าง ${u.username}`); created++; }
+  const r = await call("/api/users", { method: "POST", body: JSON.stringify({ id: u.username, name: u.displayName, password: INITIAL_PASSWORD, isAdmin: false, isAgency: false, mustChangePassword: true, ...(wantsRole(u, ROLE, ROLE_DEPARTMENTS) ? { permissionTemplate: ROLE } : {}) }) }, token);
+  if (r.ok) { console.log(`สร้าง ${u.username}${wantsRole(u, ROLE, ROLE_DEPARTMENTS) ? ` (บทบาท ${ROLE})` : ""}`); created++; }
   else { console.error(`ล้มเหลว ${u.username}: ${r.status} ${r.body?.error ?? ""}`); failed++; }
 }
 console.log(`\nเสร็จ: สร้าง ${created}, ข้าม ${skipped}, ล้มเหลว ${failed}`);

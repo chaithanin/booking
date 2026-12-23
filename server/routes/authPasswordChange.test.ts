@@ -37,7 +37,7 @@ beforeAll(async () => {
 });
 afterAll(() => new Promise<void>((ok) => { server.close(() => ok()); }));
 beforeEach(() => {
-  db = { passwordHash: hashPassword("Gtg@2026"), mustChangePassword: true };
+  db = { passwordHash: hashPassword("Initial-Pass-1"), mustChangePassword: true };
   sessionStateCache.invalidate("watcharapong.k");
   vi.mocked(prisma.userPermission.findUnique).mockReset().mockResolvedValue(null);
   vi.mocked(prisma.user.findFirst).mockReset();
@@ -49,7 +49,7 @@ beforeEach(() => {
 });
 
 describe("บังคับเปลี่ยนรหัสผ่านครั้งแรก", () => {
-  const login = async () => (await (await post("/api/auth/login", { username: "watcharapong.k", password: "Gtg@2026" })).json()) as any;
+  const login = async () => (await (await post("/api/auth/login", { username: "watcharapong.k", password: "Initial-Pass-1" })).json()) as any;
 
   it("ล็อกอินด้วยรหัสเริ่มต้นได้ และตอบว่าต้องเปลี่ยนรหัส", async () => {
     const r = await login();
@@ -70,7 +70,7 @@ describe("บังคับเปลี่ยนรหัสผ่านคร�
   it("เปลี่ยนรหัสสำเร็จ → ล้างธงและเรียก API อื่นได้ทันที แม้ก่อนหน้านี้แคชไว้ว่าต้องเปลี่ยน", async () => {
     const { token } = await login();
     expect((await get("/api/ping", token)).status).toBe(403); // แคชสถานะ "ต้องเปลี่ยน"
-    const changed = await post("/api/auth/change-password", { currentPassword: "Gtg@2026", newPassword: "My-new-pass-1" }, token);
+    const changed = await post("/api/auth/change-password", { currentPassword: "Initial-Pass-1", newPassword: "My-new-pass-1" }, token);
     expect(changed.status).toBe(200);
     expect(db.mustChangePassword).toBe(false);
     expect(verifyPassword("My-new-pass-1", db.passwordHash)).toBe(true);
@@ -87,7 +87,7 @@ describe("บังคับเปลี่ยนรหัสผ่านคร�
 
   it("ใช้รหัสเริ่มต้นเป็นรหัสใหม่ไม่ได้", async () => {
     const { token } = await login();
-    const same = await post("/api/auth/change-password", { currentPassword: "Gtg@2026", newPassword: "Gtg@2026" }, token);
+    const same = await post("/api/auth/change-password", { currentPassword: "Initial-Pass-1", newPassword: "Initial-Pass-1" }, token);
     expect(same.status).toBe(400);
     expect(db.mustChangePassword).toBe(true);
   });

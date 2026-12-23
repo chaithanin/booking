@@ -15,6 +15,7 @@ import { MapEditor } from "./components/MapEditor";
 import { RoomManager } from "./components/RoomManager";
 import { AgencyPermissionManager } from "./components/AgencyPermissionManager";
 import { SplashScreen } from "./components/SplashScreen";
+import { LoginPage } from "./components/LoginPage";
 import { MatrixReport } from "./components/MatrixReport";
 const PriceByFloorReport = lazy(() => import("./components/PriceByFloorReport"));
 import { QuotationModal } from "./components/QuotationModal";
@@ -1046,31 +1047,6 @@ export default function App() {
    * จากหลายคอมโพเนนต์ที่ไม่ได้รับ props สายนี้ ตัวนับนี้มีไว้สั่ง re-render หลังโหลดเสร็จเท่านั้น
    */
   const [uploadedPlanRevision, setUploadedPlanRevision] = useState(0);
-  useEffect(() => {
-    let cancelled = false;
-    const load = () => {
-      fetchPublicFloorPlans(PROJECTS.find((p) => p.id === 'loveit')!.name)
-        .then((data) => {
-          if (cancelled) return;
-          const index = indexUploadedPlans(data);
-          setUploadedLoveitPlans(index);
-          // ไม่มีแปลนที่อัปไว้เลยก็ไม่ต้อง re-render — หน้าเว็บใช้ไฟล์ใน public/ อยู่แล้ว
-          if (index.floors.size || index.layouts.size) setUploadedPlanRevision((n) => n + 1);
-        })
-        // โหลดไม่ได้ก็ใช้ไฟล์ใน public/ ต่อไป ไม่ควรทำให้หน้าเว็บพัง
-        .catch((e) => console.warn('[loveit] could not load uploaded floor plans:', e));
-    };
-    load();
-    /**
-     * โหลดใหม่ทุกครั้งที่กลับมาที่แท็บนี้
-     *
-     * ผู้ดูแลระบบมักเปิดหน้าจองค้างไว้แล้วไปอัปแปลนในอีกแท็บ ของเดิมโหลดครั้งเดียวตอนเปิดหน้า
-     * แท็บที่เปิดค้างจึงยังโชว์แปลนเก่าจนกว่าจะรีเฟรชเอง ซึ่งไม่มีอะไรบอกให้ทำ
-     */
-    const onVisible = () => { if (document.visibilityState === 'visible') load(); };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => { cancelled = true; document.removeEventListener('visibilitychange', onVisible); };
-  }, []);
   const [activeProject, setActiveProject] = useState<string>('ALL');
   const [selectedBuilding, setSelectedBuilding] = useState("A");
   const [selectedFloor, setSelectedFloor] = useState("1");
@@ -1136,6 +1112,33 @@ export default function App() {
   });
 
   useEffect(() => {
+    if (!saleUser) return; // แปลนที่อัปโหลดอ่านได้เฉพาะผู้ที่ล็อกอินแล้ว
+    let cancelled = false;
+    const load = () => {
+      fetchPublicFloorPlans(PROJECTS.find((p) => p.id === 'loveit')!.name)
+        .then((data) => {
+          if (cancelled) return;
+          const index = indexUploadedPlans(data);
+          setUploadedLoveitPlans(index);
+          // ไม่มีแปลนที่อัปไว้เลยก็ไม่ต้อง re-render — หน้าเว็บใช้ไฟล์ใน public/ อยู่แล้ว
+          if (index.floors.size || index.layouts.size) setUploadedPlanRevision((n) => n + 1);
+        })
+        // โหลดไม่ได้ก็ใช้ไฟล์ใน public/ ต่อไป ไม่ควรทำให้หน้าเว็บพัง
+        .catch((e) => console.warn('[loveit] could not load uploaded floor plans:', e));
+    };
+    load();
+    /**
+     * โหลดใหม่ทุกครั้งที่กลับมาที่แท็บนี้
+     *
+     * ผู้ดูแลระบบมักเปิดหน้าจองค้างไว้แล้วไปอัปแปลนในอีกแท็บ ของเดิมโหลดครั้งเดียวตอนเปิดหน้า
+     * แท็บที่เปิดค้างจึงยังโชว์แปลนเก่าจนกว่าจะรีเฟรชเอง ซึ่งไม่มีอะไรบอกให้ทำ
+     */
+    const onVisible = () => { if (document.visibilityState === 'visible') load(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { cancelled = true; document.removeEventListener('visibilitychange', onVisible); };
+  }, [saleUser?.id]);
+
+  useEffect(() => {
     setSelectedFloorRange("ALL");
   }, [activeProject, selectedFloor]);
 
@@ -1157,9 +1160,10 @@ export default function App() {
   const [apiProjects, setApiProjects] = useState<Pick<ProjectSummary, "id" | "name" | "code" | "type" | "logoThumbUrl" | "logoUrl" | "status" | "settings">[]>([]);
   const [planProjectName, setPlanProjectName] = useState<string>("");
   useEffect(() => {
+    if (!saleUser) { setApiProjects([]); return; } // ต้องล็อกอินก่อนถึงจะดึงรายการโครงการได้
     if (viewMode === "project-manager") return; // โหลดใหม่เมื่อออกจากหน้าจัดการ (อาจมีการเพิ่ม/แก้โครงการ)
     listPublicProjects().then(setApiProjects).catch(() => {});
-  }, [viewMode]);
+  }, [viewMode, saleUser?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   /** แท็บโครงการที่สร้างจาก Project Management และยังไม่มีแท็บตายตัวในแอป (จัดกลุ่มแบบ "other" ตามชื่อโครงการ) */
   const dynamicProjectTabs = useMemo(() => {
     const fixed = new Set([...OTHER_PROJECT_TABS.map((t) => t.name.toLowerCase()), ...PROJECTS.map((p) => p.name.toLowerCase())]);
@@ -1176,19 +1180,17 @@ export default function App() {
     setViewMode("seller");
   };
   const openProjectPlan = (p: { name: string }) => { setPlanProjectName(p.name); setViewMode("project-plan"); };
-  const [showLoginModal, setShowLoginModal] = useState(false);
   const [sessionExpired, setSessionExpired] = useState(false);
   // ข้อความจากเซิร์ฟเวอร์เมื่อถูกเตะเพราะบัญชีเดียวกันล็อกอินจากเครื่องอื่น (ว่าง = หมดอายุธรรมดา)
   const [sessionNotice, setSessionNotice] = useState('');
-  // โทเค็นหมดอายุ (7 วัน) / ไม่ถูกต้อง → เซิร์ฟเวอร์ตอบ 401: ออกจากระบบฝั่ง client แล้วเปิดหน้าล็อกอินพร้อมข้อความ
+  // โทเค็นหมดอายุ (7 วัน) / ไม่ถูกต้อง → เซิร์ฟเวอร์ตอบ 401: ออกจากระบบฝั่ง client แล้วกลับไปหน้าล็อกอินพร้อมข้อความ
   React.useEffect(() => {
     const onExpired = (e: Event) => {
       setSaleUser(null);
       setSessionNotice(String((e as CustomEvent<string | undefined>).detail ?? ''));
       setSessionExpired(true);
-      setShowLoginModal(true);
-      resetRoomsCache();
-      loadData();
+      setSelectedRooms([]);
+      resetRoomsCache(); // ข้อมูลห้องในหน่วยความจำถูกล้างโดย effect ที่ดูผู้ใช้ (ด้านล่าง) หน้าล็อกอินจะขึ้นแทน
     };
     window.addEventListener(AUTH_EXPIRED_EVENT, onExpired);
     return () => window.removeEventListener(AUTH_EXPIRED_EVENT, onExpired);
@@ -1212,6 +1214,7 @@ export default function App() {
     // เอเจนซี่อ่านได้เฉพาะสิทธิ์ของตัวเอง ผู้ดูแลอ่านได้ทั้งตาราง
     // ต้องรอให้โหลดเสร็จก่อนค่อยกรองห้อง ไม่งั้นเอเจนซี่จะเห็นหน้าว่างค้างอยู่
     setAgencyPermissionsLoaded(false);
+    if (!saleUser) return; // ยังไม่ล็อกอิน = ไม่มีอะไรให้โหลด
     const load = saleUser?.isAgency ? syncMyAgencyPermissions(saleUser.id) : syncAgencyPermissionsFromFirebase();
     load.catch(() => { /* ไม่มีสิทธิ์อ่านตารางรวมก็ไม่เป็นไร */ }).finally(() => setAgencyPermissionsLoaded(true));
   }, [saleUser]);
@@ -1369,11 +1372,17 @@ export default function App() {
     }
   }, [visibleRooms.length, selectedBuilding, activeProject]);
 
+  // ต้องล็อกอินก่อนถึงจะโหลดห้องได้ — ไม่ล็อกอิน = ล้างข้อมูลที่ค้างในหน่วยความจำ (กรณีออกจากระบบ/เซสชันหมดอายุ) แล้วขึ้นหน้าล็อกอิน
   useEffect(() => {
+    if (!saleUser) {
+      setRooms([]);
+      setIsLoading(false);
+      return;
+    }
     loadData();
     const interval = setInterval(loadData, 15000); // Increased to 15s to be safer
     return () => clearInterval(interval);
-  }, [loadData]);
+  }, [loadData, saleUser?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     // No longer persisting selected rooms to localStorage on purpose
@@ -1811,8 +1820,53 @@ export default function App() {
     return {};
   }, [activeProject, selectedBuilding, selectedFloor]);
 
+  /** ล็อกอินสำเร็จ: ตั้งผู้ใช้ แล้วหน้าหลักจะแทนหน้าล็อกอินและเริ่มโหลดข้อมูลเอง */
+  const handleLoggedIn = (user: SaleUser) => {
+    setSaleUser(user);
+    setMustChangePassword(!!user.mustChangePassword);
+    setSessionExpired(false);
+    setSessionNotice('');
+    resetRoomsCache();
+    setIsLoading(true); // ขึ้นหน้าโหลดจนกว่าข้อมูลรอบแรกจะมา (effect ที่ดูผู้ใช้เป็นคนเริ่มโหลดให้)
+
+    if (user.isAdmin) {
+      setViewMode("user-manager");
+    }
+    if (user.isAgency) {
+      const assigned = getAssignedProjectsForAgency(user.id);
+      setAgencyAssignedProjects(assigned);
+
+      if (assigned.length === 1) {
+        const soleProject = assigned[0].project_id;
+        setActiveProject(soleProject);
+        Promise.resolve(localStorage.getItem('app_token') || '').then(token => {
+          fetch('/api/project/select', {
+            method: 'POST',
+            headers: { 
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${token}`
+            },
+            body: JSON.stringify({ agency_id: user.id, project_id: soleProject })
+          }).catch((err) => console.warn(err));
+        });
+      } else {
+        setShowProjectDashboardModal(true);
+      }
+    }
+  };
+
   if (isLoading) {
     return <SplashScreen />;
+  }
+
+  // ต้องล็อกอินก่อนถึงจะเห็นห้อง ราคา หรือข้อมูลลูกค้าได้ — ยังไม่ล็อกอิน (หรือเซสชันหมดอายุ) = หน้าล็อกอินอย่างเดียว
+  if (!saleUser) {
+    return (
+      <LoginPage
+        notice={sessionExpired ? (sessionNotice || t(SESSION_EXPIRED_MESSAGE)) : undefined}
+        onLogin={handleLoggedIn}
+      />
+    );
   }
 
   const hasPermission = (fnId: string) => {
@@ -2095,21 +2149,15 @@ export default function App() {
                     >
                       <button
                         onClick={
-                          saleUser
-                            ? async () => {
-                                setToken(null);
-                                setSaleUser(null);
-                                setSelectedRooms([]);
-                                resetRoomsCache();
-                                loadData(); // ออกจากระบบแล้วโหลดชุดข้อมูลสาธารณะ (ไม่มีข้อมูลลูกค้า)
-                                if (viewMode === "manager" || viewMode === "map-editor")
-                                  setViewMode("seller");
-                                setIsHeaderMenuOpen(false);
-                              }
-                            : () => {
-                                setShowLoginModal(true);
-                                setIsHeaderMenuOpen(false);
-                              }
+                          async () => {
+                            setToken(null);
+                            setSaleUser(null);
+                            setSelectedRooms([]);
+                            resetRoomsCache();
+                            if (viewMode === "manager" || viewMode === "map-editor")
+                              setViewMode("seller");
+                            setIsHeaderMenuOpen(false);
+                          }
                         }
                         className="px-4 py-2 text-left text-xs font-bold font-display hover:bg-slate-50 flex items-center gap-2 text-slate-700 w-full"
                       >
@@ -3966,7 +4014,7 @@ export default function App() {
           <ChangePasswordModal
             forced
             onClose={() => {}}
-            onLogout={() => { setToken(null); setSaleUser(null); setMustChangePassword(false); setSelectedRooms([]); resetRoomsCache(); loadData(); }}
+            onLogout={() => { setToken(null); setSaleUser(null); setMustChangePassword(false); setSelectedRooms([]); resetRoomsCache(); }}
             onChanged={() => {
               setMustChangePassword(false);
               setSaleUser((u) => (u ? { ...u, mustChangePassword: false } : u));
@@ -3984,47 +4032,6 @@ export default function App() {
               onClose={() => setShowPriceByFloor(false)}
             />
           </Suspense>
-        )}
-        {showLoginModal && (
-          <LoginModal
-            key="login-modal"
-            notice={sessionExpired ? (sessionNotice || t(SESSION_EXPIRED_MESSAGE)) : undefined}
-            onClose={() => { setShowLoginModal(false); setSessionExpired(false); setSessionNotice(''); }}
-            onLogin={(user) => {
-              setSaleUser(user);
-              setMustChangePassword(!!user.mustChangePassword);
-              setSessionExpired(false);
-              setSessionNotice('');
-              setShowLoginModal(false);
-              resetRoomsCache();
-              loadData(); // ล็อกอินแล้วดึงข้อมูลเต็ม (ชื่อลูกค้า/เบอร์โทร) ทันที
-
-              if (user.isAdmin) {
-                setViewMode("user-manager");
-              }
-              if (user.isAgency) {
-                const assigned = getAssignedProjectsForAgency(user.id);
-                setAgencyAssignedProjects(assigned);
-
-                if (assigned.length === 1) {
-                  const soleProject = assigned[0].project_id;
-                  setActiveProject(soleProject);
-                  Promise.resolve(localStorage.getItem('app_token') || '').then(token => {
-                    fetch('/api/project/select', {
-                      method: 'POST',
-                      headers: { 
-                        'Content-Type': 'application/json',
-                        'Authorization': `Bearer ${token}`
-                      },
-                      body: JSON.stringify({ agency_id: user.id, project_id: soleProject })
-                    }).catch((err) => console.warn(err));
-                  });
-                } else {
-                  setShowProjectDashboardModal(true);
-                }
-              }
-            }}
-          />
         )}
       </AnimatePresence>
 
@@ -4179,123 +4186,6 @@ export default function App() {
     </div>
   );
 }
-
-const LoginModal: React.FC<{
-  onClose: () => void;
-  onLogin: (user: SaleUser) => void;
-  /** ข้อความแจ้งเหตุที่ต้องล็อกอินใหม่ (เช่น เซสชันหมดอายุ) */
-  notice?: string;
-}> = ({ onClose, onLogin, notice }) => {
-  const { t } = useT();
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
-
-  const [isLoggingIn, setIsLoggingIn] = useState(false);
-  const handleSubmit = async (e: React.FormEvent) => {
-    setIsLoggingIn(true);
-    e.preventDefault();
-    const cleanUsername = username.trim().toLowerCase();
-    const cleanPassword = password.trim();
-    
-    try {
-      const res = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: cleanUsername, password: cleanPassword })
-      });
-      
-      const data = await res.json();
-      if (res.ok && data.token && data.user) {
-        setToken(data.token);
-        onLogin(data.user);
-      } else {
-        setError(data.error || "Invalid username or password");
-      }
-    } catch (err) {
-      console.error("error logging in", err);
-      setError("Network error. Please try again.");
-    }
-    setIsLoggingIn(false);
-  };
-
-  return (
-    <div className="fixed inset-0 z-[1000] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-      <motion.div
-        initial={{ scale: 0.9, opacity: 0 }}
-        animate={{ scale: 1, opacity: 1 }}
-        className="w-full max-w-sm bg-white rounded-3xl overflow-hidden shadow-2xl relative"
-      >
-        <button
-          onClick={onClose}
-          className="absolute top-4 right-4 p-2 hover:bg-slate-100 rounded-full transition-colors text-slate-400"
-        >
-          <X size={20} />
-        </button>
-
-        <div className="p-8">
-          <div className="flex flex-col items-center mb-8">
-            <div className="w-16 h-16 bg-slate-50 rounded-2xl flex items-center justify-center border border-slate-100 mb-4 shadow-sm">
-              <Key size={32} className="text-[#c9a84c]" />
-            </div>
-            <h2 className="text-xl font-display font-black text-slate-900 uppercase">
-              {t("Sales Login")}
-            </h2>
-            <p className="text-[10px] font-bold text-slate-400 mt-1 uppercase tracking-widest">
-              {t("Access Private Dashboard")}
-            </p>
-          </div>
-
-          <form onSubmit={handleSubmit} className="space-y-4">
-            {notice && (
-              <p className="text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 text-center" role="alert">
-                {notice}
-              </p>
-            )}
-            <div>
-              <label className="block text-[10px] font-black text-slate-400 uppercase mb-1.5 ml-1">
-                User name
-              </label>
-              <input
-                type="text"
-                autoFocus
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-sm text-slate-900 outline-none focus:border-[#c9a84c] transition-colors"
-                placeholder="username"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-              />
-            </div>
-            <div>
-              <label className="block text-[10px] font-black text-slate-400 uppercase mb-1.5 ml-1">
-                Password
-              </label>
-              <input
-                type="password"
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-sm text-slate-900 outline-none focus:border-[#c9a84c] transition-colors"
-                placeholder="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-            </div>
-
-            {error && (
-              <p className="text-[10px] font-bold text-rose-500 text-center animate-bounce">
-                {error}
-              </p>
-            )}
-
-            <button
-              type="submit"
-              className="w-full bg-slate-900 text-white font-display font-black py-4 rounded-xl shadow-lg hover:shadow-xl hover:translate-y-[-2px] active:translate-y-0 transition-all uppercase tracking-widest text-xs mt-2"
-            >
-              {t("Authenticate")}
-            </button>
-          </form>
-        </div>
-      </motion.div>
-    </div>
-  );
-};
 
 const StatPill: React.FC<{
   label: string;

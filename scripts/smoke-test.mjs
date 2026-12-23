@@ -26,24 +26,10 @@ const get = async (path, headers = {}) => {
 const health = await get("/api/health");
 check("GET /api/health", health.res.ok && health.body?.status === "ok" && health.body?.db === "ok", JSON.stringify(health.body));
 
-const rooms = await get("/api/rooms");
-const list = Array.isArray(rooms.body) ? rooms.body : rooms.body?.data ?? [];
-check("GET /api/rooms", rooms.res.ok && Array.isArray(list), `${list.length} rooms`);
-if (list.length) {
-  const r = list[0];
-  check("room shape", ["Project", "Room", "Status", "PriceTC", "PriceFQ", "PriceTQ"].every((k) => k in r), Object.keys(r).slice(0, 8).join(","));
-}
-
-// SEC-01: ผู้ไม่ได้ล็อกอินต้องไม่เห็นข้อมูลลูกค้า
-const leaked = list.filter((r) => r.Customer || r.Mobile || r.Sale || r.Agency || r.BookingID);
-check("anonymous /api/rooms hides customer data", leaked.length === 0, `${leaked.length} rooms leak`);
-
-// ETag: ขอซ้ำด้วย If-None-Match ต้องได้ 304
-const etag = rooms.res.headers.get("etag");
-check("GET /api/rooms sends ETag", !!etag, etag || "none");
-if (etag) {
-  const again = await fetch(base + "/api/rooms", { headers: { "If-None-Match": etag } });
-  check("GET /api/rooms honours If-None-Match (304)", again.status === 304, `status ${again.status}`);
+// ต้องล็อกอินก่อนถึงจะเห็นข้อมูลใดๆ: ผู้ไม่ได้ล็อกอินต้องได้ 401 และไม่มีข้อมูลธุรกิจในคำตอบ
+for (const path of ["/api/rooms", "/api/projects", "/api/floor-plans?project=none", "/api/room-details/none"]) {
+  const r = await get(path);
+  check(`anonymous GET ${path.split("?")[0]} requires login (401)`, r.res.status === 401 && !r.body?.data, `status ${r.res.status}`);
 }
 
 const queue = await get("/api/queue");
@@ -82,9 +68,25 @@ if (user && password) {
   if (lb.token) {
     const logs = await get("/api/rooms/logs", { Authorization: `Bearer ${lb.token}` });
     check("GET /api/rooms/logs (auth)", logs.res.ok);
-    const full = await get("/api/rooms", { Authorization: `Bearer ${lb.token}` });
+    const auth = { Authorization: `Bearer ${lb.token}` };
+    const full = await get("/api/rooms", auth);
     const fullList = full.body?.data ?? [];
     check("logged-in /api/rooms returns customer fields", full.res.ok && fullList.length > 0 && "Customer" in fullList[0]);
+    if (fullList.length) {
+      const r = fullList[0];
+      check("room shape", ["Project", "Room", "Status", "PriceTC", "PriceFQ", "PriceTQ"].every((k) => k in r), Object.keys(r).slice(0, 8).join(","));
+    }
+    // ETag: ขอซ้ำด้วย If-None-Match ต้องได้ 304
+    const etag = full.res.headers.get("etag");
+    check("GET /api/rooms sends ETag", !!etag, etag || "none");
+    if (etag) {
+      const again = await fetch(base + "/api/rooms", { headers: { ...auth, "If-None-Match": etag } });
+      check("GET /api/rooms honours If-None-Match (304)", again.status === 304, `status ${again.status}`);
+    }
+    const pub = await get("/api/projects", auth);
+    check("GET /api/projects (logged in)", pub.res.ok && Array.isArray(pub.body?.data), `${pub.body?.data?.length ?? 0} projects`);
+    const plans = await get("/api/floor-plans?project=" + encodeURIComponent(pub.body?.data?.[0]?.name ?? "none"), auth);
+    check("GET /api/floor-plans (logged in)", plans.res.ok && "plans" in (plans.body?.data ?? {}));
     const q = await get("/api/queue", { Authorization: `Bearer ${lb.token}` });
     check("GET /api/queue (auth)", q.res.ok);
     const wh = await get("/api/admin/webhooks/status", { Authorization: `Bearer ${lb.token}` });
@@ -93,11 +95,6 @@ if (user && password) {
     check("GET /api/admin/projects (project management)", pm.res.ok && Array.isArray(pm.body?.data) && pm.body.data.every((p) => p.name && p.code && p.units), `${pm.body?.data?.length ?? 0} projects`);
   }
 }
-
-const pub = await get("/api/projects");
-check("GET /api/projects (public directory)", pub.res.ok && Array.isArray(pub.body?.data), `${pub.body?.data?.length ?? 0} projects`);
-const plans = await get("/api/floor-plans?project=" + encodeURIComponent(pub.body?.data?.[0]?.name ?? "none"));
-check("GET /api/floor-plans (public)", plans.res.ok && "plans" in (plans.body?.data ?? {}));
 
 const integ = await get("/api/integration/v1/health");
 check("GET /api/integration/v1/health", integ.res.ok && integ.body?.version === "v1");

@@ -2,7 +2,7 @@ import { Router } from "express";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "../db";
-import { optionalAuth, requireFunction, type AuthedRequest } from "../auth";
+import { requireAuth, requireFunction, type AuthedRequest } from "../auth";
 import { inspectDataUri, persistAsset } from "../lib/storage";
 import { canonicalProjectName, disambiguateRoomCodes, normalizeImportRow, normalizeStatus } from "../lib/rooms";
 import { onlySent } from "../lib/partialBody";
@@ -202,10 +202,10 @@ export async function syncProjectsFromRooms(createdBy = "system"): Promise<{ pro
   return { projects, buildings, floors };
 }
 
-// ---------- สาธารณะ (แท็บโครงการ / แปลนคลิกได้ในหน้าขาย) ----------
+// ---------- ข้อมูลโครงการสำหรับหน้าขาย (แท็บโครงการ / แปลนคลิกได้) — ต้องล็อกอินก่อน ----------
 
 /** รายชื่อโครงการ (เฉพาะข้อมูลทะเบียน + โลโก้) — ใช้สร้างแท็บโครงการในหน้าขาย */
-projectsRouter.get("/api/projects", optionalAuth, async (req: AuthedRequest, res) => {
+projectsRouter.get("/api/projects", requireAuth, async (req: AuthedRequest, res) => {
   const includeInactive = String(req.query.all ?? "") === "1" && !!req.user;
   const rows = await prisma.project.findMany({ where: includeInactive ? {} : { status: "active" }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }] });
   res.json({
@@ -215,7 +215,7 @@ projectsRouter.get("/api/projects", optionalAuth, async (req: AuthedRequest, res
 });
 
 /** แปลนชั้นล่าสุดของโครงการ (ทุกตึก/ชั้น หรือกรอง) + สถานะห้อง — หน้าขายใช้ระบายสีและคลิกห้อง */
-projectsRouter.get("/api/floor-plans", optionalAuth, async (req: AuthedRequest, res) => {
+projectsRouter.get("/api/floor-plans", requireAuth, async (req: AuthedRequest, res) => {
   const projectName = String(req.query.project ?? "").trim();
   const projectId = String(req.query.projectId ?? "").trim();
   if (!projectName && !projectId) return res.status(400).json({ error: "project or projectId required" });

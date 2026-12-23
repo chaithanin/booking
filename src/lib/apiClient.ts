@@ -6,6 +6,9 @@ export const AUTH_EXPIRED_EVENT = "booking:auth-expired";
 export const SESSION_EXPIRED_MESSAGE = "Your session has expired. Please log in again.";
 /** เซิร์ฟเวอร์ตอบ 401 พร้อม code นี้เมื่อบัญชีที่ตั้งให้ล็อกอินได้ทีละเครื่องถูกเข้าสู่ระบบจากเครื่องอื่น */
 export const SESSION_REPLACED_CODE = "SESSION_REPLACED";
+/** เซิร์ฟเวอร์ตอบ 403 พร้อม code นี้เมื่อบัญชียังไม่ได้เปลี่ยนรหัสผ่านเริ่มต้น — หน้าจอเปิดหน้าเปลี่ยนรหัสที่ปิดไม่ได้ */
+export const PASSWORD_CHANGE_REQUIRED_CODE = "PASSWORD_CHANGE_REQUIRED";
+export const PASSWORD_CHANGE_REQUIRED_EVENT = "booking:password-change-required";
 
 export const getToken = (): string => {
   try {
@@ -60,6 +63,9 @@ export async function apiFetch<T = any>(path: string, options: RequestInit = {})
       // detail = ข้อความจากเซิร์ฟเวอร์เมื่อเป็นกรณีถูกแทนด้วยการล็อกอินเครื่องอื่น (ใช้แสดงในหน้าล็อกอินแทนข้อความหมดอายุ)
       const detail = json?.code === SESSION_REPLACED_CODE ? String(json?.error ?? "") : undefined;
       try { window.dispatchEvent(new CustomEvent(AUTH_EXPIRED_EVENT, { detail })); } catch { /* ignore */ }
+    }
+    if (res.status === 403 && json?.code === PASSWORD_CHANGE_REQUIRED_CODE) {
+      try { window.dispatchEvent(new CustomEvent(PASSWORD_CHANGE_REQUIRED_EVENT)); } catch { /* ignore */ }
     }
     throw new ApiError(res.status, json?.error || json?.message || `Request failed (${res.status})`, typeof json?.code === "string" ? json.code : undefined);
   }

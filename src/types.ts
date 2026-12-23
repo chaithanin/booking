@@ -121,4 +121,6 @@ export interface SaleUser {
   isAgency?: boolean;
   /** Agency.code ของ Agency Care — ผูกบัญชีเอเจนซี่กับทะเบียนเอเจนซี่ (Admin เท่านั้นที่ตั้งได้) */
   agencyCode?: string | null;
+  /** บัญชีที่ต้องเปลี่ยนรหัสผ่านก่อนใช้งาน (สร้างด้วยรหัสเริ่มต้น) — เซิร์ฟเวอร์ส่งมาตอนล็อกอิน */
+  mustChangePassword?: boolean;
 }

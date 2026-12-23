@@ -29,7 +29,7 @@ export const newSessionId = (): string => randomBytes(16).toString("hex");
 const EXEMPT = [/^\/api\/auth\/(login|logout|refresh)\/?$/i];
 export const isSessionCheckedPath = (path: string): boolean => !EXEMPT.some((re) => re.test(String(path ?? "")));
 
-export type SessionState = { singleDevice: boolean; activeSessionId: string | null };
+export type SessionState = { singleDevice: boolean; activeSessionId: string | null; mustChangePassword?: boolean };
 
 /**
  * token นี้ยังเป็นเซสชันปัจจุบันของบัญชีไหม

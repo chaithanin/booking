@@ -173,9 +173,9 @@ usersRouter.post("/api/users", requireFunction("admin.users"), async (req: Authe
   if (code.value && !(await currentFlags(req.user!)).isAdmin) return res.status(403).json({ error: AGENCY_CODE_DENIED });
   if (await prisma.user.findUnique({ where: { id } })) return res.status(409).json({ error: "User ID already exists" });
   const user = await prisma.user.create({
-    data: { id, name, passwordHash: hashPassword(password), isAdmin: !!req.body?.isAdmin, isAgency: !!req.body?.isAgency, agencyCode: code.value },
+    data: { id, name, passwordHash: hashPassword(password), isAdmin: !!req.body?.isAdmin, isAgency: !!req.body?.isAgency, agencyCode: code.value, mustChangePassword: req.body?.mustChangePassword === true },
   });
-  void recordAudit({ action: "user.create", actor: actorOf(req.user), req, targetType: "user", targetId: user.id, summary: `สร้างผู้ใช้ ${user.id}`, meta: { isAdmin: user.isAdmin, isAgency: user.isAgency, agencyCode: user.agencyCode } });
+  void recordAudit({ action: "user.create", actor: actorOf(req.user), req, targetType: "user", targetId: user.id, summary: `สร้างผู้ใช้ ${user.id}`, meta: { isAdmin: user.isAdmin, isAgency: user.isAgency, agencyCode: user.agencyCode, mustChangePassword: user.mustChangePassword } });
   res.status(201).json({ status: "success", data: publicUser(user) });
 });
 

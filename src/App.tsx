@@ -1,7 +1,7 @@
 import { toCanvas } from 'html-to-image';
 import { syncMyAgencyPermissions } from './services/agencyPermission';
 import { logDownload } from './services/activity';
-import { getToken, setToken, AUTH_EXPIRED_EVENT, SESSION_EXPIRED_MESSAGE, apiFetch } from './lib/apiClient';
+import { getToken, setToken, AUTH_EXPIRED_EVENT, PASSWORD_CHANGE_REQUIRED_EVENT, SESSION_EXPIRED_MESSAGE, apiFetch } from './lib/apiClient';
 import { useSearchParams } from 'react-router-dom';
 import React, { useState, useEffect, useCallback, useMemo, Suspense, lazy } from "react";
 import { Room, Project, RoomStatus, SaleUser } from "./types";
@@ -1022,6 +1022,13 @@ export default function App() {
 
   const { t, lang, setLang } = useT();
   const [showChangePassword, setShowChangePassword] = useState(false);
+  // บัญชีที่ผู้ดูแลสร้างด้วยรหัสเริ่มต้น: ต้องเปลี่ยนรหัสผ่านก่อนใช้งานอื่น (เซิร์ฟเวอร์บล็อกทุก API จนกว่าจะเปลี่ยน)
+  const [mustChangePassword, setMustChangePassword] = useState(false);
+  React.useEffect(() => {
+    const on = () => setMustChangePassword(true);
+    window.addEventListener(PASSWORD_CHANGE_REQUIRED_EVENT, on);
+    return () => window.removeEventListener(PASSWORD_CHANGE_REQUIRED_EVENT, on);
+  }, []);
   const [isOnline, setIsOnline] = useState(typeof navigator === "undefined" ? true : navigator.onLine);
   useEffect(() => {
     const on = () => setIsOnline(true);
@@ -1188,7 +1195,7 @@ export default function App() {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // ตอนเปิดแอปพร้อมผู้ใช้ที่จำไว้ ตรวจโทเค็นกับเซิร์ฟเวอร์ครั้งเดียว (401 → เหตุการณ์ด้านบนจัดการ)
   React.useEffect(() => {
-    if (saleUser && getToken()) apiFetch("/api/auth/me").catch(() => {});
+    if (saleUser && getToken()) apiFetch<{ user?: { mustChangePassword?: boolean } }>("/api/auth/me").then((r) => { if (r?.user?.mustChangePassword) setMustChangePassword(true); }).catch(() => {});
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [showProjectDashboardModal, setShowProjectDashboardModal] = useState(false);
   const [agencyAssignedProjects, setAgencyAssignedProjects] = useState<AgencyProjectPermission[]>([]);
@@ -3955,6 +3962,19 @@ export default function App() {
       />
       <AnimatePresence>
         {showChangePassword && <ChangePasswordModal onClose={() => setShowChangePassword(false)} />}
+        {saleUser && mustChangePassword && (
+          <ChangePasswordModal
+            forced
+            onClose={() => {}}
+            onLogout={() => { setToken(null); setSaleUser(null); setMustChangePassword(false); setSelectedRooms([]); resetRoomsCache(); loadData(); }}
+            onChanged={() => {
+              setMustChangePassword(false);
+              setSaleUser((u) => (u ? { ...u, mustChangePassword: false } : u));
+              resetRoomsCache();
+              loadData(); // โหลดข้อมูลใหม่ — ก่อนเปลี่ยนรหัสผ่านทุกคำขอถูกปฏิเสธ
+            }}
+          />
+        )}
         {showPriceByFloor && (
           <Suspense fallback={null}>
             <PriceByFloorReport
@@ -3972,6 +3992,7 @@ export default function App() {
             onClose={() => { setShowLoginModal(false); setSessionExpired(false); setSessionNotice(''); }}
             onLogin={(user) => {
               setSaleUser(user);
+              setMustChangePassword(!!user.mustChangePassword);
               setSessionExpired(false);
               setSessionNotice('');
               setShowLoginModal(false);

@@ -21,6 +21,18 @@
   --color-red: #ef4444;
 }
 
+/* ความสูงหน้าจอจริงบนมือถือ/พับได้: 100vh รวมแถบเบราว์เซอร์ที่ซ่อนอยู่ ทำให้ปุ่มล่างสุดถูกบัง → ใช้ dvh (มี vh เป็น fallback) */
+.app-shell {
+  height: 100vh;
+  height: 100dvh;
+}
+
+/* แถบตัวกรองที่เลื่อนข้างได้ — ไล่ขอบขวาให้เห็นว่ามีต่อ (เดิมถูกตัดเฉยๆ บนแท็บเล็ต/จอพับ) */
+.scroll-fade-x {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+}
+
 @layer base {
   body {
     @apply bg-slate-50 text-slate-900 font-sans antialiased overflow-hidden;

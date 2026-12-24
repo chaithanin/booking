@@ -1893,7 +1893,7 @@ export default function App() {
   const showProjectTab = (projectId: string) => !agencyProjectIds || agencyProjectIds.has(projectId);
 
   return (
-    <div className="flex flex-col h-screen overflow-hidden font-sans relative print:h-auto print:overflow-visible print:bg-white">
+    <div className="app-shell flex flex-col overflow-hidden font-sans relative print:h-auto print:overflow-visible print:bg-white">
       {/* โหมดตรวจสอบ (Audit) — บอกให้ชัดว่าดูได้อย่างเดียว จะได้ไม่งงว่าทำไมกดแก้ไขไม่ได้ */}
       {isAuditMode && (
         <div className="shrink-0 bg-amber-100 border-b border-amber-300 text-amber-900 text-xs font-bold px-4 py-1.5 flex items-center justify-center gap-2 print:hidden">
@@ -1966,7 +1966,7 @@ export default function App() {
             </div>
 
             {/* FILTERS */}
-            <div className="hidden sm:flex ml-4 lg:ml-8 flex-1 items-center gap-2 overflow-x-auto scrollbar-none pb-1">
+            <div className="hidden sm:flex ml-4 lg:ml-8 flex-1 items-center gap-2 overflow-x-auto scrollbar-none scroll-fade-x pb-1 pr-6">
               <div className="relative flex items-center bg-slate-50 border border-slate-200 rounded-xl h-9 px-2 overflow-hidden w-28 lg:w-32 shrink-0 focus-within:border-[#c9a84c] focus-within:ring-1 focus-within:ring-[#c9a84c]">
                 <Search size={14} className="text-slate-400 mr-2 shrink-0" />
                 <input 
@@ -3460,7 +3460,7 @@ export default function App() {
                     <div className="h-full overflow-y-auto p-2 md:p-4">
                       <div className="w-full mx-auto">
                         {/* BUILDING & MATRIX CONTROLS TOOLBAR */}
-                        <div className="bg-white border border-slate-200/90 rounded-2xl shadow-sm p-4 sm:p-5 mb-5 transition-all">
+                        <div className="bg-white border border-slate-200/90 rounded-2xl shadow-sm p-3 sm:p-5 mb-4 sm:mb-5 transition-all">
                           {/* TOP ROW: Title, Quota & Print Actions */}
                           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-100">
                             {/* Left: Project title & Building status */}
@@ -3470,7 +3470,7 @@ export default function App() {
                               </div>
                               <div>
                                 <div className="flex items-center gap-2 flex-wrap">
-                                  <h2 className="text-lg sm:text-xl font-display font-black uppercase tracking-tight text-slate-900">
+                                  <h2 className="text-base sm:text-xl font-display font-black uppercase tracking-tight text-slate-900 break-words">
                                     {activeProject === "other" && selectedFloor !== "ALL"
                                       ? selectedFloor
                                       : selectedBuilding === "ALL"
@@ -3573,8 +3573,8 @@ export default function App() {
 
                           {/* BOTTOM ROW: Dynamic Building Selectors */}
                           {(activeProject === "ALL" || activeProject === "loveit" || activeProject === "olympus" || activeProject === "harmonia" || activeProject === "cgt") && (
-                            <div className="pt-3.5 flex items-center gap-2 flex-wrap">
-                              <span className="text-[11px] font-black uppercase tracking-wider text-slate-400 mr-1 flex items-center gap-1">
+                            <div className="pt-3.5 flex items-center gap-2 flex-wrap max-[480px]:grid max-[480px]:grid-cols-2">
+                              <span className="text-[11px] font-black uppercase tracking-wider text-slate-400 mr-1 flex items-center gap-1 max-[480px]:col-span-2">
                                 <Building2 size={13} className="text-[#c9a84c]" />
                                 {t("Building:")}
                               </span>
@@ -3586,7 +3586,7 @@ export default function App() {
                                   setSelectedFloor("ALL");
                                 }}
                                 className={cn(
-                                  "px-3.5 py-1.5 rounded-xl font-display text-xs font-bold transition-all flex items-center gap-2 border cursor-pointer",
+                                  "px-3.5 py-1.5 rounded-xl font-display text-xs font-bold transition-all flex items-center gap-2 border cursor-pointer whitespace-nowrap max-[480px]:justify-between max-[480px]:px-2.5",
                                   selectedBuilding === "ALL"
                                     ? "bg-[#c9a84c] text-slate-900 border-[#c9a84c] shadow-sm font-black"
                                     : "bg-slate-50 text-slate-600 hover:text-slate-900 hover:bg-slate-100 border-slate-200"
@@ -3627,7 +3627,7 @@ export default function App() {
                                         setSelectedFloor("ALL");
                                       }}
                                       className={cn(
-                                        "px-3.5 py-1.5 rounded-xl font-display text-xs font-bold transition-all flex items-center gap-2 border cursor-pointer",
+                                        "px-3.5 py-1.5 rounded-xl font-display text-xs font-bold transition-all flex items-center gap-2 border cursor-pointer whitespace-nowrap max-[480px]:justify-between max-[480px]:px-2.5",
                                         isActive
                                           ? "bg-slate-900 text-white border-slate-900 shadow-md font-black"
                                           : "bg-slate-50 text-slate-600 hover:text-slate-900 hover:bg-slate-100 border-slate-200"
@@ -4109,21 +4109,21 @@ export default function App() {
       </AnimatePresence>
 
       {/* Floating Fullscreen Controls */}
-      <div className="fixed bottom-6 right-6 z-[100] flex gap-2">
+      <div className="fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] right-[max(0.75rem,env(safe-area-inset-right))] sm:bottom-6 sm:right-6 z-[100] flex gap-2 print:hidden">
         <button
           onClick={toggleFullscreen}
-          className="p-4 bg-white border border-slate-200 rounded-3xl shadow-2xl hover:bg-slate-50 transition-all group active:scale-95"
+          className="p-2.5 sm:p-4 bg-white/90 sm:bg-white border border-slate-200 rounded-2xl sm:rounded-3xl shadow-xl sm:shadow-2xl hover:bg-slate-50 transition-all group active:scale-95"
           title={isFullscreen ? "Exit Fullscreen" : "Fullscreen"}
         >
           {isFullscreen ? (
             <Minimize2
               size={24}
-              className="text-slate-900 group-hover:scale-110 transition-transform"
+              className="w-5 h-5 sm:w-6 sm:h-6 text-slate-900 group-hover:scale-110 transition-transform"
             />
           ) : (
             <Maximize
               size={24}
-              className="text-slate-900 group-hover:scale-110 transition-transform"
+              className="w-5 h-5 sm:w-6 sm:h-6 text-slate-900 group-hover:scale-110 transition-transform"
             />
           )}
         </button>

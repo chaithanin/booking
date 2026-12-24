@@ -37,6 +37,8 @@ import { useT } from "./i18n";
 import { ChangePasswordModal } from "./components/ChangePasswordModal";
 import { ProfilePictureModal } from "./components/ProfilePictureModal";
 import { UserAvatar } from "./components/UserAvatar";
+import { SeasonalDecor } from "./components/SeasonalDecor";
+import { SEASON_PREFS, loadSeasonPref, resolveSeason, saveSeasonPref, type SeasonPref } from "./lib/season";
 import {
   Search,
   Filter,
@@ -1027,6 +1029,8 @@ export default function App() {
   const { t, lang, setLang } = useT();
   const [showChangePassword, setShowChangePassword] = useState(false);
   const [showProfilePicture, setShowProfilePicture] = useState(false);
+  const [seasonPref, setSeasonPref] = useState<SeasonPref>(() => loadSeasonPref());
+  const season = resolveSeason(seasonPref, new Date());
   // บัญชีที่ผู้ดูแลสร้างด้วยรหัสเริ่มต้น: ต้องเปลี่ยนรหัสผ่านก่อนใช้งานอื่น (เซิร์ฟเวอร์บล็อกทุก API จนกว่าจะเปลี่ยน)
   const [mustChangePassword, setMustChangePassword] = useState(false);
   React.useEffect(() => {
@@ -1902,6 +1906,7 @@ export default function App() {
 
   return (
     <div className="app-shell flex flex-col overflow-hidden font-sans relative print:h-auto print:overflow-visible print:bg-white">
+      {season && <SeasonalDecor season={season} />}
       {/* โหมดตรวจสอบ (Audit) — บอกให้ชัดว่าดูได้อย่างเดียว จะได้ไม่งงว่าทำไมกดแก้ไขไม่ได้ */}
       {isAuditMode && (
         <div className="shrink-0 bg-amber-100 border-b border-amber-300 text-amber-900 text-xs font-bold px-4 py-1.5 flex items-center justify-center gap-2 print:hidden">
@@ -2214,6 +2219,22 @@ export default function App() {
                             aria-pressed={lang === l}
                           >
                             {l === "en" ? "EN" : "ไทย"}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="px-4 py-2 flex items-center gap-1.5 flex-wrap text-xs font-bold font-display text-slate-700">
+                        <span className="text-slate-400 text-[10px] uppercase tracking-wider mr-1">{t("Theme")}</span>
+                        {SEASON_PREFS.map((sp) => (
+                          <button
+                            key={sp}
+                            onClick={() => { setSeasonPref(sp); saveSeasonPref(sp); }}
+                            className={cn(
+                              "px-2 py-1 rounded-lg border text-[10px] font-black",
+                              seasonPref === sp ? "bg-slate-900 text-white border-slate-900" : "bg-white text-slate-500 border-slate-200 hover:border-slate-400",
+                            )}
+                            aria-pressed={seasonPref === sp}
+                          >
+                            {sp === "auto" ? t("Auto") : sp === "christmas" ? t("Christmas") : sp === "newyear" ? t("New Year") : t("Off")}
                           </button>
                         ))}
                       </div>

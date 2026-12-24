@@ -7,6 +7,7 @@ import { SINGLE_DEVICE_FUNCTION, sessionStateCache } from "../lib/singleSession"
 import { FUNCTION_IDS, PERMISSION_TEMPLATES } from "../../src/services/userPermission";
 import { normalizeAgencyCode } from "../lib/agencyUsers";
 import { actorOf, recordAudit } from "../lib/auditLog";
+import { parseAvatar } from "../lib/avatar";
 
 export const usersRouter = Router();
 
@@ -49,12 +50,13 @@ function sanitizeProjects(raw: unknown): Prisma.InputJsonValue {
   return out;
 }
 
-const publicUser = (u: { id: string; name: string; isAdmin: boolean; isAgency: boolean; agencyCode?: string | null }) => ({
+const publicUser = (u: { id: string; name: string; isAdmin: boolean; isAgency: boolean; agencyCode?: string | null; avatar?: string | null }) => ({
   id: u.id,
   name: u.name,
   isAdmin: u.isAdmin,
   isAgency: u.isAgency,
   agencyCode: u.agencyCode ?? null,
+  avatar: u.avatar ?? null,
 });
 
 /**
@@ -64,7 +66,7 @@ const publicUser = (u: { id: string; name: string; isAdmin: boolean; isAgency: b
 usersRouter.get("/api/users", requireAuth, async (req: AuthedRequest, res) => {
   const users = await prisma.user.findMany({ orderBy: { createdAt: "asc" } });
   const full = (await userHasFunction(req.user!, "admin.users")) || (await userHasFunction(req.user!, "admin.permissions"));
-  res.json({ status: "success", data: users.map((u) => (full ? publicUser(u) : (({ agencyCode: _omit, ...rest }) => ({ ...rest, isAdmin: false }))(publicUser(u)))) });
+  res.json({ status: "success", data: users.map((u) => (full ? publicUser(u) : (({ agencyCode: _omit, avatar: _avatar, ...rest }) => ({ ...rest, isAdmin: false }))(publicUser(u)))) });
 });
 
 /**
@@ -196,6 +198,17 @@ usersRouter.post("/api/users", requireFunction("admin.users"), async (req: Authe
   });
   void recordAudit({ action: "user.create", actor: actorOf(req.user), req, targetType: "user", targetId: user.id, summary: `สร้างผู้ใช้ ${user.id}${templateFunctions ? ` (บทบาท ${String(templateName)})` : ""}`, meta: { isAdmin: user.isAdmin, isAgency: user.isAgency, agencyCode: user.agencyCode, mustChangePassword: user.mustChangePassword, ...(templateFunctions ? { permissionTemplate: String(templateName) } : {}) } });
   res.status(201).json({ status: "success", data: publicUser(user) });
+});
+
+/** ผู้ดูแลตั้ง/ลบรูปโปรไฟล์ของบัญชีอื่น (body: { avatar: dataUri | null }) — เจ้าของบัญชีตั้งเองได้ที่ PUT /api/auth/avatar */
+usersRouter.put("/api/users/:id/avatar", requireFunction("admin.users"), async (req: AuthedRequest, res) => {
+  const id = String(req.params.id).trim().toLowerCase();
+  const parsed = parseAvatar(req.body?.avatar);
+  if (parsed.ok === false) return res.status(400).json({ error: parsed.error });
+  if (!(await prisma.user.findUnique({ where: { id }, select: { id: true } }))) return res.status(404).json({ error: "User not found" });
+  await prisma.user.update({ where: { id }, data: { avatar: parsed.value } });
+  void recordAudit({ action: "user.update", actor: actorOf(req.user), req, targetType: "user", targetId: id, summary: parsed.value ? `เปลี่ยนรูปโปรไฟล์ของ ${id}` : `ลบรูปโปรไฟล์ของ ${id}`, meta: { avatar: parsed.value ? "set" : "removed" } });
+  res.json({ status: "success", data: { id, avatar: parsed.value } });
 });
 
 usersRouter.delete("/api/users/:id", requireFunction("admin.users"), async (req: AuthedRequest, res) => {

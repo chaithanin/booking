@@ -1885,6 +1885,13 @@ export default function App() {
   /** เหมือน canWrite แต่ใช้กับจุดที่เดิมเช็คธงตรง ๆ (ไม่มีสิทธิ์ที่ตั้งไว้ = ทำไม่ได้) */
   const canWriteFlag = (fnId: string) => !isAuditMode && (!!saleUser?.isAdmin || !!userPermissions?.functions?.[fnId]);
 
+  /**
+   * หน้าจอของ Agency แยกจากพนักงาน: เห็นเฉพาะโครงการที่ได้รับมอบหมาย (แท็บโครงการ + ตัวกรองโครงการ)
+   * พนักงาน = เห็นทุกแท็บเหมือนเดิม (ข้อมูลห้องยังถูกกรองด้วยสิทธิ์ที่เซิร์ฟเวอร์เหมือนเดิม ตรงนี้คือการแสดงผลเท่านั้น)
+   */
+  const agencyProjectIds = saleUser?.isAgency ? new Set(getAssignedProjectsForAgency(saleUser.id).map((p) => p.project_id)) : null;
+  const showProjectTab = (projectId: string) => !agencyProjectIds || agencyProjectIds.has(projectId);
+
   return (
     <div className="flex flex-col h-screen overflow-hidden font-sans relative print:h-auto print:overflow-visible print:bg-white">
       {/* โหมดตรวจสอบ (Audit) — บอกให้ชัดว่าดูได้อย่างเดียว จะได้ไม่งงว่าทำไมกดแก้ไขไม่ได้ */}
@@ -1953,7 +1960,7 @@ export default function App() {
                   Chaithanin Co.,LTD
                 </h1>
                 <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-1">
-                  Property Management
+                  {saleUser?.isAgency ? "Agency Portal" : "Property Management"}
                 </p>
               </div>
             </div>
@@ -2022,7 +2029,7 @@ export default function App() {
                 className="pl-3 pr-8 py-1.5 bg-slate-50 border border-slate-200 rounded-xl h-9 text-xs font-bold text-slate-700 outline-none cursor-pointer focus:border-[#c9a84c] focus:bg-white focus:ring-1 focus:ring-[#c9a84c] transition-colors"
               >
                 <option value="ALL">All Project</option>
-                {PROJECTS.map(p => (
+                {PROJECTS.filter((p) => showProjectTab(p.id)).map(p => (
                    <option key={p.id} value={p.id}>{p.name}</option>
                 ))}
               </select>
@@ -2482,6 +2489,8 @@ export default function App() {
               </div>
 
               {/* Project LOVEIT */}
+              {showProjectTab("loveit") && (
+              <>
               <div
                 className="flex flex-col items-center justify-center shrink-0 group cursor-pointer"
                 onClick={() => {
@@ -2516,8 +2525,11 @@ export default function App() {
                   Love it
                 </span>
               </div>
-
+              </>
+              )}
               {/* Project LUMINA */}
+              {showProjectTab("lumina") && (
+              <>
               <div
                 className="flex flex-col items-center justify-center shrink-0 group cursor-pointer"
                 onClick={() => {
@@ -2554,7 +2566,9 @@ export default function App() {
               </div>
 
               {/* MARINA GOLDEN BAY VICTORIA (แสดงต่อจาก Lumina) */}
-              {OTHER_PROJECT_TABS.filter((proj) => proj.slot === "afterLumina").map((proj) => (
+              </>
+              )}
+              {OTHER_PROJECT_TABS.filter((proj) => proj.slot === "afterLumina" && showProjectTab("marina")).map((proj) => (
                 <OtherProjectTab
                   key={proj.name}
                   proj={proj}
@@ -2569,6 +2583,8 @@ export default function App() {
               ))}
 
               {/* Project OLYMPUS */}
+              {showProjectTab("olympus") && (
+              <>
               <div
                 className="flex flex-col items-center justify-center shrink-0 group cursor-pointer"
                 onClick={() => {
@@ -2603,8 +2619,11 @@ export default function App() {
                   Olympus
                 </span>
               </div>
-
+              </>
+              )}
               {/* Project HARMONIA */}
+              {showProjectTab("harmonia") && (
+              <>
               <div
                 className="flex flex-col items-center justify-center shrink-0 group cursor-pointer"
                 onClick={() => {
@@ -2642,8 +2661,11 @@ export default function App() {
                   Harmonia
                 </span>
               </div>
-
+              </>
+              )}
               {/* Project TOWER (City Garden Tower) */}
+              {showProjectTab("cgt") && (
+              <>
               <div
                 className="flex flex-col items-center justify-center shrink-0 group cursor-pointer"
                 onClick={() => {
@@ -2683,7 +2705,9 @@ export default function App() {
               </div>
 
               {/* Other Projects: PATTAYA, PRATUMNAK, PARADISE, THE CLOUD, TROPICANA + โครงการที่สร้างใน Project Management */}
-              {[...OTHER_PROJECT_TABS.filter((proj) => proj.slot === "end"), ...dynamicProjectTabs].map((proj) => (
+              </>
+              )}
+              {[...OTHER_PROJECT_TABS.filter((proj) => proj.slot === "end"), ...dynamicProjectTabs].filter(() => showProjectTab("other")).map((proj) => (
                 <OtherProjectTab
                   key={proj.name}
                   proj={proj}
@@ -3160,7 +3184,7 @@ export default function App() {
                             })}
                           </div>
                           <div className="flex items-center gap-3 flex-wrap">
-                            <QuotaBox tcTqPercentage={tcTqPercentage} tcTqLimit={tcTqLimit} isTcTqFull={isTcTqFull} fqPercentage={fqPercentage} fqLimit={fqLimit} isFQQuotaFull={isFQQuotaFull} />
+                            {!saleUser?.isAgency && <QuotaBox tcTqPercentage={tcTqPercentage} tcTqLimit={tcTqLimit} isTcTqFull={isTcTqFull} fqPercentage={fqPercentage} fqLimit={fqLimit} isFQQuotaFull={isFQQuotaFull} />}
                             <div className="text-xs font-bold text-slate-500">
                               {t("Floor")} <span className="text-slate-900 font-black">{selectedMarinaFloor}</span> {t("Plan View")}
                             </div>
@@ -3470,7 +3494,7 @@ export default function App() {
                             {/* Right: Quota & Action bar */}
                             <div className="flex items-center gap-3 sm:gap-4 flex-wrap ml-auto lg:ml-0">
                               {/* QUOTA INFO */}
-                              {(activeProject === "ALL" || activeProject === "loveit" || activeProject === "olympus" || activeProject === "harmonia" || activeProject === "cgt" || isMarinaTab) && (
+                              {!saleUser?.isAgency && (activeProject === "ALL" || activeProject === "loveit" || activeProject === "olympus" || activeProject === "harmonia" || activeProject === "cgt" || isMarinaTab) && (
                                 <QuotaBox tcTqPercentage={tcTqPercentage} tcTqLimit={tcTqLimit} isTcTqFull={isTcTqFull} fqPercentage={fqPercentage} fqLimit={fqLimit} isFQQuotaFull={isFQQuotaFull} />
                               )}
 

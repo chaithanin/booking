@@ -35,6 +35,8 @@ import { HARMONIA_FLOORS, HARMONIA_PROJECT_NAME, getHarmoniaFloorMap, getHarmoni
 import { OLYMPUS_FLOORS, OLYMPUS_PROJECT_NAME, getOlympusFloorMap, getOlympusPlanUrl, olympusBuildingOf, olympusFloor } from "./olympus";
 import { useT } from "./i18n";
 import { ChangePasswordModal } from "./components/ChangePasswordModal";
+import { ProfilePictureModal } from "./components/ProfilePictureModal";
+import { UserAvatar } from "./components/UserAvatar";
 import {
   Search,
   Filter,
@@ -63,6 +65,7 @@ import {
   Clock,
   ChevronDown,
   Key,
+  Camera,
   Heart,
   AlertCircle,
   Lock,
@@ -1023,6 +1026,7 @@ export default function App() {
 
   const { t, lang, setLang } = useT();
   const [showChangePassword, setShowChangePassword] = useState(false);
+  const [showProfilePicture, setShowProfilePicture] = useState(false);
   // บัญชีที่ผู้ดูแลสร้างด้วยรหัสเริ่มต้น: ต้องเปลี่ยนรหัสผ่านก่อนใช้งานอื่น (เซิร์ฟเวอร์บล็อกทุก API จนกว่าจะเปลี่ยน)
   const [mustChangePassword, setMustChangePassword] = useState(false);
   React.useEffect(() => {
@@ -1197,7 +1201,11 @@ export default function App() {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // ตอนเปิดแอปพร้อมผู้ใช้ที่จำไว้ ตรวจโทเค็นกับเซิร์ฟเวอร์ครั้งเดียว (401 → เหตุการณ์ด้านบนจัดการ)
   React.useEffect(() => {
-    if (saleUser && getToken()) apiFetch<{ user?: { mustChangePassword?: boolean } }>("/api/auth/me").then((r) => { if (r?.user?.mustChangePassword) setMustChangePassword(true); }).catch(() => {});
+    if (saleUser && getToken()) apiFetch<{ user?: { mustChangePassword?: boolean; avatar?: string | null } }>("/api/auth/me").then((r) => {
+      if (r?.user?.mustChangePassword) setMustChangePassword(true);
+      // รูปโปรไฟล์อาจเปลี่ยนจากเครื่องอื่น/โดยผู้ดูแล — ตามค่าล่าสุดจากเซิร์ฟเวอร์
+      if (r?.user) setSaleUser((u) => (u && (u.avatar ?? null) !== (r.user!.avatar ?? null) ? { ...u, avatar: r.user!.avatar ?? null } : u));
+    }).catch(() => {});
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [showProjectDashboardModal, setShowProjectDashboardModal] = useState(false);
   const [agencyAssignedProjects, setAgencyAssignedProjects] = useState<AgencyProjectPermission[]>([]);
@@ -2141,7 +2149,7 @@ export default function App() {
                   onClick={() => setIsHeaderMenuOpen(!isHeaderMenuOpen)}
                   className="px-3 py-1.5 rounded-lg font-display font-bold text-xs bg-slate-900 text-white hover:bg-slate-800 transition-colors flex items-center gap-2"
                 >
-                  <Menu size={14} />
+                  {saleUser ? <UserAvatar user={saleUser} size={20} className="ring-1 ring-white/40" /> : <Menu size={14} />}
                   {t("Menu")}
                   <ChevronDown size={14} className={cn("transition-transform", isHeaderMenuOpen && "rotate-180")} />
                 </button>
@@ -2168,12 +2176,22 @@ export default function App() {
                         }
                         className="px-4 py-2 text-left text-xs font-bold font-display hover:bg-slate-50 flex items-center gap-2 text-slate-700 w-full"
                       >
-                        <UserIcon
-                          size={14}
-                          className={cn(saleUser ? "text-emerald-500" : "text-slate-400")}
-                        />
+                        {saleUser ? (
+                          <UserAvatar user={saleUser} size={20} />
+                        ) : (
+                          <UserIcon size={14} className="text-slate-400" />
+                        )}
                         {saleUser ? `${saleUser.name} (${t("Logout")})` : t("Login")}
                       </button>
+                      {saleUser && (
+                        <button
+                          onClick={() => { setShowProfilePicture(true); setIsHeaderMenuOpen(false); }}
+                          className="px-4 py-2 text-left text-xs font-bold font-display hover:bg-slate-50 flex items-center gap-2 text-slate-700 w-full"
+                        >
+                          <Camera size={14} className="text-slate-400" />
+                          {t("Profile Picture")}
+                        </button>
+                      )}
                       {saleUser && (
                         <button
                           onClick={() => { setShowChangePassword(true); setIsHeaderMenuOpen(false); }}
@@ -4034,6 +4052,13 @@ export default function App() {
       />
       <AnimatePresence>
         {showChangePassword && <ChangePasswordModal onClose={() => setShowChangePassword(false)} />}
+        {showProfilePicture && saleUser && (
+          <ProfilePictureModal
+            user={saleUser}
+            onClose={() => setShowProfilePicture(false)}
+            onChanged={(avatar) => setSaleUser((u) => (u ? { ...u, avatar } : u))}
+          />
+        )}
         {saleUser && mustChangePassword && (
           <ChangePasswordModal
             forced

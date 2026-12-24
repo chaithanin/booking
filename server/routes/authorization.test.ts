@@ -28,6 +28,7 @@ const INNER_CHECK: Record<string, string> = {
   "POST /api/queue/auth": "endpoint ตรวจรหัสคิวเอง",
   "POST /api/auth/login": "endpoint ล็อกอิน",
   "POST /api/auth/change-password": "ยืนยันรหัสผ่านเดิมของตัวเองข้างใน",
+  "PUT /api/auth/avatar": "requireAuth + แก้ได้เฉพาะรูปของผู้เรียกเอง (uid จาก token) และตรวจชนิด/ขนาดรูปด้วย parseAvatar",
   "POST /api/project/select": "ตรวจว่า agency_id เป็นของผู้เรียกเองด้วย mayReadAgency",
   "POST /api/activity/pricelist-download": "requireAuth + บันทึกกิจกรรมของผู้เรียกเองเท่านั้น (agencyActor จากฐานข้อมูลสด) ไม่แก้ข้อมูลในระบบ แค่ใส่คิวส่ง Agency Care",
   "POST /api/activity/quotation-download": "requireAuth + ใบเสนอราคาต้องเป็นของเอเจนซี่ผู้เรียกเอง ไม่แก้ข้อมูลในระบบ แค่ใส่คิวส่ง Agency Care",

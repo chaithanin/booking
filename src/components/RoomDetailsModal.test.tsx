@@ -13,8 +13,8 @@ const render = (r: Room, extra: Partial<React.ComponentProps<typeof RoomDetailsM
   renderToStaticMarkup(<RoomDetailsModal room={r} onClose={() => {}} onUpdateStatus={() => {}} isOtherProject {...extra} />);
 
 describe('RoomDetailsModal — ราคา TC / TQ / FQ', () => {
-  it('ห้องว่างแสดงราคาทั้งสามโควตา', () => {
-    const html = render(room({}));
+  it('ห้องว่างที่ยังไม่เลือกโควตา แสดงราคาทั้งสามโควตาให้เทียบกัน', () => {
+    const html = render(room({ Quota: undefined }));
     expect(html).toContain('2,990,000');
     expect(html).toContain('3,100,000');
     expect(html).toContain('3,300,000');
@@ -40,9 +40,32 @@ describe('RoomDetailsModal — ราคา TC / TQ / FQ', () => {
   });
 
   it('ห้องกลับเป็น Available แล้วราคากลับมาแสดงเอง (ข้อมูลราคาไม่ถูกลบ)', () => {
-    const r = room({ Status: 'Reserved' });
+    const r = room({ Status: 'Reserved', Quota: undefined });
     expect(render(r)).not.toContain('3,300,000');
     expect(render({ ...r, Status: 'Available' })).toContain('3,300,000');
+  });
+});
+
+describe('RoomDetailsModal — เลือกโควตาแล้วแสดงเฉพาะราคาโควตานั้น', () => {
+  const prices = { TC: '2,990,000', TQ: '3,100,000', FQ: '3,300,000' } as const;
+  it('เลือกโควตาแล้ว (TC / TQ / FQ) เห็นเฉพาะราคาของโควตานั้น ไม่เห็นราคาโควตาอื่น', () => {
+    for (const q of ['TC', 'TQ', 'FQ'] as const) {
+      const html = render(room({ Quota: q }));
+      for (const [k, v] of Object.entries(prices)) {
+        if (k === q) expect(html, `${q} เห็นราคา ${k}`).toContain(v);
+        else expect(html, `${q} ไม่เห็นราคา ${k}`).not.toContain(v);
+      }
+    }
+  });
+  it('โครงการ LOVEIT (แผงราคา TC/TQ/FQ ของ LOVEIT) ก็แสดงเฉพาะที่เลือก', () => {
+    const html = render(room({ Project: 'Project LOVEIT', Building: 'A', Quota: 'FQ' }), { isOtherProject: false });
+    expect(html).toContain('3,300,000');
+    expect(html).not.toContain('2,990,000');
+    expect(html).not.toContain('3,100,000');
+  });
+  it('ยังไม่ได้เลือกโควตา = แสดงทุกโควตาเหมือนเดิม', () => {
+    const html = render(room({ Quota: undefined }));
+    for (const v of Object.values(prices)) expect(html).toContain(v);
   });
 });
 

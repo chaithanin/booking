@@ -189,3 +189,16 @@ describe("isPriceVisible / statusInsteadOfPrice / priceOrStatus", () => {
     expect(priceOrStatus({ Status: "Available" }, "2,990,000")).toBe("2,990,000");
   });
 });
+
+describe("selectedQuotaCode", () => {
+  it("รับรหัสและชื่อเต็ม คืน TC/TQ/FQ ส่วนค่าว่างหรือไม่รู้จักถือว่ายังไม่เลือก", async () => {
+    const { selectedQuotaCode } = await import("./utils");
+    expect(selectedQuotaCode({ Quota: "tc" })).toBe("TC");
+    expect(selectedQuotaCode({ Quota: "Thai Company" })).toBe("TC");
+    expect(selectedQuotaCode({ Quota: "Thai" })).toBe("TQ");
+    expect(selectedQuotaCode({ Quota: "TQ" })).toBe("TQ");
+    expect(selectedQuotaCode({ Quota: "Foreigner" })).toBe("FQ");
+    for (const q of ["", undefined, null, "XX"]) expect(selectedQuotaCode({ Quota: q as any }), String(q)).toBe("");
+    expect(selectedQuotaCode(null)).toBe("");
+  });
+});

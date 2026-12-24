@@ -124,6 +124,8 @@ export interface SaleUser {
   /** ระงับบัญชีชั่วคราว (Admin เห็นเท่านั้น) — null = ใช้งานได้ */
   suspendedAt?: string | null;
   suspendReason?: string | null;
+  /** รูปโปรไฟล์ (data URI) — ว่าง/ไม่มี = แสดงอักษรย่อชื่อ; รายชื่อผู้ใช้ทั้งหมดส่งมาให้เฉพาะผู้ดูแลผู้ใช้ */
+  avatar?: string | null;
   /** บัญชีที่ต้องเปลี่ยนรหัสผ่านก่อนใช้งาน (สร้างด้วยรหัสเริ่มต้น) — เซิร์ฟเวอร์ส่งมาตอนล็อกอิน */
   mustChangePassword?: boolean;
 }

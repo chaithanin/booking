@@ -14,6 +14,7 @@ const TH: Record<string, string> = {
   'Logout': 'ออกจากระบบ',
   'Dashboard': 'หน้าหลัก',
   'Change Password': 'เปลี่ยนรหัสผ่าน',
+  'Profile Picture': 'รูปโปรไฟล์',
   'Room Management': 'จัดการห้อง',
   'Project Management': 'จัดการโครงการ',
   'Integrations': 'เชื่อมต่อระบบภายนอก',

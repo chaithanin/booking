@@ -6,6 +6,7 @@ import { actorOf, recordAudit } from "../lib/auditLog";
 import { hasSingleDeviceFlag, newSessionId, sessionStateCache } from "../lib/singleSession";
 import { buildAgencyEvent, loginEventId, recordAgencyActivity, type AgencyLoginEvent } from "../lib/agencyActivity";
 import { SUSPENDED_CODE, SUSPENDED_MESSAGE } from "../lib/suspension";
+import { parseAvatar } from "../lib/avatar";
 
 export const authRouter = Router();
 
@@ -95,14 +96,25 @@ authRouter.post("/api/auth/login", loginIpLimiter.guard(clientIp), async (req, r
   });
   res.json({
     token: signToken(sid ? { ...payload, sid } : payload),
-    user: { id: user.id, name: user.name, isAdmin: user.isAdmin, isAgency: user.isAgency, ...(user.mustChangePassword ? { mustChangePassword: true } : {}) },
+    user: { id: user.id, name: user.name, isAdmin: user.isAdmin, isAgency: user.isAgency, avatar: user.avatar ?? null, ...(user.mustChangePassword ? { mustChangePassword: true } : {}) },
   });
 });
 
 authRouter.get("/api/auth/me", requireAuth, async (req: AuthedRequest, res) => {
   const user = await prisma.user.findUnique({ where: { id: req.user!.uid } });
   if (!user) return res.status(401).json({ error: "Unauthorized" });
-  res.json({ user: { id: user.id, name: user.name, isAdmin: user.isAdmin, isAgency: user.isAgency, ...(user.mustChangePassword ? { mustChangePassword: true } : {}) } });
+  res.json({ user: { id: user.id, name: user.name, isAdmin: user.isAdmin, isAgency: user.isAgency, avatar: user.avatar ?? null, ...(user.mustChangePassword ? { mustChangePassword: true } : {}) } });
+});
+
+/** เจ้าของบัญชีตั้ง/ลบรูปโปรไฟล์ของตัวเอง (body: { avatar: dataUri | null }) */
+authRouter.put("/api/auth/avatar", requireAuth, async (req: AuthedRequest, res) => {
+  const parsed = parseAvatar(req.body?.avatar);
+  if (parsed.ok === false) return res.status(400).json({ error: parsed.error });
+  const id = req.user!.uid;
+  if (!(await prisma.user.findUnique({ where: { id }, select: { id: true } }))) return res.status(401).json({ error: "Unauthorized" });
+  await prisma.user.update({ where: { id }, data: { avatar: parsed.value } });
+  void recordAudit({ action: "user.update", actor: actorOf(req.user), req, targetType: "user", targetId: id, summary: parsed.value ? "เปลี่ยนรูปโปรไฟล์ของตัวเอง" : "ลบรูปโปรไฟล์ของตัวเอง", meta: { avatar: parsed.value ? "set" : "removed" } });
+  res.json({ status: "success", avatar: parsed.value });
 });
 
 /** ผู้ใช้เปลี่ยนรหัสผ่านของตัวเอง — ต้องยืนยันรหัสผ่านเดิม, ใหม่อย่างน้อย 8 ตัวอักษร */

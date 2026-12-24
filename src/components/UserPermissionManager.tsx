@@ -6,9 +6,11 @@ import {
   buildProjectCatalog, getUserPermissionsFromFirebase, saveUserPermissionsToFirebase, bulkSaveUserPermissions,
   listCustomTemplates, saveCustomTemplate, deleteCustomTemplate, summarizePermissions, READ_ONLY_FUNCTION, isReadOnlyConfig, SINGLE_DEVICE_FUNCTION, isSingleDeviceConfig,
 } from '../services/userPermission';
-import { getSalesUsers, saveSalesUsers } from '../constants/sales';
+import { getSalesUsers, saveSalesUsers, setUserAvatar } from '../constants/sales';
 import { fetchRooms } from '../services/api';
 import { SaleUser } from '../types';
+import { UserAvatar } from './UserAvatar';
+import { AvatarEditor } from './AvatarEditor';
 import { USER_GROUPS, countUserGroups, filterUsers, type UserGroupFilter } from '../lib/userGroups';
 import { useT } from '../i18n';
 import { functionDesc, templateDesc } from '../lib/permissionText';
@@ -354,7 +356,7 @@ export const UserPermissionManager: React.FC<UserPermissionManagerProps> = ({ on
             <div className="flex-1 overflow-y-auto p-2 space-y-1">
               {filteredUsers.map((user) => (
                 <button key={user.id} onClick={() => { setCreating(false); setSelectedUserId(user.id); }} className={`w-full flex items-center gap-3 p-2.5 rounded-xl transition-all text-left ${selectedUserId === user.id ? 'bg-amber-100/60 border border-amber-200 shadow-sm' : 'hover:bg-slate-100 border border-transparent'}`}>
-                  <div className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${selectedUserId === user.id ? 'bg-amber-400 text-amber-950' : 'bg-slate-200 text-slate-500'}`}><UserIcon size={16} /></div>
+                  <UserAvatar user={user} size={36} className={selectedUserId === user.id ? 'ring-2 ring-amber-400' : ''} />
                   <div className="flex-1 min-w-0">
                     <div className="font-bold text-sm text-slate-900 truncate">{user.name}</div>
                     <div className="text-[10px] font-black uppercase text-slate-400 tracking-wider flex flex-wrap items-center gap-x-2 gap-y-1 mt-0.5">
@@ -437,6 +439,19 @@ export const UserPermissionManager: React.FC<UserPermissionManagerProps> = ({ on
                         <p className="text-xs text-slate-500">{creating ? bi('ตั้ง ID ชื่อ และรหัสผ่านเริ่มต้น', 'Set the ID, name and initial password') : bi('แก้ชื่อ รหัสผ่าน และบทบาทของผู้ใช้นี้', 'Edit this user’s name, password and role')}</p>
                       </div>
                     </div>
+
+                    {!creating && acct.id && (
+                      <div className="p-3 rounded-xl border border-slate-200 bg-slate-50">
+                        <AvatarEditor
+                          user={users.find((u) => u.id === acct.id) ?? { id: acct.id, name: acct.name }}
+                          onSave={async (avatar) => {
+                            const saved = await setUserAvatar(String(acct.id), avatar);
+                            setUsers((list) => list.map((u) => (u.id === acct.id ? { ...u, avatar: saved } : u)));
+                            showToast('ok', saved ? bi('เปลี่ยนรูปโปรไฟล์แล้ว', 'Profile picture updated') : bi('ลบรูปโปรไฟล์แล้ว', 'Profile picture removed'));
+                          }}
+                        />
+                      </div>
+                    )}
 
                     <div className="grid sm:grid-cols-2 gap-4">
                       <label className="flex flex-col gap-1.5">

@@ -72,3 +72,15 @@ export function wantsRole(user, role, departments = []) {
   const norm = (x) => String(x ?? "").replace(/\s+/g, " ").trim().toUpperCase();
   return departments.map(norm).includes(norm(user.department));
 }
+
+/**
+ * เลือกคนในไฟล์ตามแผนก (เทียบแบบไม่สนตัวพิมพ์/ช่องว่างซ้ำ)
+ * @param {string[]} only   ว่าง = ทุกแผนก · มีค่า = เฉพาะแผนกในรายการ
+ * @param {string[]} except แผนกที่ไม่เอา
+ */
+export function pickByDepartment(users, only = [], except = []) {
+  const norm = (x) => String(x ?? "").replace(/\s+/g, " ").trim().toUpperCase();
+  const inc = only.map(norm);
+  const exc = new Set(except.map(norm));
+  return users.filter((u) => (!inc.length || inc.includes(norm(u.department))) && !exc.has(norm(u.department)));
+}

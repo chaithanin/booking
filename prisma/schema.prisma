@@ -27,6 +27,8 @@ model User {
   activeSessionId String?
   /// ต้องเปลี่ยนรหัสผ่านก่อนใช้งานอื่น (บัญชีที่ผู้ดูแลสร้างด้วยรหัสผ่านเริ่มต้น) — เซิร์ฟเวอร์บล็อกทุก endpoint จนกว่าจะเปลี่ยน
   mustChangePassword Boolean @default(false)
+  /// รูปโปรไฟล์ — data URI (jpeg/png/webp) ที่หน้าเว็บย่อเหลือประมาณ 256px แล้ว (เซิร์ฟเวอร์จำกัดขนาด) ว่าง = ไม่มีรูป ใช้อักษรย่อชื่อแทน
+  avatar       String?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 

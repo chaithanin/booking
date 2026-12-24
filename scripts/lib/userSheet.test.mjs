@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nameTokens, usernameFor, usersFromRows, wantsRole } from "./userSheet.mjs";
+import { nameTokens, pickByDepartment, usernameFor, usersFromRows, wantsRole } from "./userSheet.mjs";
 
 describe("nameTokens", () => {
   it("ตัดคำนำหน้าทุกแบบที่พบในไฟล์", () => {
@@ -91,5 +91,21 @@ describe("wantsRole", () => {
     expect(wantsRole(u("SALES SUPPORT"), "Sales", ["sales", "Sales  Support"])).toBe(true);
     expect(wantsRole(u("MARKETING"), "Sales", ["SALES", "SALES SUPPORT"])).toBe(false);
     expect(wantsRole(u("SALES"), "Sales", ["SALES SUPPORT"])).toBe(false);
+  });
+});
+
+describe("pickByDepartment", () => {
+  const people = [
+    { username: "a", department: "SALES" }, { username: "b", department: "Sales  Support" },
+    { username: "c", department: "MARKETING" }, { username: "d", department: "MANAGEMENT" }, { username: "e", department: "" },
+  ];
+  it("except: ตัดแผนกที่ระบุ ไม่สนตัวพิมพ์/ช่องว่างซ้ำ — เหลือคนนอกแผนกขาย", () => {
+    expect(pickByDepartment(people, [], ["SALES", "SALES SUPPORT"]).map((u) => u.username)).toEqual(["c", "d", "e"]);
+  });
+  it("only: เอาเฉพาะแผนกที่ระบุ", () => {
+    expect(pickByDepartment(people, ["marketing", "management"]).map((u) => u.username)).toEqual(["c", "d"]);
+  });
+  it("ไม่ระบุอะไร = ทุกคน", () => {
+    expect(pickByDepartment(people)).toHaveLength(5);
   });
 });

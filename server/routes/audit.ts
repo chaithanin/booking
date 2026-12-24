@@ -4,6 +4,9 @@ import { prisma } from "../db";
 import { requireAuth, requireFunction, type AuthedRequest } from "../auth";
 import { RateLimiter } from "../lib/rateLimit";
 import { AUDIT_ACTIONS, actorOf, recordAudit, type AuditAction } from "../lib/auditLog";
+import { AUDIT_ACTIONS_EN } from "../lib/auditLabelsEn";
+import { langOf } from "../lib/lang";
+import { localizeText, type Lang } from "../lib/thaiText";
 
 export const auditRouter = Router();
 
@@ -86,11 +89,11 @@ export function buildAuditWhere(q: Record<string, unknown>): Prisma.AuditLogWher
   return where;
 }
 
-const toClient = (r: Prisma.AuditLogGetPayload<object>) => ({
+const toClient = (r: Prisma.AuditLogGetPayload<object>, lang: Lang = "th") => ({
   id: r.id,
   createdAt: r.createdAt.toISOString(),
   action: r.action,
-  actionLabel: (AUDIT_ACTIONS as Record<string, string>)[r.action] ?? r.action,
+  actionLabel: (lang === "en" ? AUDIT_ACTIONS_EN : (AUDIT_ACTIONS as Record<string, string>))[r.action] ?? r.action,
   outcome: r.outcome,
   userId: r.userId,
   userName: r.userName,
@@ -101,7 +104,7 @@ const toClient = (r: Prisma.AuditLogGetPayload<object>) => ({
   project: r.project,
   targetType: r.targetType,
   targetId: r.targetId,
-  summary: r.summary,
+  summary: localizeText(lang, r.summary),
   meta: r.meta,
 });
 
@@ -113,7 +116,8 @@ auditRouter.get("/api/admin/audit", requireFunction("admin.audit"), async (req, 
     prisma.auditLog.count({ where }),
     prisma.auditLog.findMany({ where, orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip: (page - 1) * limit, take: limit }),
   ]);
-  res.json({ status: "success", total, page, limit, data: rows.map(toClient), actions: AUDIT_ACTIONS });
+  const lang = langOf(req);
+  res.json({ status: "success", total, page, limit, data: rows.map((r) => toClient(r, lang)), actions: lang === "en" ? AUDIT_ACTIONS_EN : AUDIT_ACTIONS });
 });
 
 /** กัน CSV/Excel formula injection: เซลล์ที่ขึ้นต้นด้วย = + - @ ถูกตีความเป็นสูตร */
@@ -124,13 +128,15 @@ export const csvCell = (v: unknown): string => {
 };
 
 export const CSV_HEADER = ["เวลา", "เหตุการณ์", "รหัส", "ผลลัพธ์", "ผู้ใช้", "ชื่อ", "IP", "โครงการ", "เป้าหมาย", "รายละเอียด", "ข้อมูลเพิ่มเติม"];
+export const CSV_HEADER_EN = ["Time", "Event", "Code", "Outcome", "User", "Name", "IP", "Project", "Target", "Details", "Extra data"];
 
 auditRouter.get("/api/admin/audit/export", requireFunction("admin.audit"), async (req: AuthedRequest, res) => {
   const where = buildAuditWhere(req.query as Record<string, unknown>);
   const rows = await prisma.auditLog.findMany({ where, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: MAX_EXPORT });
-  const lines = [CSV_HEADER.map(csvCell).join(",")];
+  const lang = langOf(req);
+  const lines = [(lang === "en" ? CSV_HEADER_EN : CSV_HEADER).map(csvCell).join(",")];
   for (const r of rows) {
-    const c = toClient(r);
+    const c = toClient(r, lang);
     lines.push(
       [c.createdAt, c.actionLabel, c.action, c.outcome, c.userId, c.userName, c.ip, c.project, [c.targetType, c.targetId].filter(Boolean).join(":"), c.summary, c.meta].map(csvCell).join(","),
     );

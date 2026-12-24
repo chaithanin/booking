@@ -1,0 +1,27 @@
+/** ชื่อเหตุการณ์ audit ภาษาอังกฤษ — ไฟล์ล้วน ๆ ไม่พึ่ง DB ทั้งเซิร์ฟเวอร์ (CSV/สรุปรายการ) และหน้าเว็บใช้ร่วมกัน
+ * test (AuditLogViewer.test.ts) ตรวจว่าครบทุกรหัสใน AUDIT_ACTIONS */
+export const AUDIT_ACTIONS_EN: Record<string, string> = {
+  'auth.login': 'Login',
+  'auth.login_failed': 'Login failed',
+  'auth.password_changed': 'Changed own password',
+  'auth.sso_ticket': 'Opened Agency Care (SSO)',
+  'quotation.create': 'Issued a quotation',
+  'quotation.request': 'Requested quotation / discount approval',
+  'quotation.decision': 'Approved / rejected a request',
+  'download.pricelist': 'Downloaded / printed a price list',
+  'download.quotation': 'Downloaded / printed a quotation',
+  'download.report': 'Downloaded / printed a report',
+  'download.export': 'Exported data',
+  'room.status_change': 'Changed room status',
+  'room.update': 'Edited room info',
+  'room.import': 'Imported rooms',
+  'room.delete': 'Deleted a room',
+  'user.create': 'Created a user',
+  'user.update': 'Edited a user',
+  'user.delete': 'Deleted a user',
+  'user.sync': 'Saved the whole user list',
+  'permission.update': 'Edited user permissions',
+  'permission.template': 'Managed permission templates',
+  'integration.key': 'Managed an API key',
+  'audit.export': 'Downloaded the Audit log',
+};

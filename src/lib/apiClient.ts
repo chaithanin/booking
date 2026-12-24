@@ -1,3 +1,4 @@
+import { langHeaders } from "./langHeader";
 /** ตัวช่วยเรียก API ของระบบ (แทน Firebase / Google Sheets เดิม) */
 
 export const TOKEN_KEY = "app_token";
@@ -40,6 +41,7 @@ export class ApiError extends Error {
 export async function apiFetch<T = any>(path: string, options: RequestInit = {}): Promise<T> {
   const headers: Record<string, string> = {
     Accept: "application/json",
+    ...langHeaders(),
     ...(options.body ? { "Content-Type": "application/json" } : {}),
     ...((options.headers as Record<string, string>) || {}),
   };

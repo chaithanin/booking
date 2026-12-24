@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Building2, ChevronLeft, LayoutGrid, Map as MapIcon, Plus, RefreshCw, Settings, Search, LayoutDashboard, Layers, BedDouble, Upload, Image as ImageIcon, ShieldCheck } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { checkProjectData, getProject, listProjects, type ProjectCheckResult, type ProjectDetail, type ProjectSummary } from '../../services/projects';
+import { useT } from '../../i18n';
 import { CountRow, StatusPill, btnGhost, btnPrimary, errorMessage, inputCls, useToast, Toast } from './ui';
 import { ProjectWizard } from './ProjectWizard';
 import { ProjectStructure } from './ProjectStructure';
@@ -29,6 +30,7 @@ type Tab = 'dashboard' | 'structure' | 'siteplan' | 'roomtypes' | 'import' | 'ch
 
 export const ProjectManagement: React.FC<ProjectManagementProps> = ({ canManage, onOpenMatrix, onOpenFloorPlan, onRoomsChanged, initialProjectId }) => {
   const { toast, ok, err } = useToast();
+  const { lang } = useT();
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
   const [error, setError] = useState('');
   const [q, setQ] = useState('');
@@ -59,7 +61,7 @@ export const ProjectManagement: React.FC<ProjectManagementProps> = ({ canManage,
   useEffect(() => {
     if (manageId) loadCheck(manageId);
     else { setCheck(null); setCheckError(''); }
-  }, [manageId, loadCheck]);
+  }, [manageId, loadCheck, lang]); // ผลตรวจเป็นข้อความจากเซิร์ฟเวอร์ — เปลี่ยนภาษาแล้วตรวจใหม่
 
   const refreshAll = () => { load(); if (manageId) { loadDetail(manageId); loadCheck(manageId); } onRoomsChanged?.(); };
   const filtered = (projects ?? []).filter((p) => !q.trim() || `${p.name} ${p.code} ${p.type} ${p.location}`.toLowerCase().includes(q.trim().toLowerCase()));

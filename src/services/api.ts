@@ -1,5 +1,6 @@
 import { apiFetch, getToken } from '../lib/apiClient';
 import { Room, RoomStatus } from '../types';
+import { langHeaders } from '../lib/langHeader';
 
 /**
  * ดึงข้อมูลห้องทั้งหมดจาก API ของระบบ (ฐานข้อมูล PostgreSQL)
@@ -165,6 +166,7 @@ export const fetchAipRoomStatus = async (path: string = '', payload: any = {}, m
     headers: {
       'Content-Type': 'application/json',
       Accept: 'application/json',
+      ...langHeaders(),
       Authorization: `Bearer ${getToken()}`,
     },
   };

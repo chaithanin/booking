@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Room } from '../types';
-import { formatCurrency, formatDisplayPrice, cn, getStatusColor, getRoomPrice, formatRoomType, compareRoomCodes, isPriceVisible, statusInsteadOfPrice } from '../lib/utils';
+import { formatCurrency, formatDisplayPrice, cn, getStatusColor, getRoomPrice, formatRoomType, compareRoomCodes, isPriceVisible, statusInsteadOfPrice, selectedQuotaCode } from '../lib/utils';
 import { useT } from '../i18n';
 import { LayoutGrid, Building2, Layers, Printer } from 'lucide-react';
 import { MatrixReport } from './MatrixReport';
@@ -236,7 +236,7 @@ export const MatrixView: React.FC<MatrixViewProps> = ({ rooms, onRoomClick, onBu
                                     <span className={cn("text-[6px] md:text-[7px] mt-[2px] font-black uppercase tracking-tighter truncate w-full px-0.5 text-center leading-none", "text-slate-800")}>
                                       {room.Size ? `${parseFloat(room.Size).toFixed(0)}SQM` : '-'}
                                     </span>
-                                    {room.PriceTC && room.PriceFQ ? (
+                                    {room.PriceTC && room.PriceFQ && !selectedQuotaCode(room) ? (
                                       <span className="text-[5px] md:text-[6px] mt-0.5 text-slate-800 font-black uppercase tracking-tighter w-full px-0.5 text-center leading-[1.1] flex flex-col">
                                         <span>{(room.PriceTC / 1000000).toFixed(2)}M TC</span>
                                         <span>{(room.PriceFQ / 1000000).toFixed(2)}M FQ</span>

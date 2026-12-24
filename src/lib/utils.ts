@@ -76,6 +76,19 @@ export function getRoomPrice(room: any) {
   return price || 0;
 }
 
+/**
+ * โควตาที่ห้องนี้ถูกเลือกไว้แล้ว: 'TC' | 'TQ' | 'FQ' หรือ '' ถ้ายังไม่ได้เลือก
+ * รับทั้งรหัส (TC/TQ/FQ) และชื่อเต็ม (Thai Company / Thai / Foreigner) — ค่าอื่นถือว่ายังไม่เลือก
+ * ใช้ตัดสินว่าจะแสดงราคาเฉพาะโควตาที่เลือก หรือแสดงทุกโควตาให้เทียบกัน
+ */
+export function selectedQuotaCode(room: { Quota?: unknown } | null | undefined): 'TC' | 'TQ' | 'FQ' | '' {
+  const q = String(room?.Quota ?? '').toUpperCase().trim();
+  if (q === 'TC' || q === 'THAI COMPANY') return 'TC';
+  if (q === 'TQ' || q === 'THAI QUOTA' || q === 'THAI') return 'TQ';
+  if (q === 'FQ' || q === 'FOREIGN QUOTA' || q === 'FOREIGNER' || q === 'FOREIGN') return 'FQ';
+  return '';
+}
+
 // นิยามอยู่ที่ lib/cacheBuster.ts — re-export ไว้ที่นี่เพราะทั้งโปรเจกต์ import จาก lib/utils กันหมดแล้ว
 import { APP_CACHE_BUSTER } from './cacheBuster';
 export { APP_CACHE_BUSTER };

@@ -8,6 +8,7 @@ import {
 import { getSalesUsers, saveSalesUsers } from '../constants/sales';
 import { fetchRooms } from '../services/api';
 import { SaleUser } from '../types';
+import { USER_GROUPS, countUserGroups, filterUsers, type UserGroupFilter } from '../lib/userGroups';
 
 interface UserPermissionManagerProps {
   onClose?: () => void;
@@ -40,6 +41,8 @@ export const UserPermissionManager: React.FC<UserPermissionManagerProps> = ({ on
   const [users, setUsers] = useState<SaleUser[]>([]);
   const [selectedUserId, setSelectedUserId] = useState<string>(userId || '');
   const [searchQuery, setSearchQuery] = useState('');
+  // แยกรายชื่อ พนักงาน / Agency / Admin (เดิมรวมในรายการเดียว แยกกันแค่ป้ายสี)
+  const [userGroup, setUserGroup] = useState<UserGroupFilter>('all');
   const [config, setConfig] = useState<UserPermissionConfig>(emptyConfig(''));
   const [savedConfig, setSavedConfig] = useState<string>('');
   const [isSaving, setIsSaving] = useState(false);
@@ -183,9 +186,35 @@ export const UserPermissionManager: React.FC<UserPermissionManagerProps> = ({ on
     catch (e) { showToast('error', e instanceof Error ? e.message : 'Delete failed'); }
   };
 
-  const filteredUsers = users.filter((u) => u.name?.toLowerCase().includes(searchQuery.toLowerCase()) || u.id.toLowerCase().includes(searchQuery.toLowerCase()));
+  const filteredUsers = filterUsers(users, userGroup, searchQuery);
+  const groupCounts = countUserGroups(users);
   const fnFilter = fnSearch.trim().toLowerCase();
   const groupedFunctions = FUNCTION_GROUPS.map((g) => ({ group: g, fns: ALL_FUNCTIONS.filter((f) => f.group === g && (!fnFilter || f.label.toLowerCase().includes(fnFilter) || f.id.includes(fnFilter) || f.desc.toLowerCase().includes(fnFilter))) })).filter((g) => g.fns.length);
+  /** เปลี่ยนกลุ่มแล้วย้ายการเลือกไปคนแรกของกลุ่มนั้น (ไม่งั้นแผงขวายังแก้ไขคนจากกลุ่มอื่นค้างอยู่) */
+  const selectGroup = (g: UserGroupFilter) => {
+    setUserGroup(g);
+    if (creating) return;
+    const inGroup = filterUsers(users, g, '');
+    if (inGroup.length && !inGroup.some((u) => u.id === selectedUserId)) setSelectedUserId(inGroup[0].id);
+  };
+
+  const groupChips = (
+    <div className="flex gap-1" role="tablist" aria-label="กลุ่มผู้ใช้">
+      {USER_GROUPS.map((g) => (
+        <button
+          key={g.id}
+          type="button"
+          role="tab"
+          aria-selected={userGroup === g.id}
+          onClick={() => selectGroup(g.id)}
+          className={`flex-1 min-w-0 px-1.5 py-1.5 rounded-lg text-[11px] font-black leading-tight transition-colors ${userGroup === g.id ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200 text-slate-500 hover:border-slate-400'}`}
+        >
+          {g.label}
+          <span className={`ml-1 font-bold ${userGroup === g.id ? 'text-amber-300' : 'text-slate-400'}`}>{groupCounts[g.id]}</span>
+        </button>
+      ))}
+    </div>
+  );
   const roleBadge = (u: SaleUser) => u.isAdmin ? 'bg-purple-100 text-purple-700' : u.isAgency ? 'bg-amber-100 text-amber-700' : 'bg-slate-200 text-slate-600';
 
   /**
@@ -238,7 +267,8 @@ export const UserPermissionManager: React.FC<UserPermissionManagerProps> = ({ on
   const startCreate = () => {
     setCreating(true);
     setActiveTab('Account');
-    setAcct({ id: '', name: '', password: '', isAdmin: false, isAgency: false });
+    // เปิดจากแท็บ Agency = สร้างบัญชี Agency (Admin ไม่ตั้งให้อัตโนมัติ)
+    setAcct({ id: '', name: '', password: '', isAdmin: false, isAgency: userGroup === 'agency' });
     setShowPw(true);
   };
 
@@ -282,6 +312,7 @@ export const UserPermissionManager: React.FC<UserPermissionManagerProps> = ({ on
                   <Plus size={14} /> Add User
                 </button>
               )}
+              {groupChips}
               <div className="relative">
                 <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                 <input type="text" placeholder="Search users..." className="w-full pl-9 pr-3 py-2 bg-white border border-slate-200 rounded-lg text-sm outline-none focus:border-amber-400" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} />
@@ -334,7 +365,8 @@ export const UserPermissionManager: React.FC<UserPermissionManagerProps> = ({ on
           <div className="flex-1 overflow-y-auto p-5 sm:p-6 bg-white relative">
             {/* มือถือ: ไม่มีคอลัมน์รายชื่อผู้ใช้ (ซ่อนที่ < md) จึงต้องมีตัวเลือกผู้ใช้ตรงนี้ ไม่งั้นเห็นแต่บัญชีที่ล็อกอินอยู่ */}
             <div className="md:hidden mb-4 space-y-2" data-testid="mobile-user-picker">
-              <label htmlFor="mobile-user-select" className="block text-[11px] font-black uppercase tracking-wider text-slate-500">ผู้ใช้ ({users.length})</label>
+              <label htmlFor="mobile-user-select" className="block text-[11px] font-black uppercase tracking-wider text-slate-500">ผู้ใช้ ({filterUsers(users, userGroup, '').length})</label>
+              {groupChips}
               <div className="flex gap-2">
                 <select
                   id="mobile-user-select"
@@ -343,7 +375,7 @@ export const UserPermissionManager: React.FC<UserPermissionManagerProps> = ({ on
                   className="flex-1 min-w-0 px-3 py-2.5 bg-white border border-slate-300 rounded-xl text-sm font-bold text-slate-900 outline-none focus:border-amber-400"
                 >
                   {creating && <option value="">(ผู้ใช้ใหม่)</option>}
-                  {users.map((u) => (
+                  {filterUsers(users, userGroup, '').map((u) => (
                     <option key={u.id} value={u.id}>{u.name} · {u.id} · {u.isAdmin ? 'Admin' : u.isAgency ? 'Agency' : 'Sale'}</option>
                   ))}
                 </select>

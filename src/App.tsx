@@ -1654,6 +1654,8 @@ export default function App() {
 
     if (filterPriceRange !== "All") {
       result = result.filter((r) => {
+        // ห้องที่ไม่ว่างไม่มีราคาให้เทียบ (ซ่อนไว้ / เซิร์ฟเวอร์ไม่ส่งมา) — ไม่ให้ไปติดกลุ่ม "< 2.5M" เพราะราคาเป็น 0
+        if (!isPriceVisible(r)) return false;
         const price = getRoomPrice(r);
         if (filterPriceRange === "< 2.5M") return price < 2500000;
         if (filterPriceRange === "2.5M - 3M") return price >= 2500000 && price < 3000000;

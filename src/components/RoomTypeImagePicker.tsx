@@ -2,6 +2,7 @@ import React from 'react';
 import { Check, ImageOff, Images, Loader2, RotateCcw, X } from 'lucide-react';
 import { apiFetch } from '../lib/apiClient';
 import { cn } from '../lib/utils';
+import { useT } from '../i18n';
 
 /**
  * เลือกรูป Room Type ของห้องเองในหน้า Edit Room
@@ -62,6 +63,7 @@ export const RoomTypeImagePicker: React.FC<{
   error?: string;
   onChange: (value: string) => void;
 }> = ({ value, autoImage, project, disabled, error, onChange }) => {
+  const { bi } = useT();
   const [open, setOpen] = React.useState(false);
   const [catalog, setCatalog] = React.useState<Catalog | null>(cached);
   const [loadError, setLoadError] = React.useState<string | null>(null);
@@ -73,7 +75,7 @@ export const RoomTypeImagePicker: React.FC<{
     setLoadError(null);
     loadCatalog()
       .then(setCatalog)
-      .catch((e: unknown) => setLoadError(e instanceof Error ? e.message : 'โหลดรายการรูปไม่ได้'))
+      .catch((e: unknown) => setLoadError(e instanceof Error ? e.message : bi('โหลดรายการรูปไม่ได้', 'Could not load the image list')))
       .finally(() => setLoading(false));
   }, [open, catalog]);
 
@@ -97,7 +99,7 @@ export const RoomTypeImagePicker: React.FC<{
       <div className="flex items-start gap-3 rounded-lg border border-slate-200 bg-white p-2">
         <span className="shrink-0 w-24 aspect-[4/3] rounded-md bg-slate-50 border border-slate-100 overflow-hidden flex items-center justify-center">
           {shown ? (
-            <img src={shown} alt="รูปที่ใช้อยู่" className="w-full h-full object-contain" />
+            <img src={shown} alt={bi('รูปที่ใช้อยู่', 'Image in use')} className="w-full h-full object-contain" />
           ) : (
             <ImageOff size={18} className="text-slate-300" />
           )}
@@ -105,19 +107,19 @@ export const RoomTypeImagePicker: React.FC<{
 
         <div className="min-w-0 flex-1 flex flex-col gap-1.5">
           <p className="text-[10px] font-black text-slate-700">
-            {chosen ? 'เลือกไว้เอง' : <>ระบบเลือกอัตโนมัติ<span className="text-slate-400 font-bold"> — เลือกเองได้ถ้าไม่ตรง</span></>}
+            {chosen ? bi('เลือกไว้เอง', 'Chosen manually') : <>{bi('ระบบเลือกอัตโนมัติ', 'Picked automatically')}<span className="text-slate-400 font-bold"> — {bi('เลือกเองได้ถ้าไม่ตรง', 'you can pick another if it is wrong')}</span></>}
           </p>
-          <p className="text-[10px] font-mono text-slate-400 break-all leading-snug">{shown || '— ไม่มีรูป —'}</p>
+          <p className="text-[10px] font-mono text-slate-400 break-all leading-snug">{shown || bi('— ไม่มีรูป —', '— no image —')}</p>
 
           <div className="flex items-center gap-1.5 flex-wrap">
             <button type="button" onClick={() => setOpen((v) => !v)} disabled={disabled}
               className="h-7 px-2 rounded-md border border-slate-300 bg-white text-[10px] font-black uppercase tracking-wide inline-flex items-center gap-1 hover:border-slate-900 disabled:opacity-50">
-              <Images size={11} /> {open ? 'ปิดรายการ' : 'เลือกรูป'}
+              <Images size={11} /> {open ? bi('ปิดรายการ', 'Close list') : bi('เลือกรูป', 'Choose image')}
             </button>
             {chosen && (
               <button type="button" onClick={() => onChange('')} disabled={disabled}
                 className="h-7 px-2 rounded-md border border-slate-300 bg-white text-[10px] font-black uppercase tracking-wide inline-flex items-center gap-1 hover:border-slate-900 disabled:opacity-50">
-                <RotateCcw size={11} /> กลับไปใช้อัตโนมัติ
+                <RotateCcw size={11} /> {bi('กลับไปใช้อัตโนมัติ', 'Back to automatic')}
               </button>
             )}
           </div>
@@ -126,7 +128,7 @@ export const RoomTypeImagePicker: React.FC<{
             type="text"
             value={value ?? ''}
             disabled={disabled}
-            placeholder="หรือวาง URL รูปเอง (เว้นว่าง = อัตโนมัติ)"
+            placeholder={bi('หรือวาง URL รูปเอง (เว้นว่าง = อัตโนมัติ)', 'Or paste an image URL (blank = automatic)')}
             onChange={(e) => onChange(e.target.value)}
             className={cn(
               'h-8 px-2 rounded-md border border-slate-200 bg-white text-[11px] font-bold text-slate-900 w-full',
@@ -142,31 +144,31 @@ export const RoomTypeImagePicker: React.FC<{
       {open && (
         <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5 max-h-80 overflow-y-auto">
           <div className="flex items-center justify-between mb-2">
-            <span className="text-[9px] font-black uppercase tracking-[0.2em] text-slate-400">เลือกรูป Room Type</span>
-            <button type="button" onClick={() => setOpen(false)} className="p-1 rounded hover:bg-white text-slate-400" aria-label="ปิด"><X size={13} /></button>
+            <span className="text-[9px] font-black uppercase tracking-[0.2em] text-slate-400">{bi('เลือกรูป Room Type', 'Choose a Room Type image')}</span>
+            <button type="button" onClick={() => setOpen(false)} className="p-1 rounded hover:bg-white text-slate-400" aria-label={bi('ปิด', 'Close')}><X size={13} /></button>
           </div>
 
-          {loading && <p className="text-[11px] font-bold text-slate-400 flex items-center gap-1.5"><Loader2 size={12} className="animate-spin" /> กำลังโหลดรายการรูป…</p>}
-          {loadError && <p className="text-[11px] font-bold text-rose-600">โหลดรายการรูปไม่ได้: {loadError}</p>}
+          {loading && <p className="text-[11px] font-bold text-slate-400 flex items-center gap-1.5"><Loader2 size={12} className="animate-spin" /> {bi('กำลังโหลดรายการรูป…', 'Loading images…')}</p>}
+          {loadError && <p className="text-[11px] font-bold text-rose-600">{bi('โหลดรายการรูปไม่ได้', 'Could not load the image list')}: {loadError}</p>}
 
           {catalog && (
             <div className="space-y-3">
               {autoImage && (
                 <section>
-                  <h5 className="text-[9px] font-black uppercase tracking-wider text-slate-400 mb-1.5">ค่าอัตโนมัติของห้องนี้</h5>
+                  <h5 className="text-[9px] font-black uppercase tracking-wider text-slate-400 mb-1.5">{bi('ค่าอัตโนมัติของห้องนี้', 'Automatic image for this room')}</h5>
                   <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5">
-                    <Thumb src={autoImage} label="อัตโนมัติ" sub={autoImage.split('/').pop()} selected={!chosen} disabled={disabled} onClick={() => pick('')} />
+                    <Thumb src={autoImage} label={bi('อัตโนมัติ', 'Automatic')} sub={autoImage.split('/').pop()} selected={!chosen} disabled={disabled} onClick={() => pick('')} />
                   </div>
                 </section>
               )}
 
               {roomTypes.length > 0 && (
                 <section>
-                  <h5 className="text-[9px] font-black uppercase tracking-wider text-slate-400 mb-1.5">แบบห้องที่ตั้งไว้ใน Project Management</h5>
+                  <h5 className="text-[9px] font-black uppercase tracking-wider text-slate-400 mb-1.5">{bi('แบบห้องที่ตั้งไว้ใน Project Management', 'Room types set up in Project Management')}</h5>
                   <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5">
                     {roomTypes.map((t) => (
                       <Thumb key={`${t.project}|${t.name}`} src={t.imageUrl} label={t.name}
-                        sub={`${t.project}${t.sqm ? ` · ${t.sqm} ตร.ม.` : ''}`}
+                        sub={`${t.project}${t.sqm ? ` · ${t.sqm} ${bi('ตร.ม.', 'sqm')}` : ''}`}
                         selected={chosen === t.imageUrl} disabled={disabled} onClick={() => pick(t.imageUrl)} />
                     ))}
                   </div>
@@ -185,7 +187,7 @@ export const RoomTypeImagePicker: React.FC<{
               ))}
 
               {!autoImage && !roomTypes.length && !catalog.plans.length && (
-                <p className="text-[11px] font-bold text-slate-400">ไม่พบรูปให้เลือก</p>
+                <p className="text-[11px] font-bold text-slate-400">{bi('ไม่พบรูปให้เลือก', 'No images to choose from')}</p>
               )}
             </div>
           )}

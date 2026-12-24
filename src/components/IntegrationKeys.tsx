@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Copy, KeyRound, Plus, RefreshCw, ShieldOff, Check, PlayCircle } from 'lucide-react';
 import { cn } from '../lib/utils';
+import { useT } from '../i18n';
 import { apiFetch } from '../lib/apiClient';
 import { Field, Modal, btnDanger, btnGhost, btnPrimary, inputCls, useToast, Toast } from './projects/ui';
 
@@ -11,17 +12,18 @@ import { Field, Modal, btnDanger, btnGhost, btnPrimary, inputCls, useToast, Toas
 interface KeyRow { id: string; name: string; prefix: string; scopes: string[]; enabled: boolean; lastUsedAt: string | null; useCount: number; createdBy: string; createdAt: string; revokedAt: string | null }
 interface ScopeDef { id: string; label: string }
 
-const ENDPOINTS: { method: string; path: string; scope: string; desc: string }[] = [
-  { method: 'GET', path: '/api/integration/v1/me', scope: 'read:projects', desc: 'ตรวจคีย์ + scope ที่ใช้ได้' },
-  { method: 'GET', path: '/api/integration/v1/projects', scope: 'read:projects', desc: 'โครงการ + จำนวนห้องตามสถานะกลาง' },
-  { method: 'GET', path: '/api/integration/v1/units?project=&status=&statusCode=&quota=&agency=&updatedSince=&page=&limit=', scope: 'read:units', desc: 'ห้อง/ยูนิต (สถานะ ราคา โควตา เอเจนซี่ เซลส์) — ข้อมูลลูกค้าเฉพาะ read:units:pii' },
-  { method: 'GET', path: '/api/integration/v1/units/{project}/{unit}', scope: 'read:units', desc: 'ห้องเดียว' },
-  { method: 'GET', path: '/api/integration/v1/events?since=&cursor=&limit=', scope: 'read:events', desc: 'เหตุการณ์เปลี่ยนสถานะ (ใช้ซิงก์ยอดขายเอเจนซี่, sale_effect ±1)' },
-  { method: 'GET', path: '/api/integration/v1/agencies/sales?since=&project=', scope: 'read:agencies', desc: 'ยอดขายสรุปต่อเอเจนซี่' },
-  { method: 'GET', path: '/api/integration/v1/quotations?since=&agency=', scope: 'read:quotations', desc: 'ใบเสนอราคาที่ออกแล้ว' },
+const ENDPOINTS: { method: string; path: string; scope: string; desc: string; descEn: string }[] = [
+  { method: 'GET', path: '/api/integration/v1/me', scope: 'read:projects', desc: 'ตรวจคีย์ + scope ที่ใช้ได้', descEn: 'Check the key and its usable scopes' },
+  { method: 'GET', path: '/api/integration/v1/projects', scope: 'read:projects', desc: 'โครงการ + จำนวนห้องตามสถานะกลาง', descEn: 'Projects + room counts by canonical status' },
+  { method: 'GET', path: '/api/integration/v1/units?project=&status=&statusCode=&quota=&agency=&updatedSince=&page=&limit=', scope: 'read:units', desc: 'ห้อง/ยูนิต (สถานะ ราคา โควตา เอเจนซี่ เซลส์) — ข้อมูลลูกค้าเฉพาะ read:units:pii', descEn: 'Rooms/units (status, price, quota, agency, sales) — customer data only with read:units:pii' },
+  { method: 'GET', path: '/api/integration/v1/units/{project}/{unit}', scope: 'read:units', desc: 'ห้องเดียว', descEn: 'A single unit' },
+  { method: 'GET', path: '/api/integration/v1/events?since=&cursor=&limit=', scope: 'read:events', desc: 'เหตุการณ์เปลี่ยนสถานะ (ใช้ซิงก์ยอดขายเอเจนซี่, sale_effect ±1)', descEn: 'Status-change events (used to sync agency sales, sale_effect ±1)' },
+  { method: 'GET', path: '/api/integration/v1/agencies/sales?since=&project=', scope: 'read:agencies', desc: 'ยอดขายสรุปต่อเอเจนซี่', descEn: 'Sales summary per agency' },
+  { method: 'GET', path: '/api/integration/v1/quotations?since=&agency=', scope: 'read:quotations', desc: 'ใบเสนอราคาที่ออกแล้ว', descEn: 'Quotations already issued' },
 ];
 
 export const IntegrationKeys: React.FC = () => {
+  const { lang } = useT();
   const { toast, ok, err } = useToast();
   const [rows, setRows] = useState<KeyRow[] | null>(null);
   const [scopes, setScopes] = useState<ScopeDef[]>([]);
@@ -102,7 +104,7 @@ export const IntegrationKeys: React.FC = () => {
           <table className="w-full text-xs">
             <tbody>
               {ENDPOINTS.map((e) => (
-                <tr key={e.path} className="border-t border-slate-100"><td className="py-1.5 pr-2 font-black text-emerald-700 w-10">{e.method}</td><td className="py-1.5 pr-3 font-mono text-[11px] break-all">{e.path}</td><td className="py-1.5 pr-3 text-[10px] text-slate-400 whitespace-nowrap">{e.scope}</td><td className="py-1.5 text-slate-600">{e.desc}</td></tr>
+                <tr key={e.path} className="border-t border-slate-100"><td className="py-1.5 pr-2 font-black text-emerald-700 w-10">{e.method}</td><td className="py-1.5 pr-3 font-mono text-[11px] break-all">{e.path}</td><td className="py-1.5 pr-3 text-[10px] text-slate-400 whitespace-nowrap">{e.scope}</td><td className="py-1.5 text-slate-600">{lang === 'th' ? e.desc : e.descEn}</td></tr>
               ))}
             </tbody>
           </table>

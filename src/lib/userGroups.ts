@@ -4,11 +4,11 @@ import type { SaleUser } from '../types';
 export type UserGroup = 'staff' | 'agency' | 'admin';
 export type UserGroupFilter = UserGroup | 'all';
 
-export const USER_GROUPS: { id: UserGroupFilter; label: string }[] = [
-  { id: 'all', label: 'ทั้งหมด' },
-  { id: 'staff', label: 'พนักงาน' },
-  { id: 'agency', label: 'Agency' },
-  { id: 'admin', label: 'Admin' },
+export const USER_GROUPS: { id: UserGroupFilter; label: string; labelEn: string }[] = [
+  { id: 'all', label: 'ทั้งหมด', labelEn: 'All' },
+  { id: 'staff', label: 'พนักงาน', labelEn: 'Staff' },
+  { id: 'agency', label: 'Agency', labelEn: 'Agency' },
+  { id: 'admin', label: 'Admin', labelEn: 'Admin' },
 ];
 
 export const userGroupOf = (u: Pick<SaleUser, 'isAdmin' | 'isAgency'>): UserGroup => (u.isAdmin ? 'admin' : u.isAgency ? 'agency' : 'staff');

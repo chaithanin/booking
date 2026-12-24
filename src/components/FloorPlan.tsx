@@ -4,6 +4,7 @@ import { cn, formatCurrency, formatDisplayPrice, getRoomPrice, isSoldRoom } from
 import { motion } from 'motion/react';
 import { MapPin, Check, Heart, Maximize2 } from 'lucide-react';
 import { ImageLightbox } from './ImageLightbox';
+import { useT } from '../i18n';
 
 interface FloorPlanProps {
   rooms: Room[];
@@ -32,6 +33,7 @@ export const FloorPlan: React.FC<FloorPlanProps> = ({
   projectName,
   showPrice = true
 }) => {
+  const { bi } = useT();
   const [imgError, setImgError] = React.useState(false);
   const [zoomOpen, setZoomOpen] = React.useState(false);
   // บนมือถือ/แท็บเล็ต แผนผังกว้าง ๆ (เช่น Marina) จะถูกย่อจนอ่านไม่ออก → บังคับความกว้างขั้นต่ำแล้วให้เลื่อนดูแทน
@@ -252,11 +254,11 @@ export const FloorPlan: React.FC<FloorPlanProps> = ({
       {/* บอกให้รู้ว่ากดดูเต็มจอได้ ไม่ต้องเดาเอาเองว่ารูปกดได้ */}
       <button
         onClick={() => setZoomOpen(true)}
-        aria-label="ดูแผนผังเต็มจอ"
+        aria-label={bi('ดูแผนผังเต็มจอ', 'View plan full screen')}
         className="absolute bottom-4 right-4 flex items-center gap-2 rounded-xl border border-slate-200 bg-white/80 px-4 py-2 text-[10px] font-bold uppercase tracking-widest text-slate-500 backdrop-blur-md transition-colors hover:text-[#c9a84c]"
       >
         <Maximize2 size={13} />
-        {'เต็มจอ'}
+        {bi('เต็มจอ', 'Full screen')}
       </button>
 
       <ImageLightbox

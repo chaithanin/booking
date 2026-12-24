@@ -23,7 +23,8 @@ import { QuotationApprovals } from "./components/QuotationApprovals";
 import { QuotationListModal } from "./components/QuotationListModal";
 import { PROJECTS, LOVEIT_MAP, LUMINA_MAP } from "./constants";
 import { getSalesUsers } from "./constants/sales";
-import { BOOKING_FEE_STANDARD, formatCurrency, formatDisplayPrice, cn, getRoomPrice, getBookingFee, formatRoomType, APP_CACHE_BUSTER, matchesStatusFilter, parseRoomCode, roomShareUrl } from "./lib/utils";
+import { BOOKING_FEE_STANDARD, formatCurrency, formatDisplayPrice, cn, getRoomPrice, getBookingFee, formatRoomType, APP_CACHE_BUSTER, isPriceVisible, statusInsteadOfPrice, matchesStatusFilter, parseRoomCode, roomShareUrl } from "./lib/utils";
+import { roomArea, countsTowardQuota, quotaKindOf } from "./lib/quota";
 import { resolveRoomLink } from "./lib/roomLink";
 import { indexUploadedPlans, loveitBuilding, loveitFloorPlan, loveitRoomLayoutPlan, setUploadedLoveitPlans } from "./lib/loveitPlans";
 import { formatTally, tallyFloor } from "./lib/floorCounts";
@@ -453,7 +454,7 @@ const SummaryView: React.FC<{
                       </div>
                     </td>
                     <td className="px-4 py-4 text-right font-black text-slate-900">
-                      {formatDisplayPrice(getRoomPrice(room))}
+                      {isPriceVisible(room) ? formatDisplayPrice(getRoomPrice(room)) : statusInsteadOfPrice(room)}
                     </td>
                     <td className="px-4 py-4">
                       <button
@@ -1733,28 +1734,15 @@ export default function App() {
         acc[status]++;
         acc.total++;
 
-        // Count all non-available rooms towards the quota
-        if (status !== "Available") {
-          const q = String(room.Quota || "")
-            .toUpperCase()
-            .trim();
-          const area =
-            Number(room.SizeValue) ||
-            parseFloat(String(room.Size || "").replace(/[^0-9.]/g, "")) ||
-            0;
-
-          if (q === "FQ" || q.includes("FOREIGN")) {
-            acc.fqArea += area;
-          } else if (q === "TC" || q === "TQ" || q.includes("THAI")) {
-            acc.tcTqArea += area;
-          }
+        // ห้องที่ไม่ว่างทุกสถานะ (Reserved/Pending/Waiting Payment/Booked) นับเข้าโควตา — กติกากลางอยู่ที่ lib/quota
+        const area = roomArea(room);
+        if (countsTowardQuota(status)) {
+          const kind = quotaKindOf(room.Quota);
+          if (kind === "FQ") acc.fqArea += area;
+          else if (kind === "THAI") acc.tcTqArea += area;
         }
 
-        const roomArea =
-          Number(room.SizeValue) ||
-          parseFloat(String(room.Size || "").replace(/[^0-9.]/g, "")) ||
-          0;
-        acc.totalArea += roomArea;
+        acc.totalArea += area;
 
         return acc;
       },
@@ -2851,7 +2839,7 @@ export default function App() {
                 transition={{ duration: 0.3, ease: "easeInOut" }}
                 className="h-full overflow-y-auto w-full p-0"
               >
-                <ManagerView rooms={visibleRooms} onBack={() => setViewMode("seller")} onRoomClick={openRoom} canExport={hasPermission("report.export")} />
+                <ManagerView rooms={visibleRooms} quotaRooms={visibleRooms.filter(isQuotaRoom)} onBack={() => setViewMode("seller")} onRoomClick={openRoom} canExport={hasPermission("report.export")} />
               </motion.div>
             ) : viewMode === "room-manager" ? (
               <motion.div

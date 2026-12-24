@@ -4,7 +4,7 @@ import { prisma } from "../db";
 import { currentFlags, requireAuth, requireFunction, userHasFunction, type AuthedRequest } from "../auth";
 import { actorOf, recordAudit } from "../lib/auditLog";
 import { checkRoomAvailableInMango, mangoCheckMode } from "../lib/mangoAvailability";
-import { approvedDiscountOf, parseDiscountFromRemark, quotaCode, requestedDiscountOf, usedQuotationNoOf } from "../../src/lib/quotation";
+import { approvedDiscountOf, canQuoteUnit, parseDiscountFromRemark, QUOTATION_UNAVAILABLE_CODE, QUOTATION_UNAVAILABLE_MESSAGE, quotaCode, requestedDiscountOf, usedQuotationNoOf } from "../../src/lib/quotation";
 import {
   agencyActor,
   buildAgencyEvent,
@@ -94,6 +94,26 @@ quotationsRouter.get("/api/quotations/exists", requireFunction("quotation.create
   res.json({ exists: !!found });
 });
 
+type RoomLockClient = { $queryRaw: (q: TemplateStringsArray, ...v: unknown[]) => Promise<unknown> };
+
+/**
+ * ตรวจสถานะห้องล่าสุดจากฐานข้อมูลก่อนออกใบเสนอราคา และล็อกแถวห้องแบบ FOR SHARE ไว้จนจบ transaction
+ *  - การจอง/ขาย (/api/rooms/update) ล็อกแถวเดียวกันแบบ FOR UPDATE → สองฝั่งต้องต่อคิวกัน
+ *    ใบเสนอราคาจึงไม่หลุดไปออกให้ห้องที่เพิ่งถูกจอง และการจองไม่แทรกกลางตอนที่กำลังออกใบ
+ *  - เซลส์หลายคนออกใบให้ห้องว่างห้องเดียวกันพร้อมกันได้ (FOR SHARE ไม่ขวางกันเอง)
+ *  - ห้องที่ไม่มีในฐานข้อมูล (กรอกเอง) ผ่าน — ไม่มีสถานะให้ตัดสิน เหมือนพฤติกรรมเดิม
+ * @returns true = ออกใบได้
+ */
+export async function lockUnitForQuotation(tx: RoomLockClient, project: string, unit: string): Promise<boolean> {
+  if (!project || !unit) return true;
+  const rows = (await tx.$queryRaw`SELECT "status" FROM "Room" WHERE "project" = ${project} AND "room" = ${unit} FOR SHARE`) as { status: string }[];
+  if (!rows.length) return true;
+  return rows.every((r) => canQuoteUnit(r.status));
+}
+
+const unitUnavailable = (res: { status: (n: number) => { json: (b: unknown) => unknown } }) =>
+  res.status(409).json({ error: QUOTATION_UNAVAILABLE_MESSAGE, code: QUOTATION_UNAVAILABLE_CODE });
+
 /** หาอาคารของห้องจากฐานข้อมูล Booking เพื่อให้จับคู่กับ Mango ได้แม่นขึ้น (เลขห้องซ้ำกันข้ามอาคารได้) */
 async function buildingOf(project: string, unit: string) {
   if (!project || !unit) return "";
@@ -110,7 +130,9 @@ quotationsRouter.get("/api/quotations/room-status", requireAuth, async (req, res
   const unit = String(req.query.unit ?? "").trim();
   const building = String(req.query.building ?? "").trim() || (await buildingOf(project, unit));
   const result = await checkRoomAvailableInMango(project, unit, building);
-  res.json({ status: "success", data: { project, unit, building, mode: mangoCheckMode(), ...result } });
+  // สถานะห้องในฐานข้อมูล Booking เอง (ต้นทางของการจอง/ขายในระบบนี้) — ห้องที่ไม่ว่างออกใบใหม่ไม่ได้
+  const row = project && unit ? await prisma.room.findFirst({ where: { project, room: unit }, select: { status: true } }) : null;
+  res.json({ status: "success", data: { project, unit, building, mode: mangoCheckMode(), ...result, dbStatus: row?.status ?? null, quotable: row ? canQuoteUnit(row.status) : true } });
 });
 
 quotationsRouter.post("/api/quotations", requireFunction("quotation.create"), async (req: AuthedRequest, res) => {
@@ -191,27 +213,30 @@ quotationsRouter.post("/api/quotations", requireFunction("quotation.create"), as
     createdBy: user.name,
   };
 
+  // ตรวจสถานะห้องล่าสุดในฐานข้อมูลอีกครั้ง "ในธุรกรรมเดียวกับที่บันทึกใบ" (ล็อกแถวห้องไว้) กันเซลส์สองคนชนกัน
+  // ห้องที่จอง/ขายไปแล้วออกใบใหม่ไม่ได้ — ใบเดิมและประวัติไม่ถูกแตะ
+  const UNAVAILABLE = Symbol("unit-unavailable");
+  const ALREADY_USED: IssueError = { status: 409, code: "DISCOUNT_REQUEST_ALREADY_USED", error: "คำขอส่วนลดนี้ถูกใช้ออกใบเสนอราคาไปแล้ว" };
   let q;
-  if (approvedRequest) {
-    // ออกใบ + ผูกเลขใบกับคำขอใน transaction เดียว — ใช้ updatedAt เป็นตัวล็อก กันกดออกสองใบจากคำขอเดียวพร้อมกัน
-    const reqRow = approvedRequest;
-    const ALREADY_USED: IssueError = { status: 409, code: "DISCOUNT_REQUEST_ALREADY_USED", error: "คำขอส่วนลดนี้ถูกใช้ออกใบเสนอราคาไปแล้ว" };
-    try {
-      q = await prisma.$transaction(async (tx) => {
-        const created = await tx.quotation.create({ data: quotationData });
+  try {
+    q = await prisma.$transaction(async (tx) => {
+      if (!(await lockUnitForQuotation(tx, quotationData.project, quotationData.unit))) throw UNAVAILABLE;
+      const created = await tx.quotation.create({ data: quotationData });
+      if (approvedRequest) {
+        // ออกใบ + ผูกเลขใบกับคำขอใน transaction เดียว — ใช้ updatedAt เป็นตัวล็อก กันกดออกสองใบจากคำขอเดียวพร้อมกัน
+        const reqRow = approvedRequest;
         const marked = await tx.quotationRequest.updateMany({
           where: { id: reqRow.id, updatedAt: reqRow.updatedAt, status: reqRow.status },
           data: { data: markRequestUsed(reqRow, quotationNo, { uid: user.uid, name: user.name }) as Prisma.InputJsonValue },
         });
         if (marked.count !== 1) throw ALREADY_USED;
-        return created;
-      });
-    } catch (e) {
-      if (e === ALREADY_USED) return res.status(ALREADY_USED.status).json({ error: ALREADY_USED.error, code: ALREADY_USED.code });
-      throw e;
-    }
-  } else {
-    q = await prisma.quotation.create({ data: quotationData });
+      }
+      return created;
+    });
+  } catch (e) {
+    if (e === UNAVAILABLE) return unitUnavailable(res);
+    if (e === ALREADY_USED) return res.status(ALREADY_USED.status).json({ error: ALREADY_USED.error, code: ALREADY_USED.code });
+    throw e;
   }
   res.status(201).json({ status: "success", data: toClient(q) });
   void recordAudit({
@@ -290,6 +315,10 @@ quotationsRouter.post("/api/quotation-requests", requireFunction("quotation.crea
   const requestedDiscount = requestedDiscountOf(body);
   const pdf = (body.pdfData && typeof body.pdfData === "object" ? body.pdfData : {}) as Record<string, unknown>;
   const quota = String(body.quota ?? pdf.Quota ?? "").trim();
+  // คำขอใบเสนอราคาก็คือการเริ่มออกใบ — ห้องที่จอง/ขายไปแล้วขอไม่ได้เหมือนกัน (ตรวจซ้ำตอนออกใบจริงใน POST /api/quotations)
+  const reqProject = String(body.project ?? pdf.Project ?? "").trim();
+  const reqUnit = String(body.room ?? pdf.Unit ?? "").trim();
+  if (!(await lockUnitForQuotation(prisma as unknown as RoomLockClient, reqProject, reqUnit))) return unitUnavailable(res);
   const now = new Date();
   // createdBy มาจากผู้ที่ล็อกอินอยู่เท่านั้น — เดิมรับจาก body จึงอ้างชื่อคนอื่นเป็นผู้ขอได้
   const data = {

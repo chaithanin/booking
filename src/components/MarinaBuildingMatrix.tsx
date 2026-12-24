@@ -58,7 +58,7 @@ const UnitCell: React.FC<{ cell: Extract<MatrixCell, { kind: 'unit' }>; selected
     <button
       type="button"
       onClick={onClick}
-      title={`${cell.code} · ${fmtSize(cell.size)} sq.m · ${cell.status}${cell.price ? ` · ${fmtPrice(cell.price)}` : ''}`}
+      title={`${cell.code} · ${fmtSize(cell.size)} sq.m · ${cell.status}${cell.status === 'AVAILABLE' && cell.price ? ` · ${fmtPrice(cell.price)}` : ''}`}
       className={cn(
         'w-full h-[46px] border text-center leading-tight flex flex-col items-center justify-center px-0.5 transition-all',
         STATUS_STYLE[cell.status] || STATUS_STYLE.AVAILABLE,

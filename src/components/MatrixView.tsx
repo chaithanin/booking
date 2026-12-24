@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Room } from '../types';
-import { formatCurrency, formatDisplayPrice, cn, getStatusColor, getRoomPrice, formatRoomType, compareRoomCodes } from '../lib/utils';
+import { formatCurrency, formatDisplayPrice, cn, getStatusColor, getRoomPrice, formatRoomType, compareRoomCodes, isPriceVisible, statusInsteadOfPrice } from '../lib/utils';
 import { useT } from '../i18n';
 import { LayoutGrid, Building2, Layers, Printer } from 'lucide-react';
 import { MatrixReport } from './MatrixReport';
@@ -221,6 +221,16 @@ export const MatrixView: React.FC<MatrixViewProps> = ({ rooms, onRoomClick, onBu
                                   <span className="text-[10px] md:text-[12px] font-black text-white mt-1 tracking-widest">
                                     {t('SOLD')}
                                   </span>
+                                ) : !isPriceVisible(room) ? (
+                                  // จอง/รอชำระ: ไม่โชว์ราคา แสดงสถานะแทน
+                                  <>
+                                    <span className="text-[6px] md:text-[7px] mt-[2px] font-black uppercase tracking-tighter truncate w-full px-0.5 text-center leading-none text-slate-800">
+                                      {room.Size ? `${parseFloat(room.Size).toFixed(0)}SQM` : '-'}
+                                    </span>
+                                    <span className="text-[6px] md:text-[8px] mt-[3px] font-black uppercase tracking-tight truncate w-full px-0.5 text-center leading-none text-slate-900">
+                                      {t(statusInsteadOfPrice(room))}
+                                    </span>
+                                  </>
                                 ) : (
                                   <>
                                     <span className={cn("text-[6px] md:text-[7px] mt-[2px] font-black uppercase tracking-tighter truncate w-full px-0.5 text-center leading-none", "text-slate-800")}>

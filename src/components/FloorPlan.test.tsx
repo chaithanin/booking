@@ -30,11 +30,17 @@ describe('FloorPlan — ป้ายห้องบนแปลน', () => {
     expect(html).not.toContain('3,893,480'); // ห้อง Sold (Booked) ไม่แสดงราคา
   });
 
-  it('ห้องสถานะอื่นที่ยังไม่ขายยังเห็นราคา', () => {
+  it('ห้องที่ไม่ว่าง (จอง/รอชำระ) ซ่อนราคา แล้วแสดงสถานะแทน', () => {
     for (const Status of ['Reserved', 'Pending', 'Waiting Payment'] as const) {
       const html = render({ rooms: [room({ Status })] });
-      expect(html).toContain('3,893,480');
+      expect(html, Status).not.toContain('3,893,480');
+      expect(html, Status).toContain(Status);
     }
+  });
+
+  it('ห้องกลับเป็น Available แล้วราคากลับมาแสดงเอง', () => {
+    expect(render({ rooms: [room({ Status: 'Reserved' })] })).not.toContain('3,893,480');
+    expect(render({ rooms: [room({ Status: 'Available' })] })).toContain('3,893,480');
   });
 
   it('showPrice=false เหลือแต่เลขห้อง ไม่มีราคาทั้งห้องที่ขายแล้วและห้องว่าง', () => {

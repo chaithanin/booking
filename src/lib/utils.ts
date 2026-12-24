@@ -166,6 +166,26 @@ export function isSoldRoom(room: { Status?: unknown } | null | undefined): boole
   return room?.Status === 'Booked';
 }
 
+/**
+ * แสดงราคาได้เฉพาะห้องที่ว่าง (Available) เท่านั้น — จอง/รอชำระ/ขายแล้ว ซ่อนราคาทุกที่ แล้วแสดงสถานะแทน
+ * เป็นแค่การแสดงผล: ราคาในฐานข้อมูลและประวัติใบเสนอราคาไม่ถูกแตะ และกลับมาแสดงเองเมื่อห้องกลับเป็น Available
+ * ห้องที่ไม่มีสถานะ (ข้อมูลไม่ครบ) ถือว่าซ่อนไว้ก่อน ดีกว่าเผลอโชว์ราคาของห้องที่ไม่ว่าง
+ */
+export function isPriceVisible(room: { Status?: unknown } | null | undefined): boolean {
+  return String(room?.Status ?? '').trim() === 'Available';
+}
+
+/** ข้อความสถานะที่แสดงแทนราคา — Booked เรียกว่า Sold ตามที่หน้าเว็บใช้ */
+export function statusInsteadOfPrice(room: { Status?: unknown } | null | undefined): string {
+  const st = String(room?.Status ?? '').trim();
+  return st === 'Booked' ? 'Sold' : st || PRICE_NOT_AVAILABLE;
+}
+
+/** ราคาที่จัดรูปแล้ว หรือสถานะแทนราคาเมื่อห้องไม่ว่าง */
+export function priceOrStatus(room: { Status?: unknown } | null | undefined, formatted: string): string {
+  return isPriceVisible(room) ? formatted : statusInsteadOfPrice(room);
+}
+
 /** ห้องนี้ตรงกับตัวเลือกฟิลเตอร์สถานะไหม — 'All' หรือค่าที่ไม่รู้จักถือว่าผ่านหมด ไม่กรองทิ้งเงียบๆ */
 export function matchesStatusFilter(status: unknown, filter: string): boolean {
   if (!filter || filter === 'All') return true;

@@ -229,3 +229,9 @@
   .season-flake, .season-spark, .season-lights::before, .season-lights::after { animation: none !important; }
   .season-flake { top: calc(var(--delay) * -3px + 80px); }
 }
+
+/* หน้าเข้าสู่ระบบตามเทศกาล: ริบบิ้นบนการ์ด + เงาเรืองแสงให้การ์ดเด่นบนพื้นหลัง */
+.season-card::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 5px; }
+.season-card-christmas::before { background: repeating-linear-gradient(90deg, #c8102e 0 28px, #fff 28px 36px, #0f7a3d 36px 64px, #fff 64px 72px); }
+.season-card-newyear { border-color: rgba(232,199,106,.55); box-shadow: 0 24px 70px -20px rgba(0,0,0,.65), 0 0 0 1px rgba(232,199,106,.25), 0 0 40px rgba(232,199,106,.18) !important; }
+.season-card-newyear::before { background: linear-gradient(90deg, #8a6d1f, #f0c24b 35%, #fff3c4 50%, #f0c24b 65%, #8a6d1f); }

@@ -4,6 +4,15 @@ import { setToken } from "../lib/apiClient";
 import { useT } from "../i18n";
 import type { SaleUser } from "../types";
 import { langHeaders } from "../lib/langHeader";
+import { SeasonalDecor } from "./SeasonalDecor";
+import { loadSeasonPref, resolveSeason, type Season } from "../lib/season";
+
+/** พื้นหลังหน้าเข้าสู่ระบบตามเทศกาล (ไม่มีเทศกาล = โทนครีมเดิม) */
+export const LOGIN_BACKGROUNDS: Record<Season | "none", string> = {
+  none: "radial-gradient(120% 90% at 25% 15%, #faf2e8 0%, #efe7da 45%, #ddd1c2 100%)",
+  christmas: "radial-gradient(120% 90% at 20% 10%, #fdf6f3 0%, #f3e6e1 42%, #d9e6dc 100%)",
+  newyear: "radial-gradient(120% 90% at 50% 0%, #1f2a4a 0%, #101a33 48%, #070b18 100%)",
+};
 
 export type LoginResult = { ok: true; user: SaleUser; token: string } | { ok: false; error: string };
 
@@ -41,6 +50,8 @@ export const LoginPage: React.FC<{
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  // ธีมเทศกาล: ใช้ค่าที่ผู้ใช้เลือกไว้ (Auto/Off/…) เหมือนในแอป — เครื่องใหม่ = Auto ตามวันที่
+  const [season] = useState<Season | null>(() => resolveSeason(loadSeasonPref(), new Date()));
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -64,16 +75,18 @@ export const LoginPage: React.FC<{
   return (
     <main
       className="relative min-h-dvh overflow-hidden px-4 py-10 flex items-center justify-center"
-      style={{ background: "radial-gradient(120% 90% at 25% 15%, #faf2e8 0%, #efe7da 45%, #ddd1c2 100%)" }}
+      style={{ background: LOGIN_BACKGROUNDS[season ?? "none"] }}
+      data-season={season ?? undefined}
     >
+      {season && <SeasonalDecor season={season} />}
       {/* แสงเฉียงจางๆ เหมือนภาพหน้าโหลด */}
       <div
         aria-hidden
         className="pointer-events-none absolute inset-0 opacity-60"
-        style={{ background: "repeating-linear-gradient(115deg, rgba(255,255,255,0) 0 140px, rgba(255,255,255,0.35) 140px 230px)" }}
+        style={{ background: `repeating-linear-gradient(115deg, rgba(255,255,255,0) 0 140px, rgba(255,255,255,${season === "newyear" ? 0.04 : season === "christmas" ? 0.25 : 0.35}) 140px 230px)` }}
       />
 
-      <div className="absolute right-4 top-4 flex overflow-hidden rounded-full border border-[#e4d9c8] bg-white/70 text-[11px] font-bold backdrop-blur" role="group" aria-label="Language">
+      <div className={`absolute right-4 ${season ? "top-7" : "top-4"} flex overflow-hidden rounded-full border border-[#e4d9c8] bg-white/70 text-[11px] font-bold backdrop-blur`} role="group" aria-label="Language">
         {(["th", "en"] as const).map((l) => (
           <button
             key={l}
@@ -88,7 +101,7 @@ export const LoginPage: React.FC<{
       </div>
 
       <section
-        className="relative w-full max-w-[400px] rounded-3xl border border-[#e7dccb] bg-white px-7 pb-7 pt-8 sm:px-9"
+        className={`relative w-full max-w-[400px] overflow-hidden rounded-3xl border border-[#e7dccb] bg-white px-7 pb-7 pt-8 sm:px-9 ${season ? `season-card season-card-${season}` : ""}`}
         style={{ boxShadow: "0 24px 60px -24px rgba(90, 70, 45, 0.35), 0 2px 8px rgba(90, 70, 45, 0.08)" }}
         aria-labelledby="login-title"
       >

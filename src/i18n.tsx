@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { LANG_STORAGE_KEY, currentAppLang } from './lib/langHeader';
 
 /**
  * ระบบสองภาษา (EN / TH) แบบเบา ๆ — ใช้ `const { t, lang, setLang } = useT()` แล้วเรียก t('key')
@@ -168,16 +169,9 @@ const TH: Record<string, string> = {
   'No rooms match the current filters.': 'ไม่พบห้องตามตัวกรอง',
 };
 
-const STORAGE_KEY = 'booking_lang';
+const STORAGE_KEY = LANG_STORAGE_KEY;
 
-const detectLang = (): Lang => {
-  try {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved === 'en' || saved === 'th') return saved;
-  } catch { /* ignore */ }
-  const nav = typeof navigator !== 'undefined' ? navigator.language || '' : '';
-  return nav.toLowerCase().startsWith('th') ? 'th' : 'en';
-};
+const detectLang = (): Lang => currentAppLang();
 
 const THAI = /[\u0E00-\u0E7F]/;
 const hasLatin = (s: string) => /[A-Za-z]/.test(s);

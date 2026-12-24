@@ -11,6 +11,7 @@ import { agencyRouter } from "./routes/agency";
 import { quotationsRouter } from "./routes/quotations";
 import { miscRouter } from "./routes/misc";
 import { errorHandler, requestLogger } from "./lib/logging";
+import { localizeResponses } from "./lib/lang";
 import { isLargeBodyPath, securityHeaders } from "./lib/securityHeaders";
 import { clientIp, publicApiLimiter } from "./lib/rateLimit";
 import { webhooksRouter } from "./routes/webhooks";
@@ -47,6 +48,7 @@ async function startServer() {
     (req.path === AGENCY_CARE_DECISIONS_PATH ? rawBody : isLargeBodyPath(req.path) ? largeJson : smallJson)(req, res, next),
   );
 
+  app.use(localizeResponses); // หน้าเว็บส่ง X-App-Lang: en → แปลข้อความ error ของเซิร์ฟเวอร์เป็นอังกฤษ
   app.use(requestLogger); // log 4xx/5xx และ request ช้า เป็น JSON ให้ Cloud Logging
 
   app.get("/api/health", async (_req, res) => {

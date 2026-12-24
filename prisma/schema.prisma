@@ -29,6 +29,10 @@ model User {
   mustChangePassword Boolean @default(false)
   /// รูปโปรไฟล์ — data URI (jpeg/png/webp) ที่หน้าเว็บย่อเหลือประมาณ 256px แล้ว (เซิร์ฟเวอร์จำกัดขนาด) ว่าง = ไม่มีรูป ใช้อักษรย่อชื่อแทน
   avatar       String?
+  /// ข้อมูลติดต่อสำหรับทะเบียนผู้ใช้ (ไม่บังคับ) — ชื่อเอเจนซี่ / เบอร์โทร / อีเมล เห็นและแก้ได้เฉพาะผู้ที่มีสิทธิ์ admin.users
+  agencyName   String?
+  phone        String?
+  email        String?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 

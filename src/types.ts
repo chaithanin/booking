@@ -126,6 +126,10 @@ export interface SaleUser {
   suspendReason?: string | null;
   /** รูปโปรไฟล์ (data URI) — ว่าง/ไม่มี = แสดงอักษรย่อชื่อ; รายชื่อผู้ใช้ทั้งหมดส่งมาให้เฉพาะผู้ดูแลผู้ใช้ */
   avatar?: string | null;
+  /** ข้อมูลติดต่อสำหรับทะเบียนผู้ใช้ (ไม่บังคับ) — เซิร์ฟเวอร์ส่งให้เฉพาะผู้ดูแลผู้ใช้ */
+  agencyName?: string | null;
+  phone?: string | null;
+  email?: string | null;
   /** บัญชีที่ต้องเปลี่ยนรหัสผ่านก่อนใช้งาน (สร้างด้วยรหัสเริ่มต้น) — เซิร์ฟเวอร์ส่งมาตอนล็อกอิน */
   mustChangePassword?: boolean;
 }

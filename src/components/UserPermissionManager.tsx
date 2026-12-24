@@ -12,6 +12,7 @@ import { SaleUser } from '../types';
 import { UserAvatar } from './UserAvatar';
 import { AvatarEditor } from './AvatarEditor';
 import { USER_GROUPS, countUserGroups, filterUsers, type UserGroupFilter } from '../lib/userGroups';
+import { parseContact, CONTACT_LIMITS } from '../lib/userContact';
 import { useT } from '../i18n';
 import { functionDesc, templateDesc } from '../lib/permissionText';
 
@@ -24,9 +25,12 @@ interface UserPermissionManagerProps {
   canSuspend?: boolean;
 }
 
+/** ค่าตั้งต้นของฟอร์มบัญชีจากผู้ใช้ที่เลือก (ไม่มีรหัสผ่าน — เซิร์ฟเวอร์ไม่ส่งมา) */
+const acctFromUser = (u: SaleUser): Partial<SaleUser> => ({ id: u.id, name: u.name, isAdmin: u.isAdmin, isAgency: u.isAgency, agencyCode: u.agencyCode, agencyName: u.agencyName ?? '', phone: u.phone ?? '', email: u.email ?? '', password: '' });
+
 type Tab = 'Account' | 'Projects' | 'Functions' | 'Buildings' | 'Advanced';
 const ALL_TABS: { id: Tab; label: string; hint: string; hintEn: string; needsUserAdmin?: boolean }[] = [
-  { id: 'Account', label: 'Account', hint: 'ชื่อ รหัสผ่าน บทบาท', hintEn: 'Name, password, role', needsUserAdmin: true },
+  { id: 'Account', label: 'Account', hint: 'ชื่อ รหัสผ่าน ติดต่อ บทบาท', hintEn: 'Name, contact, password, role', needsUserAdmin: true },
   { id: 'Projects', label: 'Projects', hint: 'โครงการที่เห็นได้', hintEn: 'Visible projects' },
   { id: 'Functions', label: 'Functions', hint: 'สิ่งที่ทำได้', hintEn: 'What they can do' },
   { id: 'Buildings', label: 'Buildings', hint: 'ตึกรายโครงการ', hintEn: 'Buildings per project' },
@@ -83,7 +87,7 @@ export const UserPermissionManager: React.FC<UserPermissionManagerProps> = ({ on
   useEffect(() => {
     if (creating) return;
     const u = users.find((x) => x.id === selectedUserId);
-    setAcct(u ? { id: u.id, name: u.name, isAdmin: u.isAdmin, isAgency: u.isAgency, agencyCode: u.agencyCode, password: '' } : {});
+    setAcct(u ? acctFromUser(u) : {});
     setShowPw(false);
   }, [selectedUserId, users, creating]);
 
@@ -236,10 +240,12 @@ export const UserPermissionManager: React.FC<UserPermissionManagerProps> = ({ on
     const pw = String(acct.password ?? '');
     if (pw && pw.length < 8) { showToast('error', bi('รหัสผ่านต้องยาวอย่างน้อย 8 ตัวอักษร', 'Password must be at least 8 characters')); return; }
     if (creating && users.some((u) => u.id.toLowerCase() === id)) { showToast('error', bi(`มีผู้ใช้ "${id}" อยู่แล้ว`, `User "${id}" already exists`)); return; }
+    const contact = parseContact({ agencyName: acct.agencyName ?? '', phone: acct.phone ?? '', email: acct.email ?? '' });
+    if (contact.ok === false) { showToast('error', contact.error); return; }
 
     setAcctSaving(true);
     try {
-      const row = { id, name, isAdmin: !!acct.isAdmin, isAgency: !!acct.isAgency, ...(acct.agencyCode !== undefined ? { agencyCode: String(acct.agencyCode ?? '').trim() || null } : {}), ...(pw ? { password: pw } : {}) } as SaleUser;
+      const row = { id, name, isAdmin: !!acct.isAdmin, isAgency: !!acct.isAgency, ...(acct.agencyCode !== undefined ? { agencyCode: String(acct.agencyCode ?? '').trim() || null } : {}), agencyName: contact.value.agencyName ?? null, phone: contact.value.phone ?? null, email: contact.value.email ?? null, ...(pw ? { password: pw } : {}) } as SaleUser;
       const next = creating ? [...users, row] : users.map((u) => (u.id === acct.id ? { ...u, ...row } : u));
       await saveSalesUsers(next);
       const fresh = await getSalesUsers();
@@ -303,14 +309,14 @@ export const UserPermissionManager: React.FC<UserPermissionManagerProps> = ({ on
     setCreating(true);
     setActiveTab('Account');
     // เปิดจากแท็บ Agency = สร้างบัญชี Agency (Admin ไม่ตั้งให้อัตโนมัติ)
-    setAcct({ id: '', name: '', password: '', isAdmin: false, isAgency: userGroup === 'agency' });
+    setAcct({ id: '', name: '', password: '', isAdmin: false, isAgency: userGroup === 'agency', agencyName: '', phone: '', email: '' });
     setShowPw(true);
   };
 
   const cancelCreate = () => {
     setCreating(false);
     const u = users.find((x) => x.id === selectedUserId);
-    setAcct(u ? { id: u.id, name: u.name, isAdmin: u.isAdmin, isAgency: u.isAgency, agencyCode: u.agencyCode, password: '' } : {});
+    setAcct(u ? acctFromUser(u) : {});
   };
 
   return (
@@ -359,6 +365,7 @@ export const UserPermissionManager: React.FC<UserPermissionManagerProps> = ({ on
                   <UserAvatar user={user} size={36} className={selectedUserId === user.id ? 'ring-2 ring-amber-400' : ''} />
                   <div className="flex-1 min-w-0">
                     <div className="font-bold text-sm text-slate-900 truncate">{user.name}</div>
+                    {user.agencyName && <div className="text-[11px] text-slate-500 truncate">{user.agencyName}</div>}
                     <div className="text-[10px] font-black uppercase text-slate-400 tracking-wider flex flex-wrap items-center gap-x-2 gap-y-1 mt-0.5">
                       <span className="truncate max-w-[80px]">{user.id}</span>
                       <span className={`px-1.5 py-0.5 rounded ${roleBadge(user)}`}>{user.isAdmin ? 'Admin' : user.isAgency ? 'Agency' : 'Sale'}</span>
@@ -436,7 +443,7 @@ export const UserPermissionManager: React.FC<UserPermissionManagerProps> = ({ on
                       <div className="w-10 h-10 rounded-xl bg-slate-900 text-white flex items-center justify-center"><UserCog size={18} /></div>
                       <div>
                         <h3 className="font-black text-slate-900 text-lg">{creating ? bi('เพิ่มผู้ใช้ใหม่', 'Add new user') : bi('ข้อมูลบัญชี', 'Account details')}</h3>
-                        <p className="text-xs text-slate-500">{creating ? bi('ตั้ง ID ชื่อ และรหัสผ่านเริ่มต้น', 'Set the ID, name and initial password') : bi('แก้ชื่อ รหัสผ่าน และบทบาทของผู้ใช้นี้', 'Edit this user’s name, password and role')}</p>
+                        <p className="text-xs text-slate-500">{creating ? bi('ตั้ง ID ชื่อ ข้อมูลติดต่อ และรหัสผ่านเริ่มต้น', 'Set the ID, name, contact details and initial password') : bi('แก้ชื่อ ข้อมูลติดต่อ รหัสผ่าน และบทบาทของผู้ใช้นี้', 'Edit this user’s name, contact details, password and role')}</p>
                       </div>
                     </div>
 
@@ -484,6 +491,36 @@ export const UserPermissionManager: React.FC<UserPermissionManagerProps> = ({ on
                         </div>
                         <span className="text-[10px] text-slate-400">{bi('ระบบไม่ส่งรหัสผ่านเดิมกลับมาแสดง — กรอกเฉพาะตอนต้องการตั้งใหม่', 'The current password is never sent back — fill this in only to set a new one')}</span>
                       </label>
+                    </div>
+
+                    <div className="rounded-xl border border-slate-200 p-4 space-y-3">
+                      <div>
+                        <div className="text-[10px] font-black uppercase tracking-wider text-slate-400">{bi('ข้อมูลติดต่อ (เก็บไว้ในทะเบียนผู้ใช้)', 'Contact details (kept on the user record)')}</div>
+                        <div className="text-[11px] text-slate-500 mt-0.5">{bi('ไม่บังคับ — เห็นและแก้ได้เฉพาะผู้ดูแลผู้ใช้', 'Optional — visible and editable by user administrators only')}</div>
+                      </div>
+                      <div className="grid sm:grid-cols-2 gap-4">
+                        <label className="flex flex-col gap-1.5 sm:col-span-2">
+                          <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">{bi('ชื่อเอเจนซี่ / บริษัท', 'Agency name')}</span>
+                          <input type="text" value={acct.agencyName ?? ''} maxLength={CONTACT_LIMITS.agencyName} autoComplete="off"
+                            onChange={(e) => setAcct({ ...acct, agencyName: e.target.value })}
+                            placeholder={bi('เช่น Sunrise Property Co., Ltd.', 'e.g. Sunrise Property Co., Ltd.')}
+                            className="h-10 px-3 rounded-lg border border-slate-200 text-sm font-bold outline-none focus:border-amber-400" />
+                        </label>
+                        <label className="flex flex-col gap-1.5">
+                          <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">{bi('เบอร์โทรศัพท์', 'Telephone number')}</span>
+                          <input type="tel" inputMode="tel" value={acct.phone ?? ''} maxLength={CONTACT_LIMITS.phone} autoComplete="off"
+                            onChange={(e) => setAcct({ ...acct, phone: e.target.value })}
+                            placeholder="081-234-5678"
+                            className="h-10 px-3 rounded-lg border border-slate-200 text-sm font-bold outline-none focus:border-amber-400" />
+                        </label>
+                        <label className="flex flex-col gap-1.5">
+                          <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">{bi('อีเมล', 'Email')}</span>
+                          <input type="email" inputMode="email" value={acct.email ?? ''} maxLength={CONTACT_LIMITS.email} autoComplete="off" autoCapitalize="none" spellCheck={false}
+                            onChange={(e) => setAcct({ ...acct, email: e.target.value })}
+                            placeholder="name@company.com"
+                            className="h-10 px-3 rounded-lg border border-slate-200 text-sm font-bold outline-none focus:border-amber-400" />
+                        </label>
+                      </div>
                     </div>
 
                     <div className="rounded-xl border border-slate-200 p-4 space-y-3">

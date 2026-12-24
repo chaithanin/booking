@@ -23,4 +23,15 @@ describe('userGroups', () => {
     expect(filterUsers(users, 'all', ' oradee.k ').map((x) => x.id)).toEqual(['oradee.k']);
     expect(filterUsers(users, 'agency', 'freya')).toEqual([]);
   });
+  it('ค้นหาจากชื่อเอเจนซี่ อีเมล หรือเบอร์โทรได้ด้วย', () => {
+    const rows = [
+      { ...u('ag1', 'Somchai', false, true), agencyName: 'Sunrise Property Co., Ltd.', phone: '081-234-5678', email: 'ops@sunrise.example' },
+      { ...u('ag2', 'Malee', false, true), agencyName: 'Moonlight Realty', phone: null, email: null },
+      u('staff1', 'Staff'),
+    ];
+    expect(filterUsers(rows, 'all', 'sunrise').map((x) => x.id)).toEqual(['ag1']);
+    expect(filterUsers(rows, 'all', '234-5678').map((x) => x.id)).toEqual(['ag1']);
+    expect(filterUsers(rows, 'all', 'OPS@').map((x) => x.id)).toEqual(['ag1']);
+    expect(filterUsers(rows, 'agency', 'realty').map((x) => x.id)).toEqual(['ag2']);
+  });
 });

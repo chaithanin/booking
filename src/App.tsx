@@ -854,7 +854,7 @@ export const OTHER_PROJECT_TABS: OtherProjectTabConfig[] = [
   { label: "Pratumnak", name: "CITY GARDEN PRATUMNAK", img: "/CGP.jpg", slot: "end" },
   { label: "Paradise", name: "PARADISE OCEAN VIEW", img: "/Paradise.svg", slot: "end" },
   { label: "The Cloud", name: "THE CLOUD PATTAYA", img: "/TC.jpg", slot: "end" },
-  { label: "Tropicana", name: "CITY GARDEN TROPICANA", img: "/Tropicana.svg", slot: "end" },
+  { label: "Tropicana", name: "CITY GARDEN TROPICANA", img: "/Tropicana.png", slot: "end" },
 ];
 
 /** โครงการ Marina: แถบซ้ายแสดงเป็นช่วงชั้น 1-10, 11-20, ... แทนรายชื่อโครงการ */

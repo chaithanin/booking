@@ -1,6 +1,7 @@
 import React from 'react';
 import { X, ZoomIn, ZoomOut, Maximize2 } from 'lucide-react';
 import { cn } from '../lib/utils';
+import { useT } from '../i18n';
 import { MAX_SCALE, MIN_SCALE, clampOffset, clampScale, distance, fitScale, midpoint, zoomAt, zoomPercent, type Point } from '../lib/zoomPan';
 
 /**
@@ -26,6 +27,7 @@ export interface ImageLightboxProps {
 const ZOOM_STEP = 1.3;
 
 export const ImageLightbox: React.FC<ImageLightboxProps> = ({ open, onClose, src, underlaySrc, title }) => {
+  const { bi } = useT();
   const boxRef = React.useRef<HTMLDivElement>(null);
   const [box, setBox] = React.useState({ width: 0, height: 0 });
   const [natural, setNatural] = React.useState({ width: 0, height: 0 });
@@ -147,11 +149,11 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({ open, onClose, src
       <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-3 shrink-0" onClick={(e) => e.stopPropagation()}>
         <div className="text-[11px] sm:text-xs font-black uppercase tracking-[0.2em] text-white/70 truncate">{title}</div>
         <div className="flex items-center gap-1.5 shrink-0">
-          <ToolButton onClick={() => apply(scale / ZOOM_STEP)} disabled={scale <= MIN_SCALE} label="ซูมออก"><ZoomOut size={16} /></ToolButton>
+          <ToolButton onClick={() => apply(scale / ZOOM_STEP)} disabled={scale <= MIN_SCALE} label={bi('ซูมออก', 'Zoom out')}><ZoomOut size={16} /></ToolButton>
           <span className="min-w-[58px] text-center text-[11px] font-black tabular-nums text-white/80">{zoomPercent(scale)}</span>
-          <ToolButton onClick={() => apply(scale * ZOOM_STEP)} disabled={scale >= MAX_SCALE} label="ซูมเข้า"><ZoomIn size={16} /></ToolButton>
-          <ToolButton onClick={reset} disabled={atFit} label="พอดีจอ"><Maximize2 size={15} /></ToolButton>
-          <ToolButton onClick={onClose} label="ปิด"><X size={16} /></ToolButton>
+          <ToolButton onClick={() => apply(scale * ZOOM_STEP)} disabled={scale >= MAX_SCALE} label={bi('ซูมเข้า', 'Zoom in')}><ZoomIn size={16} /></ToolButton>
+          <ToolButton onClick={reset} disabled={atFit} label={bi('พอดีจอ', 'Fit to screen')}><Maximize2 size={15} /></ToolButton>
+          <ToolButton onClick={onClose} label={bi('ปิด', 'Close')}><X size={16} /></ToolButton>
         </div>
       </div>
 
@@ -196,7 +198,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({ open, onClose, src
       </div>
 
       <div className="shrink-0 px-4 sm:px-6 pb-3 text-center text-[10px] font-bold uppercase tracking-widest text-white/35" onClick={(e) => e.stopPropagation()}>
-        ล้อเมาส์หรือสองนิ้วเพื่อซูม · ลากเพื่อเลื่อน · ดับเบิลคลิกสลับขนาด · Esc ปิด
+        {bi('ล้อเมาส์หรือสองนิ้วเพื่อซูม · ลากเพื่อเลื่อน · ดับเบิลคลิกสลับขนาด · Esc ปิด', 'Mouse wheel or two fingers to zoom · drag to pan · double-click to toggle size · Esc to close')}
       </div>
     </div>
   );

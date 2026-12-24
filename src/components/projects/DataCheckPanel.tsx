@@ -3,6 +3,7 @@ import { AlertTriangle, CheckCircle2, RefreshCw, ShieldCheck, XCircle } from 'lu
 import type { ProjectCheckResult } from '../../services/projects';
 import { btnGhost } from './ui';
 import { cn } from '../../lib/utils';
+import { useT } from '../../i18n';
 
 /**
  * ตรวจข้อมูลโครงการ — เทียบของที่อยู่ในระบบจริงกับแผ่น ROOM LAYOUT PLAN
@@ -16,14 +17,16 @@ export const DataCheckPanel: React.FC<{
   loading: boolean;
   error: string;
   onRefresh: () => void;
-}> = ({ result, loading, error, onRefresh }) => (
+}> = ({ result, loading, error, onRefresh }) => {
+  const { bi } = useT();
+  return (
   <div className="space-y-3">
     <div className="flex items-center gap-2 flex-wrap">
       <p className="text-xs text-slate-500">
-        อ่านห้องและแบบห้องกลับมาจากระบบจริง แล้วเทียบกับแผ่น ROOM LAYOUT PLAN — ไม่เขียนอะไรทั้งนั้น
+        {bi('อ่านห้องและแบบห้องกลับมาจากระบบจริง แล้วเทียบกับแผ่น ROOM LAYOUT PLAN — ไม่เขียนอะไรทั้งนั้น', 'Reads the rooms and room types back from the live system and compares them with the ROOM LAYOUT PLAN sheets — writes nothing')}
       </p>
       <button onClick={onRefresh} disabled={loading} className={cn(btnGhost, 'ml-auto shrink-0')}>
-        <RefreshCw size={14} className={loading ? 'animate-spin' : undefined} /> {loading ? 'กำลังตรวจ…' : 'ตรวจอีกครั้ง'}
+        <RefreshCw size={14} className={loading ? 'animate-spin' : undefined} /> {loading ? bi('กำลังตรวจ…', 'Checking…') : bi('ตรวจอีกครั้ง', 'Check again')}
       </button>
     </div>
 
@@ -42,11 +45,11 @@ export const DataCheckPanel: React.FC<{
           {result.problems ? <AlertTriangle size={18} className="text-amber-600 shrink-0 mt-0.5" /> : <ShieldCheck size={18} className="text-emerald-600 shrink-0 mt-0.5" />}
           <div className="min-w-0">
             <div className={cn('text-sm font-black', result.problems ? 'text-amber-900' : 'text-emerald-900')}>
-              {result.problems ? `ยังไม่ผ่าน ${result.problems} ข้อ จาก ${result.checks.length} ข้อ` : `ผ่านครบทั้ง ${result.checks.length} ข้อ`}
+              {result.problems ? bi(`ยังไม่ผ่าน ${result.problems} ข้อ จาก ${result.checks.length} ข้อ`, `${result.problems} of ${result.checks.length} checks failed`) : bi(`ผ่านครบทั้ง ${result.checks.length} ข้อ`, `All ${result.checks.length} checks passed`)}
             </div>
             <div className="text-[11px] text-slate-600 mt-0.5">
-              ห้อง {result.counted.rooms.toLocaleString()} ห้อง · แบบห้อง {result.counted.types} แบบ
-              {result.counted.planTypes ? ` · แผ่นอ้างอิง ${result.counted.planTypes} แบบ` : ' · โครงการนี้ยังไม่มีแผ่นอ้างอิงในระบบ'}
+              {bi(`ห้อง ${result.counted.rooms.toLocaleString()} ห้อง · แบบห้อง ${result.counted.types} แบบ`, `${result.counted.rooms.toLocaleString()} rooms · ${result.counted.types} room types`)}
+              {result.counted.planTypes ? bi(` · แผ่นอ้างอิง ${result.counted.planTypes} แบบ`, ` · ${result.counted.planTypes} reference plan types`) : bi(' · โครงการนี้ยังไม่มีแผ่นอ้างอิงในระบบ', ' · no reference plan in the system for this project')}
             </div>
           </div>
         </div>
@@ -77,9 +80,9 @@ export const DataCheckPanel: React.FC<{
         {result.problemRooms.length > 0 && (
           <div className="rounded-2xl border border-amber-300 bg-white p-4">
             <div className="text-xs font-black text-amber-900 uppercase tracking-wide">
-              ห้องที่ข้อมูลขัดกัน {result.problemRooms.length} ห้อง
+              {bi(`ห้องที่ข้อมูลขัดกัน ${result.problemRooms.length} ห้อง`, `${result.problemRooms.length} rooms with conflicting data`)}
             </div>
-            <p className="text-[11px] text-slate-500 mt-0.5">กดคัดลอกเลขห้องไปค้นในหน้า Units ได้</p>
+            <p className="text-[11px] text-slate-500 mt-0.5">{bi('กดคัดลอกเลขห้องไปค้นในหน้า Units ได้', 'Copy a room number to search for it on the Units page')}</p>
             <div className="mt-2.5 max-h-72 overflow-y-auto divide-y divide-slate-100">
               {result.problemRooms.map((r, i) => (
                 <div key={`${r.room}-${i}`} className="py-1.5 flex items-baseline gap-2">
@@ -93,6 +96,7 @@ export const DataCheckPanel: React.FC<{
       </>
     )}
 
-    {!result && !error && !loading && <div className="text-sm text-slate-500">ยังไม่ได้ตรวจ</div>}
+    {!result && !error && !loading && <div className="text-sm text-slate-500">{bi('ยังไม่ได้ตรวจ', 'Not checked yet')}</div>}
   </div>
-);
+  );
+};

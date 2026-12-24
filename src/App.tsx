@@ -1898,7 +1898,7 @@ export default function App() {
       {isAuditMode && (
         <div className="shrink-0 bg-amber-100 border-b border-amber-300 text-amber-900 text-xs font-bold px-4 py-1.5 flex items-center justify-center gap-2 print:hidden">
           <Eye size={14} />
-          โหมดตรวจสอบ (Audit) — ดูข้อมูลได้ทุกส่วน แต่แก้ไข เพิ่ม หรือลบอะไรไม่ได้
+          {lang === "th" ? "โหมดตรวจสอบ (Audit) — ดูข้อมูลได้ทุกส่วน แต่แก้ไข เพิ่ม หรือลบอะไรไม่ได้" : "Audit mode — you can view everything but cannot edit, add or delete anything"}
         </div>
       )}
       {/* Locked Building Alert */}

@@ -172,3 +172,20 @@ describe("isSoldRoom", () => {
   });
   it("shows N/A where a price would be", () => { expect(PRICE_NOT_AVAILABLE).toBe("N/A"); });
 });
+
+describe("isPriceVisible / statusInsteadOfPrice / priceOrStatus", () => {
+  it("แสดงราคาเฉพาะห้อง Available — สถานะอื่นทุกแบบซ่อน", async () => {
+    const { isPriceVisible } = await import("./utils");
+    expect(isPriceVisible({ Status: "Available" })).toBe(true);
+    for (const s of ["Reserved", "Pending", "Waiting Payment", "Booked"]) expect(isPriceVisible({ Status: s }), s).toBe(false);
+    expect(isPriceVisible({})).toBe(false);
+    expect(isPriceVisible(null)).toBe(false);
+  });
+  it("แสดงสถานะแทนราคา (Booked = Sold) และคืนราคากลับเมื่อห้องกลับเป็น Available", async () => {
+    const { priceOrStatus, statusInsteadOfPrice } = await import("./utils");
+    expect(statusInsteadOfPrice({ Status: "Booked" })).toBe("Sold");
+    expect(priceOrStatus({ Status: "Reserved" }, "2,990,000")).toBe("Reserved");
+    expect(priceOrStatus({ Status: "Waiting Payment" }, "2,990,000")).toBe("Waiting Payment");
+    expect(priceOrStatus({ Status: "Available" }, "2,990,000")).toBe("2,990,000");
+  });
+});

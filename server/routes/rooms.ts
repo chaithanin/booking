@@ -4,6 +4,7 @@ import { prisma } from "../db";
 import { currentFlags, requireAdmin, requireAuth, requireFunction, userHasFunction, type AuthUser, type AuthedRequest } from "../auth";
 import { createHash } from "node:crypto";
 import { buildBookingEvent, enqueueBookingEvent, scheduleDelivery } from "../lib/webhooks";
+import { computeQuota } from "../../src/lib/quota";
 import { FQ_LIMIT_PERCENT, HOLD_STATUSES, INACTIVE_NOTE, ROOM_STATUSES, canonicalProjectName, disambiguateRoomCodes, isQuotaControlled, normalizeImportRow, normalizeStatus, parseStatus, pickProvided, planShortRoomCodes, providedFields, toClientRoom, indexTypeInfo, typeInfoFor } from "../lib/rooms";
 import { buildingResolver, renameRoomsInShapes, type PlanShape } from "../lib/projects";
 import { scopeRooms, type AgencyScope, type ProjectScope, type UnitVisibility } from "../lib/roomScope";
@@ -256,9 +257,13 @@ roomsRouter.post("/api/rooms/update", requireAuth, async (req: AuthedRequest, re
           where: { project: fresh.project, id: { not: fresh.id } },
           select: { sizeValue: true, status: true, quota: true },
         });
-        const totalArea = projectRooms.reduce((s, r) => s + r.sizeValue, 0) + fresh.sizeValue;
-        const fqArea = projectRooms.filter((r) => r.status !== "Available" && r.quota === "FQ").reduce((s, r) => s + r.sizeValue, 0) + fresh.sizeValue;
-        const pct = totalArea > 0 ? (fqArea / totalArea) * 100 : 0;
+        // กติกากลางเดียวกับหัว Matrix/Dashboard (src/lib/quota): ห้องที่ไม่ว่างทุกสถานะนับเข้าโควตา
+        // ห้องที่กำลังจอง (fresh) ใส่ในตัวหารแบบ "ว่าง" แล้วนับเป็น pending FQ ครั้งเดียว — ไม่นับซ้ำแม้ห้องนี้ถูกถือไว้อยู่แล้ว
+        const q = computeQuota(
+          [...projectRooms.map((r) => ({ Status: r.status, Quota: r.quota, SizeValue: r.sizeValue })), { Status: "Available", Quota: "", SizeValue: fresh.sizeValue }],
+          [{ Status: "Available", Quota: "FQ", SizeValue: fresh.sizeValue }],
+        );
+        const pct = q.fqPercent;
         if (pct > FQ_LIMIT_PERCENT) {
           throw Object.assign(new Error(`Foreign Quota Exceeded (${pct.toFixed(1)}% > ${FQ_LIMIT_PERCENT}%)`), { status: 400 });
         }

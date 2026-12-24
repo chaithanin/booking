@@ -2,6 +2,7 @@ import * as XLSX from 'xlsx';
 import { Download } from 'lucide-react';
 import React, { useMemo } from 'react';
 import { Room } from '../types';
+import { computeQuota } from '../lib/quota';
 import { logDownload } from '../services/activity';
 import { PieChart, Pie, Cell, ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, Legend } from 'recharts';
 import { formatCurrency, formatDisplayPrice, cn, getStatusColor, getRoomPrice } from '../lib/utils';
@@ -9,13 +10,15 @@ import { Users, TrendingUp, Home, CheckCircle2, AlertCircle, ArrowLeft } from 'l
 
 interface ManagerViewProps {
   rooms: Room[];
+  /** ห้องที่คิดโควตา (โครงการที่คุมโควตา เช่น LOVEIT) — ไม่ส่งมา = ใช้ rooms ทั้งหมด */
+  quotaRooms?: Room[];
   onBack?: () => void;
   onRoomClick?: (room: Room) => void;
   /** สิทธิ์ report.export — ไม่มี = ไม่แสดงปุ่มส่งออกรายงาน */
   canExport?: boolean;
 }
 
-export const ManagerView: React.FC<ManagerViewProps> = ({ rooms, onBack, onRoomClick, canExport = true }) => {
+export const ManagerView: React.FC<ManagerViewProps> = ({ rooms, quotaRooms, onBack, onRoomClick, canExport = true }) => {
   const stats = useMemo(() => {
     const summary = rooms.reduce((acc, room) => {
       acc[room.Status] = (acc[room.Status] || 0) + 1;
@@ -28,14 +31,8 @@ export const ManagerView: React.FC<ManagerViewProps> = ({ rooms, onBack, onRoomC
       acc.byBuilding[buildingKey][room.Status] += 1;
 
       if (room.Status === 'Booked') {
-        if (room.Quota === 'FQ') {
-          acc.fqArea += (room.SizeValue || 0);
-        } else if (room.Quota === 'TC' || room.Quota === 'TQ') {
-          acc.tcTqArea += (room.SizeValue || 0);
-        }
         acc.bookedRevenue += getRoomPrice(room);
       }
-      acc.totalArea += (room.SizeValue || 0);
       acc.totalPotentialRevenue += getRoomPrice(room);
       return acc;
     }, { 
@@ -47,8 +44,11 @@ export const ManagerView: React.FC<ManagerViewProps> = ({ rooms, onBack, onRoomC
     return summary;
   }, [rooms]);
 
-  const fqPercentage = stats.totalArea > 0 ? (stats.fqArea / stats.totalArea) * 100 : 0;
-  const tcTqPercentage = stats.totalArea > 0 ? (stats.tcTqArea / stats.totalArea) * 100 : 0;
+  // โควตานับห้องที่ไม่ว่างทุกสถานะ (จอง/รอชำระ/ขายแล้ว) ตามพื้นที่ เหมือนหัว Matrix และการตรวจฝั่งเซิร์ฟเวอร์ (lib/quota)
+  // และคิดเฉพาะห้องของโครงการที่คุมโควตา (quotaRooms จากหน้าหลัก) — ไม่เอาโครงการอื่นมาปนในตัวหาร
+  const quota = useMemo(() => computeQuota(quotaRooms ?? rooms), [quotaRooms, rooms]);
+  const fqPercentage = quota.fqPercent;
+  const tcTqPercentage = quota.thaiPercent;
 
   const statusData = [
     { name: 'Available', value: stats.Available, color: '#10b981' },
@@ -70,8 +70,10 @@ export const ManagerView: React.FC<ManagerViewProps> = ({ rooms, onBack, onRoomC
       { Metric: "Booked Rate", Value: `${((stats.Booked / stats.total) * 100).toFixed(1)}%` },
       { Metric: "Total Potential Revenue", Value: stats.totalPotentialRevenue },
       { Metric: "Booked Revenue", Value: stats.bookedRevenue },
-      { Metric: "Foreign Quota (FQ) %", Value: `${stats.totalArea > 0 ? ((stats.fqArea / stats.totalArea) * 100).toFixed(2) : 0}%` },
-      { Metric: "Thai Quota (TC/TQ) %", Value: `${stats.totalArea > 0 ? ((stats.tcTqArea / stats.totalArea) * 100).toFixed(2) : 0}%` }
+      { Metric: "Foreign Quota (FQ) % — Reserved + Sold", Value: `${quota.fqPercent.toFixed(2)}%` },
+      { Metric: "Thai Quota (TC/TQ) % — Reserved + Sold", Value: `${quota.thaiPercent.toFixed(2)}%` },
+      { Metric: "Foreign Quota remaining %", Value: `${quota.fqRemainingPercent.toFixed(2)}%` },
+      { Metric: "Thai Quota remaining %", Value: `${quota.thaiRemainingPercent.toFixed(2)}%` }
     ];
 
     // 2. Prepare detailed room list

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { QuotationRequest, Room, SaleUser } from '../types';
 import { X, Printer, Save, Send, Share2, Copy, Check, Download, Mail, MessageCircle, FileText, Globe } from 'lucide-react';
 import { BOOKING_FEE_STANDARD, formatCurrency, formatDisplayPrice, getBookingFee, getRoomPrice } from '../lib/utils';
-import { MAX_DISCOUNT, agencyQuotationAction, applyDiscount, clampDiscount, isQuotationFormValid, parseDiscountFromRemark } from '../lib/quotation';
+import { MAX_DISCOUNT, QUOTATION_UNAVAILABLE_MESSAGE, agencyQuotationAction, applyDiscount, clampDiscount, isQuotationFormValid, parseDiscountFromRemark } from '../lib/quotation';
 import { getFloorPlanUrl } from '../lib/utils';
 import { getRoomPreview } from './RoomDetailsModal';
 import { saveQuotation, checkQuotationExists, checkRoomStatusInMango, QuotationData, MangoRoomStatus } from '../services/api';
@@ -172,6 +172,8 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
     return () => { cancelled = true; };
   }, [checkProject, checkUnit, checkBuilding]);
   const mangoBlocks = mangoStatus?.checked === true && mangoStatus.available === false;
+  // ห้องในระบบนี้จอง/ขายไปแล้ว → ออกใบใหม่ไม่ได้ (ใบที่บันทึกไว้แล้วเปิดดู/พิมพ์ซ้ำได้ตามเดิม)
+  const unitBlocked = !initialData && mangoStatus?.quotable === false;
 
   
   React.useEffect(() => {
@@ -225,9 +227,20 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
   const [isSaved, setIsSaved] = useState(!!initialData);
 
   const handleSave = async () => {
-    if (!isFormValid) return;
+    if (!isFormValid || unitBlocked) return;
     try {
       setIsSaving(true);
+      // ตรวจสถานะห้องล่าสุดอีกครั้งก่อนบันทึก — กันกรณีเซลส์อีกคนเพิ่งจองห้องนี้ระหว่างที่ฟอร์มเปิดค้างอยู่
+      // (เซิร์ฟเวอร์ตรวจซ้ำในธุรกรรมอีกชั้น ที่นี่แค่แจ้งเร็วและไม่ปล่อยให้พิมพ์ PDF ต่อ)
+      if (!initialData) {
+        const fresh = await checkRoomStatusInMango(activeRoom?.Project || manualProject || '', activeRoom?.Room || manualRoom || '', activeRoom?.Building || manualBuilding || '');
+        if (fresh?.quotable === false) {
+          setMangoStatus(fresh);
+          alert(QUOTATION_UNAVAILABLE_MESSAGE);
+          setIsSaving(false);
+          return;
+        }
+      }
       // Save quotation to Tab QUATATION
       const expireDate = new Date();
       expireDate.setDate(expireDate.getDate() + 30);
@@ -352,6 +365,7 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
   };
 
   const handlePrintOnly = () => {
+    if (unitBlocked) return;
     if (isSaved) logQuotationDownload(savedQuotationNo || `No. ${quotationNo}`, 'print'); // BK-08 + audit log
     try {
       if (window.self !== window.top) {
@@ -559,6 +573,11 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
                   {mangoChecking ? (
                     <div className="text-[11px] text-slate-500 border border-slate-200 bg-slate-50 rounded p-2">
                       กำลังตรวจสถานะห้องกับ Mango…
+                    </div>
+                  ) : unitBlocked ? (
+                    <div className="text-[11px] font-bold text-rose-700 border border-rose-300 bg-rose-50 rounded p-2" role="alert">
+                      {QUOTATION_UNAVAILABLE_MESSAGE}
+                      {mangoStatus?.dbStatus ? ` (${mangoStatus.dbStatus})` : ''}
                     </div>
                   ) : mangoBlocks ? (
                     <div className="text-[11px] font-bold text-rose-700 border border-rose-300 bg-rose-50 rounded p-2">
@@ -776,9 +795,9 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
           <div className="flex gap-2">
             <button 
               onClick={handleSave}
-              disabled={isSaving || !isFormValid}
+              disabled={isSaving || !isFormValid || unitBlocked}
               className={`flex-1 text-white font-bold py-3 rounded-lg flex items-center justify-center gap-2 transition-colors ${
-                (isSaving || !isFormValid) ? 'bg-gray-400 cursor-not-allowed' : (isSaved ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-[#c9a84c] hover:bg-[#b0923e]')
+                (isSaving || !isFormValid || unitBlocked) ? 'bg-gray-400 cursor-not-allowed' : (isSaved ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-[#c9a84c] hover:bg-[#b0923e]')
               }`}
             >
               {isAgencyUser && agencyAction === 'request-approval' ? (
@@ -792,9 +811,9 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
                 <button 
                 onClick={handlePrintOnly}
                 className={`flex-1 text-white font-bold py-3 rounded-lg flex items-center justify-center gap-2 transition-colors ${
-                    !isFormValid ? 'bg-gray-400 cursor-not-allowed' : 'bg-slate-800 hover:bg-slate-900'
+                    (!isFormValid || unitBlocked) ? 'bg-gray-400 cursor-not-allowed' : 'bg-slate-800 hover:bg-slate-900'
                 }`}
-                disabled={!isFormValid}
+                disabled={!isFormValid || unitBlocked}
                 >
                 <Printer size={18} /> Print PDF
                 </button>

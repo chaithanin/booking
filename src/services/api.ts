@@ -131,6 +131,10 @@ export interface MangoRoomStatus {
   status: string | null;
   reason: string;
   mode: 'on' | 'off' | 'strict';
+  /** สถานะห้องในฐานข้อมูล Booking (null = ไม่มีห้องนี้ในระบบ) */
+  dbStatus?: string | null;
+  /** ออกใบเสนอราคาใหม่ให้ห้องนี้ได้ไหม (ห้องที่จอง/ขายแล้ว = false) */
+  quotable?: boolean;
 }
 
 /** ถามเซิร์ฟเวอร์ว่าห้องนี้ยังว่างใน Mango ไหม ใช้เตือนผู้ใช้ก่อนกรอกใบเสนอราคาจนจบ */

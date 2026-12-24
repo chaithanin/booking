@@ -101,3 +101,15 @@ export const canIssueFromRequest = (status: string, data: RequestData): boolean 
 /** เทียบชื่อลูกค้าแบบไม่สนช่องว่างซ้ำ/ตัวพิมพ์ */
 export const sameCustomerName = (a?: unknown, b?: unknown) =>
   String(a ?? '').trim().replace(/\s+/g, ' ').toLowerCase() === String(b ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+
+// ---------- ห้องที่ออกใบเสนอราคาได้ ----------
+
+/** ข้อความ/รหัสที่เซิร์ฟเวอร์ตอบเมื่อห้องไม่ว่างแล้ว — หน้าเว็บแสดงข้อความเดียวกัน */
+export const QUOTATION_UNAVAILABLE_MESSAGE = 'This unit is no longer available for quotation.';
+export const QUOTATION_UNAVAILABLE_CODE = 'UNIT_NOT_AVAILABLE_FOR_QUOTATION';
+
+/**
+ * ออกใบเสนอราคาใหม่ได้เฉพาะห้องที่ว่าง (Available)
+ * Reserved / Pending / Waiting Payment / Booked(ขายแล้ว) ออกใหม่ไม่ได้ — ใบเดิมและประวัติยังอยู่ครบ
+ */
+export const canQuoteUnit = (status: unknown): boolean => String(status ?? '').trim() === 'Available';

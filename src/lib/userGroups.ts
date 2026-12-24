@@ -19,8 +19,8 @@ export function countUserGroups(users: Pick<SaleUser, 'isAdmin' | 'isAgency'>[])
   return out;
 }
 
-/** กรองตามกลุ่มและคำค้น (ชื่อหรือ username ไม่สนตัวพิมพ์) */
-export function filterUsers<T extends Pick<SaleUser, 'id' | 'name' | 'isAdmin' | 'isAgency'>>(users: T[], group: UserGroupFilter, query: string): T[] {
+/** กรองตามกลุ่มและคำค้น (ชื่อ username ชื่อเอเจนซี่ อีเมล หรือเบอร์โทร ไม่สนตัวพิมพ์) */
+export function filterUsers<T extends Pick<SaleUser, 'id' | 'name' | 'isAdmin' | 'isAgency'> & Partial<Pick<SaleUser, 'agencyName' | 'phone' | 'email'>>>(users: T[], group: UserGroupFilter, query: string): T[] {
   const q = query.trim().toLowerCase();
-  return users.filter((u) => (group === 'all' || userGroupOf(u) === group) && (!q || u.name?.toLowerCase().includes(q) || u.id.toLowerCase().includes(q)));
+  return users.filter((u) => (group === 'all' || userGroupOf(u) === group) && (!q || [u.name, u.id, u.agencyName, u.email, u.phone].some((f) => !!f && f.toLowerCase().includes(q))));
 }

@@ -8,6 +8,7 @@ import { FUNCTION_IDS, PERMISSION_TEMPLATES } from "../../src/services/userPermi
 import { normalizeAgencyCode } from "../lib/agencyUsers";
 import { actorOf, recordAudit } from "../lib/auditLog";
 import { parseAvatar } from "../lib/avatar";
+import { parseContact, type ContactFields } from "../../src/lib/userContact";
 
 export const usersRouter = Router();
 
@@ -50,13 +51,16 @@ function sanitizeProjects(raw: unknown): Prisma.InputJsonValue {
   return out;
 }
 
-const publicUser = (u: { id: string; name: string; isAdmin: boolean; isAgency: boolean; agencyCode?: string | null; avatar?: string | null }) => ({
+const publicUser = (u: { id: string; name: string; isAdmin: boolean; isAgency: boolean; agencyCode?: string | null; avatar?: string | null; agencyName?: string | null; phone?: string | null; email?: string | null }) => ({
   id: u.id,
   name: u.name,
   isAdmin: u.isAdmin,
   isAgency: u.isAgency,
   agencyCode: u.agencyCode ?? null,
   avatar: u.avatar ?? null,
+  agencyName: u.agencyName ?? null,
+  phone: u.phone ?? null,
+  email: u.email ?? null,
 });
 
 /**
@@ -65,8 +69,22 @@ const publicUser = (u: { id: string; name: string; isAdmin: boolean; isAgency: b
  */
 usersRouter.get("/api/users", requireAuth, async (req: AuthedRequest, res) => {
   const users = await prisma.user.findMany({ orderBy: { createdAt: "asc" } });
-  const full = (await userHasFunction(req.user!, "admin.users")) || (await userHasFunction(req.user!, "admin.permissions"));
-  res.json({ status: "success", data: users.map((u) => (full ? publicUser(u) : (({ agencyCode: _omit, avatar: _avatar, ...rest }) => ({ ...rest, isAdmin: false }))(publicUser(u)))) });
+  const canUsers = await userHasFunction(req.user!, "admin.users");
+  const full = canUsers || (await userHasFunction(req.user!, "admin.permissions"));
+  // ข้อมูลติดต่อ (ชื่อเอเจนซี่/เบอร์/อีเมล) เป็นข้อมูลส่วนบุคคล — ส่งให้เฉพาะผู้ดูแลผู้ใช้ (admin.users) เท่านั้น
+  res.json({
+    status: "success",
+    data: users.map((u) => {
+      const pub = publicUser(u);
+      if (full) {
+        if (canUsers) return pub;
+        const { agencyName: _n, phone: _p, email: _e, ...rest } = pub;
+        return rest;
+      }
+      const { agencyCode: _omit, avatar: _avatar, agencyName: _n, phone: _p, email: _e, ...rest } = pub;
+      return { ...rest, isAdmin: false };
+    }),
+  });
 });
 
 /**
@@ -99,6 +117,14 @@ usersRouter.put("/api/users", requireFunction("admin.users"), async (req: Authed
     codes.set(String(raw?.id ?? "").trim().toLowerCase(), parsed.value);
   }
 
+  // ข้อมูลติดต่อ: ถ้าส่งมา ต้องถูกรูปแบบ (ไม่ส่ง = ไม่แตะค่าเดิม)
+  const contacts = new Map<string, { value: ContactFields }>();
+  for (const raw of list) {
+    const parsed = parseContact(raw);
+    if (parsed.ok === false) return res.status(400).json({ error: `${parsed.error} (user "${String(raw?.id ?? "")}")` });
+    contacts.set(String(raw?.id ?? "").trim().toLowerCase(), { value: parsed.value });
+  }
+
   // ผู้เรียกที่ไม่ใช่ Admin ต้องส่งธง isAdmin ให้ตรงกับค่าที่เป็นอยู่ ไม่งั้นปฏิเสธทั้งคำขอ
   if (!callerIsAdmin) {
     const current = new Map((await prisma.user.findMany({ select: { id: true, isAdmin: true, agencyCode: true } })).map((u) => [u.id, u]));
@@ -111,7 +137,7 @@ usersRouter.put("/api/users", requireFunction("admin.users"), async (req: Authed
     }
   }
 
-  const before = new Map((await prisma.user.findMany({ select: { id: true, isAdmin: true, isAgency: true, agencyCode: true } })).map((u) => [u.id, u]));
+  const before = new Map((await prisma.user.findMany({ select: { id: true, isAdmin: true, isAgency: true, agencyCode: true, agencyName: true, phone: true, email: true } })).map((u) => [u.id, u]));
   const passwordSet = new Set<string>();
   const ids: string[] = [];
   await prisma.$transaction(async (tx) => {
@@ -129,6 +155,7 @@ usersRouter.put("/api/users", requireFunction("admin.users"), async (req: Authed
         isAdmin: callerIsAdmin ? !!raw?.isAdmin : (existing?.isAdmin ?? false),
         isAgency: !!raw?.isAgency,
         ...(codes.has(id) ? { agencyCode: codes.get(id) } : {}),
+        ...(contacts.get(id)?.value ?? {}),
         ...(password ? { passwordHash: hashPassword(password) } : {}),
       };
       if (password) passwordSet.add(id);
@@ -150,14 +177,18 @@ usersRouter.put("/api/users", requireFunction("admin.users"), async (req: Authed
     .filter((u) => before.has(u.id) && (before.get(u.id)!.isAdmin !== u.isAdmin || before.get(u.id)!.isAgency !== u.isAgency || (before.get(u.id)!.agencyCode ?? null) !== (u.agencyCode ?? null)))
     .map((u) => ({ id: u.id, isAdmin: u.isAdmin, isAgency: u.isAgency, agencyCode: u.agencyCode }));
   const passwordChanged = [...passwordSet].filter((id) => before.has(id));
-  if (created.length || removed.length || flagChanges.length || passwordChanged.length) {
+  // บันทึกเฉพาะ "ใครถูกแก้ข้อมูลติดต่อ" ไม่เก็บเบอร์/อีเมลลงบันทึกกิจกรรม
+  const contactChanged = users
+    .filter((u) => before.has(u.id) && (["agencyName", "phone", "email"] as const).some((k) => (before.get(u.id)![k] ?? null) !== (u[k] ?? null)))
+    .map((u) => u.id);
+  if (created.length || removed.length || flagChanges.length || passwordChanged.length || contactChanged.length) {
     void recordAudit({
       action: "user.sync",
       actor: actorOf(req.user),
       req,
       targetType: "user",
-      summary: `บันทึกผู้ใช้: เพิ่ม ${created.length}, ลบ ${removed.length}, เปลี่ยนสิทธิ์/ธง ${flagChanges.length}, ตั้งรหัสผ่านใหม่ ${passwordChanged.length}`,
-      meta: { created, removed, flagChanges, passwordChanged },
+      summary: `บันทึกผู้ใช้: เพิ่ม ${created.length}, ลบ ${removed.length}, เปลี่ยนสิทธิ์/ธง ${flagChanges.length}, ตั้งรหัสผ่านใหม่ ${passwordChanged.length}, แก้ข้อมูลติดต่อ ${contactChanged.length}`,
+      meta: { created, removed, flagChanges, passwordChanged, contactChanged },
     });
   }
   res.json({ status: "success", data: users.map(publicUser) });
@@ -173,6 +204,8 @@ usersRouter.post("/api/users", requireFunction("admin.users"), async (req: Authe
   const code = normalizeAgencyCode(req.body?.agencyCode);
   if (code.ok === false) return res.status(400).json({ error: code.error });
   if (code.value && !(await currentFlags(req.user!)).isAdmin) return res.status(403).json({ error: AGENCY_CODE_DENIED });
+  const contact = parseContact(req.body);
+  if (contact.ok === false) return res.status(400).json({ error: contact.error });
   if (await prisma.user.findUnique({ where: { id } })) return res.status(409).json({ error: "User ID already exists" });
 
   // บทบาท (template สิทธิ์) ตั้งพร้อมสร้างบัญชีได้ — ชื่อต้องตรงกับ PERMISSION_TEMPLATES (เช่น "Sales")
@@ -191,12 +224,12 @@ usersRouter.post("/api/users", requireFunction("admin.users"), async (req: Authe
 
   const user = await prisma.user.create({
     data: {
-      id, name, passwordHash: hashPassword(password), isAdmin: !!req.body?.isAdmin, isAgency: !!req.body?.isAgency, agencyCode: code.value, mustChangePassword: req.body?.mustChangePassword === true,
+      id, name, passwordHash: hashPassword(password), isAdmin: !!req.body?.isAdmin, isAgency: !!req.body?.isAgency, agencyCode: code.value, mustChangePassword: req.body?.mustChangePassword === true, ...contact.value,
       // โครงการว่าง = เข้าได้ทุกโครงการ (เหมือนผู้ใช้ที่ยังไม่เคยตั้งขอบเขต) จำกัดโครงการต่อได้ในหน้า User Permissions
       ...(templateFunctions ? { permission: { create: { projects: {}, functions: templateFunctions } } } : {}),
     },
   });
-  void recordAudit({ action: "user.create", actor: actorOf(req.user), req, targetType: "user", targetId: user.id, summary: `สร้างผู้ใช้ ${user.id}${templateFunctions ? ` (บทบาท ${String(templateName)})` : ""}`, meta: { isAdmin: user.isAdmin, isAgency: user.isAgency, agencyCode: user.agencyCode, mustChangePassword: user.mustChangePassword, ...(templateFunctions ? { permissionTemplate: String(templateName) } : {}) } });
+  void recordAudit({ action: "user.create", actor: actorOf(req.user), req, targetType: "user", targetId: user.id, summary: `สร้างผู้ใช้ ${user.id}${templateFunctions ? ` (บทบาท ${String(templateName)})` : ""}`, meta: { isAdmin: user.isAdmin, isAgency: user.isAgency, agencyCode: user.agencyCode, mustChangePassword: user.mustChangePassword, hasContact: !!(user.agencyName || user.phone || user.email), ...(templateFunctions ? { permissionTemplate: String(templateName) } : {}) } });
   res.status(201).json({ status: "success", data: publicUser(user) });
 });
 

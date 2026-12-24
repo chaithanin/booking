@@ -1,0 +1,39 @@
+/**
+ * ข้อมูลติดต่อของผู้ใช้ (ชื่อเอเจนซี่ / เบอร์โทร / อีเมล) — ใช้ร่วมกันทั้งหน้าจอและเซิร์ฟเวอร์ (เซิร์ฟเวอร์ตรวจซ้ำเสมอ)
+ * ทุกช่องไม่บังคับ: ว่าง = ล้างค่า (null), ไม่ส่งมา (undefined) = ไม่แตะค่าเดิม
+ */
+export const CONTACT_LIMITS = { agencyName: 120, phone: 30, email: 254 } as const;
+
+export type ContactFields = { agencyName?: string | null; phone?: string | null; email?: string | null };
+export type ContactResult = { ok: true; value: ContactFields } | { ok: false; error: string };
+
+// ตัวเลข + - ( ) . ช่องว่าง และ "ต่อ"/ext. สำหรับเบอร์ต่อ (ต้องมีตัวเลขอย่างน้อย 6 หลัก)
+const PHONE = /^\+?[0-9 ()\-.#]+(?:\s*(?:ต่อ|ext\.?|x)\s*[0-9]{1,6})?$/i;
+// รูปแบบอีเมลแบบหลวม (มี @ และโดเมนที่มีจุด ไม่มีช่องว่าง) — ไม่พยายามตรวจครบตาม RFC
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const clean = (v: unknown): string => String(v).replace(/\s+/g, ' ').trim();
+
+export function parseContact(raw: { agencyName?: unknown; phone?: unknown; email?: unknown } | null | undefined): ContactResult {
+  const value: ContactFields = {};
+  if (!raw) return { ok: true, value };
+
+  if (raw.agencyName !== undefined) {
+    const v = raw.agencyName === null ? '' : clean(raw.agencyName);
+    if (v.length > CONTACT_LIMITS.agencyName) return { ok: false, error: `Agency name must be at most ${CONTACT_LIMITS.agencyName} characters` };
+    value.agencyName = v || null;
+  }
+  if (raw.phone !== undefined) {
+    const v = raw.phone === null ? '' : clean(raw.phone);
+    if (v.length > CONTACT_LIMITS.phone) return { ok: false, error: `Telephone must be at most ${CONTACT_LIMITS.phone} characters` };
+    if (v && (!PHONE.test(v) || (v.match(/[0-9]/g)?.length ?? 0) < 6)) return { ok: false, error: 'Telephone number is not valid (digits, spaces, + - ( ) only, at least 6 digits)' };
+    value.phone = v || null;
+  }
+  if (raw.email !== undefined) {
+    const v = raw.email === null ? '' : clean(raw.email).toLowerCase();
+    if (v.length > CONTACT_LIMITS.email) return { ok: false, error: `Email must be at most ${CONTACT_LIMITS.email} characters` };
+    if (v && !EMAIL.test(v)) return { ok: false, error: 'Email address is not valid' };
+    value.email = v || null;
+  }
+  return { ok: true, value };
+}

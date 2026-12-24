@@ -8,6 +8,7 @@ import { canonicalProjectName, disambiguateRoomCodes, normalizeImportRow, normal
 import { onlySent } from "../lib/partialBody";
 import { checkProject } from "../lib/projectCheck";
 import { planReferenceFor } from "../lib/loveitPlanData";
+import { langOf } from "../lib/lang";
 import {
   DEFAULT_PROJECT_SETTINGS, PROJECT_TYPES, bookingStatusFromUnified, buildingResolver, countUnits, defaultFloorPrefix, floorLabel, generateUnitCodes,
   checkCombines, copyPlanShapes, formatCombines, unitCodeShapeWarning, isNonSellableUnit, normalizeSettings, parseCombines, planRoomTypesFromRooms, sanitizeShapes, suggestProjectCode, summarizeTypeByFloor, summarizeTypeUsage, unifiedStatus, type PlanShape,
@@ -310,6 +311,7 @@ projectsRouter.get("/api/admin/projects/:id/check", view, async (req, res) => {
     rooms.map((r) => ({ Room: r.room, Building: r.building, Floor: r.floor, Type: r.type, Status: r.status, SizeValue: r.sizeValue })),
     p.roomTypes.map((t) => ({ name: t.name, sqm: t.sqm, bedrooms: t.bedrooms, bathrooms: t.bathrooms, standardPrice: t.standardPrice, imageUrl: t.imageUrl })),
     planReferenceFor(p.name),
+    langOf(req),
   );
   res.json({ status: "success", data: { project: p.name, ...result } });
 });

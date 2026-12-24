@@ -3,6 +3,7 @@ import { Eye, EyeOff, Loader2, AlertCircle } from "lucide-react";
 import { setToken } from "../lib/apiClient";
 import { useT } from "../i18n";
 import type { SaleUser } from "../types";
+import { langHeaders } from "../lib/langHeader";
 
 export type LoginResult = { ok: true; user: SaleUser; token: string } | { ok: false; error: string };
 
@@ -14,7 +15,7 @@ export async function requestLogin(username: string, password: string): Promise<
   try {
     const res = await fetch("/api/auth/login", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...langHeaders() },
       body: JSON.stringify({ username: username.trim().toLowerCase(), password: password.trim() }),
     });
     const data = await res.json().catch(() => ({}));

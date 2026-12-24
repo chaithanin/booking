@@ -4,6 +4,8 @@ import { cn } from '../lib/utils';
 import { useT, type Lang } from '../i18n';
 import { apiFetch, getToken } from '../lib/apiClient';
 import { btnGhost, btnPrimary, inputCls, useToast, Toast } from './projects/ui';
+import { AUDIT_ACTIONS_EN } from '../../server/lib/auditLabelsEn';
+import { langHeaders } from '../lib/langHeader';
 
 /**
  * Audit Log — ดูย้อนหลังว่าใครเข้าสู่ระบบ ออกใบเสนอราคา ดาวน์โหลด และทำงานผู้ดูแลอะไรบ้าง (สิทธิ์ admin.audit)
@@ -28,34 +30,8 @@ const GROUPS: { id: string; label: string; labelEn: string }[] = [
   { id: 'audit', label: 'Audit log', labelEn: 'Audit log' },
 ];
 
-/** ชื่อเหตุการณ์ภาษาอังกฤษ — เซิร์ฟเวอร์ส่งมาเป็นภาษาไทยอย่างเดียว (test ตรวจว่าครบทุกรหัส) */
-export const ACTION_LABELS_EN: Record<string, string> = {
-  'auth.login': 'Login',
-  'auth.login_failed': 'Login failed',
-  'auth.password_changed': 'Changed own password',
-  'auth.sso_ticket': 'Opened Agency Care (SSO)',
-  'quotation.create': 'Issued a quotation',
-  'quotation.request': 'Requested quotation / discount approval',
-  'quotation.decision': 'Approved / rejected a request',
-  'download.pricelist': 'Downloaded / printed a price list',
-  'download.quotation': 'Downloaded / printed a quotation',
-  'download.report': 'Downloaded / printed a report',
-  'download.export': 'Exported data',
-  'room.status_change': 'Changed room status',
-  'room.update': 'Edited room info',
-  'room.import': 'Imported rooms',
-  'room.delete': 'Deleted a room',
-  'user.create': 'Created a user',
-  'user.update': 'Edited a user',
-  'user.delete': 'Deleted a user',
-  'user.suspend': 'Suspended an agency account',
-  'user.reactivate': 'Reactivated an agency account',
-  'user.sync': 'Saved the whole user list',
-  'permission.update': 'Edited user permissions',
-  'permission.template': 'Managed permission templates',
-  'integration.key': 'Managed an API key',
-  'audit.export': 'Downloaded the Audit log',
-};
+/** ชื่อเหตุการณ์ภาษาอังกฤษ — ใช้ชุดเดียวกับเซิร์ฟเวอร์ (test ตรวจว่าครบทุกรหัส) */
+export const ACTION_LABELS_EN = AUDIT_ACTIONS_EN;
 
 const PAGE_SIZE = 50;
 const today = () => new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10); // วันตามเวลาไทย
@@ -107,14 +83,14 @@ export const AuditLogViewer: React.FC = () => {
       p.set('limit', String(PAGE_SIZE));
       setData(await apiFetch<AuditPage>(`/api/admin/audit?${p}`));
     } catch (e) { err(e); } finally { setLoading(false); }
-  }, [params, page, err]);
+  }, [params, page, err, lang]); // เปลี่ยนภาษา → ดึงใหม่ เพราะเซิร์ฟเวอร์ตอบข้อความตามภาษา
   useEffect(() => { void load(); }, [load]);
   // เปลี่ยนตัวกรองแล้วกลับไปหน้าแรก
   useEffect(() => { setPage(1); }, [params]);
 
   const downloadCsv = async () => {
     try {
-      const res = await fetch(`/api/admin/audit/export?${params}`, { headers: { Authorization: `Bearer ${getToken()}` } });
+      const res = await fetch(`/api/admin/audit/export?${params}`, { headers: { Authorization: `Bearer ${getToken()}`, ...langHeaders() } });
       if (!res.ok) throw new Error(bi(`ดาวน์โหลดไม่สำเร็จ (${res.status})`, `Download failed (${res.status})`));
       const url = URL.createObjectURL(await res.blob());
       const a = document.createElement('a');

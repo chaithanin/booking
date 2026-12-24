@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nameTokens, usernameFor, usersFromRows } from "./userSheet.mjs";
+import { nameTokens, usernameFor, usersFromRows, wantsRole } from "./userSheet.mjs";
 
 describe("nameTokens", () => {
   it("ตัดคำนำหน้าทุกแบบที่พบในไฟล์", () => {
@@ -75,5 +75,21 @@ describe("ไฟล์ที่ export ให้ตรวจ (หัวตาร
   it("Username ที่ซ้ำกันในไฟล์ถูกรายงาน", () => {
     const r = usersFromRows([["1", "MR AAA BBB", "", "", "", "same.x"], ["2", "MS CCC DDD", "", "", "", "same.x"]]);
     expect(r.duplicates).toHaveLength(1);
+  });
+});
+
+describe("wantsRole", () => {
+  const u = (department) => ({ department });
+  it("ไม่ระบุบทบาท = ไม่ให้", () => {
+    expect(wantsRole(u("SALES"), "", [])).toBe(false);
+    expect(wantsRole(u("SALES"), undefined, ["SALES"])).toBe(false);
+  });
+  it("ไม่ระบุแผนก = ทุกคน", () => {
+    expect(wantsRole(u("MARKETING"), "Sales", [])).toBe(true);
+  });
+  it("ระบุแผนก = เฉพาะแผนกนั้น (ไม่สนตัวพิมพ์และช่องว่างซ้ำ)", () => {
+    expect(wantsRole(u("SALES SUPPORT"), "Sales", ["sales", "Sales  Support"])).toBe(true);
+    expect(wantsRole(u("MARKETING"), "Sales", ["SALES", "SALES SUPPORT"])).toBe(false);
+    expect(wantsRole(u("SALES"), "Sales", ["SALES SUPPORT"])).toBe(false);
   });
 });

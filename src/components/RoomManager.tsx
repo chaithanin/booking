@@ -292,7 +292,7 @@ export const RoomManager: React.FC<RoomManagerProps> = ({ currentUser, can, onRo
     }
     if (f.Size.trim() !== '' && !/^\d+(\.\d+)?$/.test(f.Size.trim())) errs.Size = 'Size must be numeric';
     // เซิร์ฟเวอร์จำกัด ImageUrl ที่ 2000 ตัวอักษร — เตือนที่นี่ ไม่ให้กดบันทึกแล้วเจอ error กว้าง ๆ
-    if ((f.ImageUrl ?? '').length > 2000) errs.ImageUrl = 'URL ยาวเกิน 2000 ตัวอักษร';
+    if ((f.ImageUrl ?? '').length > 2000) errs.ImageUrl = 'URL is longer than 2000 characters';
     if (!(STATUSES as readonly string[]).includes(f.Status)) errs.Status = 'Invalid status';
     if (!(QUOTAS as readonly string[]).includes(f.Quota)) errs.Quota = 'Invalid quota';
     return errs;

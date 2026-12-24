@@ -6,7 +6,7 @@ import { forgetSuspension, normalizeSuspendReason, suspensionTargetError } from 
 import { buildAccountEvent, recordAgencyActivity } from "../lib/agencyActivity";
 import { READ_ONLY_FUNCTION } from "../lib/readOnly";
 import { SINGLE_DEVICE_FUNCTION, sessionStateCache } from "../lib/singleSession";
-import { FUNCTION_IDS } from "../../src/services/userPermission";
+import { FUNCTION_IDS, PERMISSION_TEMPLATES } from "../../src/services/userPermission";
 import { normalizeAgencyCode } from "../lib/agencyUsers";
 import { actorOf, recordAudit } from "../lib/auditLog";
 
@@ -176,10 +176,29 @@ usersRouter.post("/api/users", requireFunction("admin.users"), async (req: Authe
   if (code.ok === false) return res.status(400).json({ error: code.error });
   if (code.value && !(await currentFlags(req.user!)).isAdmin) return res.status(403).json({ error: AGENCY_CODE_DENIED });
   if (await prisma.user.findUnique({ where: { id } })) return res.status(409).json({ error: "User ID already exists" });
+
+  // บทบาท (template สิทธิ์) ตั้งพร้อมสร้างบัญชีได้ — ชื่อต้องตรงกับ PERMISSION_TEMPLATES (เช่น "Sales")
+  // การให้สิทธิ์ต้องมีสิทธิ์ admin.permissions ด้วย (admin.users อย่างเดียวสร้างบัญชีเปล่าได้เท่านั้น)
+  // และบทบาทที่มีฟังก์ชัน admin.* ให้ได้เฉพาะ Admin — ไม่งั้นผู้จัดการผู้ใช้ยกสิทธิ์ตัวเองผ่านบัญชีที่สร้างใหม่ได้
+  const templateName = req.body?.permissionTemplate;
+  let templateFunctions: Prisma.InputJsonValue | null = null;
+  if (templateName !== undefined && templateName !== null && templateName !== "") {
+    const tpl = Object.hasOwn(PERMISSION_TEMPLATES, String(templateName)) ? PERMISSION_TEMPLATES[String(templateName)] : undefined;
+    if (!tpl) return res.status(400).json({ error: `Unknown permission template "${String(templateName)}"` });
+    if (!(await userHasFunction(req.user!, "admin.permissions"))) return res.status(403).json({ error: "Forbidden - permission 'admin.permissions' required to assign a role" });
+    const privileged = Object.entries(tpl.functions).some(([k, v]) => v && k.startsWith("admin."));
+    if (privileged && !(await currentFlags(req.user!)).isAdmin) return res.status(403).json({ error: "Forbidden - only an admin can assign a role that includes Administration functions" });
+    templateFunctions = sanitizeFunctions(tpl.functions);
+  }
+
   const user = await prisma.user.create({
-    data: { id, name, passwordHash: hashPassword(password), isAdmin: !!req.body?.isAdmin, isAgency: !!req.body?.isAgency, agencyCode: code.value, mustChangePassword: req.body?.mustChangePassword === true },
+    data: {
+      id, name, passwordHash: hashPassword(password), isAdmin: !!req.body?.isAdmin, isAgency: !!req.body?.isAgency, agencyCode: code.value, mustChangePassword: req.body?.mustChangePassword === true,
+      // โครงการว่าง = เข้าได้ทุกโครงการ (เหมือนผู้ใช้ที่ยังไม่เคยตั้งขอบเขต) จำกัดโครงการต่อได้ในหน้า User Permissions
+      ...(templateFunctions ? { permission: { create: { projects: {}, functions: templateFunctions } } } : {}),
+    },
   });
-  void recordAudit({ action: "user.create", actor: actorOf(req.user), req, targetType: "user", targetId: user.id, summary: `สร้างผู้ใช้ ${user.id}`, meta: { isAdmin: user.isAdmin, isAgency: user.isAgency, agencyCode: user.agencyCode, mustChangePassword: user.mustChangePassword } });
+  void recordAudit({ action: "user.create", actor: actorOf(req.user), req, targetType: "user", targetId: user.id, summary: `สร้างผู้ใช้ ${user.id}${templateFunctions ? ` (บทบาท ${String(templateName)})` : ""}`, meta: { isAdmin: user.isAdmin, isAgency: user.isAgency, agencyCode: user.agencyCode, mustChangePassword: user.mustChangePassword, ...(templateFunctions ? { permissionTemplate: String(templateName) } : {}) } });
   res.status(201).json({ status: "success", data: publicUser(user) });
 });
 

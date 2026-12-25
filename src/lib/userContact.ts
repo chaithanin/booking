@@ -1,6 +1,7 @@
 /**
  * ข้อมูลติดต่อของผู้ใช้ (ชื่อเอเจนซี่ / เบอร์โทร / อีเมล) — ใช้ร่วมกันทั้งหน้าจอและเซิร์ฟเวอร์ (เซิร์ฟเวอร์ตรวจซ้ำเสมอ)
- * ทุกช่องไม่บังคับ: ว่าง = ล้างค่า (null), ไม่ส่งมา (undefined) = ไม่แตะค่าเดิม
+ * parseContact ไม่บังคับช่องใด: ว่าง = ล้างค่า (null), ไม่ส่งมา (undefined) = ไม่แตะค่าเดิม
+ * ส่วนบัญชี Agency ต้องมีครบทั้งสามช่อง — ดู missingAgencyContact
  */
 export const CONTACT_LIMITS = { agencyName: 120, phone: 30, email: 254 } as const;
 
@@ -37,3 +38,18 @@ export function parseContact(raw: { agencyName?: unknown; phone?: unknown; email
   }
   return { ok: true, value };
 }
+
+export type ContactKey = 'agencyName' | 'phone' | 'email';
+
+/**
+ * บัญชี Agency (isAgency และไม่ใช่ Admin) ต้องมีชื่อเอเจนซี่ เบอร์โทร และอีเมลครบ
+ * @returns ช่องที่ยังขาด (ว่าง = ครบ หรือไม่ใช่บัญชี Agency)
+ */
+export function missingAgencyContact(u: { isAdmin?: unknown; isAgency?: unknown; agencyName?: unknown; phone?: unknown; email?: unknown }): ContactKey[] {
+  if (!u.isAgency || u.isAdmin) return [];
+  const empty = (v: unknown) => v === null || v === undefined || String(v).trim() === '';
+  return (['agencyName', 'phone', 'email'] as const).filter((k) => empty(u[k]));
+}
+
+const LABELS: Record<ContactKey, string> = { agencyName: 'Agency name', phone: 'Telephone number', email: 'Email' };
+export const agencyContactError = (missing: ContactKey[]) => `Agency accounts require Agency name, Telephone number and Email (missing: ${missing.map((k) => LABELS[k]).join(', ')})`;

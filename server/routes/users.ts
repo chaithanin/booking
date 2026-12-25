@@ -8,7 +8,7 @@ import { FUNCTION_IDS, PERMISSION_TEMPLATES } from "../../src/services/userPermi
 import { normalizeAgencyCode } from "../lib/agencyUsers";
 import { actorOf, recordAudit } from "../lib/auditLog";
 import { parseAvatar } from "../lib/avatar";
-import { parseContact, type ContactFields } from "../../src/lib/userContact";
+import { agencyContactError, missingAgencyContact, parseContact, type ContactFields } from "../../src/lib/userContact";
 
 export const usersRouter = Router();
 
@@ -125,6 +125,28 @@ usersRouter.put("/api/users", requireFunction("admin.users"), async (req: Authed
     contacts.set(String(raw?.id ?? "").trim().toLowerCase(), { value: parsed.value });
   }
 
+  const before = new Map((await prisma.user.findMany({ select: { id: true, isAdmin: true, isAgency: true, agencyCode: true, agencyName: true, phone: true, email: true } })).map((u) => [u.id, u]));
+
+  // บัญชี Agency ต้องมีชื่อเอเจนซี่ เบอร์โทร และอีเมลครบ — บังคับเมื่อสร้างใหม่ เปลี่ยนเป็น Agency หรือแก้ข้อมูลติดต่อของบัญชีนั้น
+  // (หน้าจอส่งรายชื่อทั้งชุดกลับมาทุกครั้ง บัญชี Agency เก่าที่ยังไม่มีข้อมูลและไม่ได้ถูกแตะ จึงไม่ทำให้การบันทึกคนอื่นล้ม)
+  for (const raw of list) {
+    const id = String(raw?.id ?? "").trim().toLowerCase();
+    if (!id || !String(raw?.name ?? "").trim() || !raw?.isAgency) continue;
+    const existing = before.get(id);
+    const given = contacts.get(id)?.value ?? {};
+    const effective = {
+      agencyName: given.agencyName !== undefined ? given.agencyName : existing?.agencyName ?? null,
+      phone: given.phone !== undefined ? given.phone : existing?.phone ?? null,
+      email: given.email !== undefined ? given.email : existing?.email ?? null,
+    };
+    const isAdminAfter = callerIsAdmin ? !!raw?.isAdmin : existing?.isAdmin ?? false;
+    const touched = !existing || !existing.isAgency
+      || effective.agencyName !== (existing.agencyName ?? null) || effective.phone !== (existing.phone ?? null) || effective.email !== (existing.email ?? null);
+    if (!touched) continue;
+    const missing = missingAgencyContact({ isAgency: true, isAdmin: isAdminAfter, ...effective });
+    if (missing.length) return res.status(400).json({ error: `${agencyContactError(missing)} (user "${id}")` });
+  }
+
   // ผู้เรียกที่ไม่ใช่ Admin ต้องส่งธง isAdmin ให้ตรงกับค่าที่เป็นอยู่ ไม่งั้นปฏิเสธทั้งคำขอ
   if (!callerIsAdmin) {
     const current = new Map((await prisma.user.findMany({ select: { id: true, isAdmin: true, agencyCode: true } })).map((u) => [u.id, u]));
@@ -137,7 +159,6 @@ usersRouter.put("/api/users", requireFunction("admin.users"), async (req: Authed
     }
   }
 
-  const before = new Map((await prisma.user.findMany({ select: { id: true, isAdmin: true, isAgency: true, agencyCode: true, agencyName: true, phone: true, email: true } })).map((u) => [u.id, u]));
   const passwordSet = new Set<string>();
   const ids: string[] = [];
   await prisma.$transaction(async (tx) => {
@@ -206,6 +227,8 @@ usersRouter.post("/api/users", requireFunction("admin.users"), async (req: Authe
   if (code.value && !(await currentFlags(req.user!)).isAdmin) return res.status(403).json({ error: AGENCY_CODE_DENIED });
   const contact = parseContact(req.body);
   if (contact.ok === false) return res.status(400).json({ error: contact.error });
+  const missingContact = missingAgencyContact({ isAgency: !!req.body?.isAgency, isAdmin: !!req.body?.isAdmin, ...contact.value });
+  if (missingContact.length) return res.status(400).json({ error: agencyContactError(missingContact) });
   if (await prisma.user.findUnique({ where: { id } })) return res.status(409).json({ error: "User ID already exists" });
 
   // บทบาท (template สิทธิ์) ตั้งพร้อมสร้างบัญชีได้ — ชื่อต้องตรงกับ PERMISSION_TEMPLATES (เช่น "Sales")

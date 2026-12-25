@@ -1,5 +1,5 @@
 import { permissionProjectIdOf } from "../../src/services/userPermission";
-import { maskClientRoom, type ClientRoom } from "./rooms";
+import { maskClientRoom, maskClientRoomPrices, type ClientRoom } from "./rooms";
 
 /**
  * ขอบเขตข้อมูลห้องที่ผู้ใช้แต่ละคนเห็นได้ — บังคับที่เซิร์ฟเวอร์
@@ -80,6 +80,11 @@ export interface ScopeOptions {
   agencyScopes: AgencyScope[];
   /** มีสิทธิ์ customer.view ไหม — ไม่มี = ปิดชื่อ/เบอร์/ผู้จอง */
   canSeeCustomer: boolean;
+  /**
+   * เห็นราคาของห้องที่ไม่ว่างไหม — Admin, คนที่ดู Manager Dashboard (report.view ต้องใช้คิดยอดขาย) หรือแก้ราคาได้ (room.price_edit)
+   * ไม่ระบุ = เห็น (ผู้เรียกเดิมที่ยังไม่ส่งค่านี้ทำงานเหมือนเดิม)
+   */
+  canSeeUnavailablePrices?: boolean;
 }
 
 /** กรองและปิดบังข้อมูลห้องตามสิทธิ์ของผู้ใช้คนนี้ */
@@ -87,5 +92,6 @@ export function scopeRooms(rooms: ClientRoom[], opts: ScopeOptions): ClientRoom[
   const visible = opts.isAdmin
     ? rooms
     : rooms.filter((r) => roomInUserScope(r, opts.projects) && (!opts.isAgency || roomInAgencyScope(r, opts.agencyScopes)));
-  return opts.canSeeCustomer ? visible : visible.map(maskClientRoom);
+  const priced = opts.canSeeUnavailablePrices === false ? visible.map(maskClientRoomPrices) : visible;
+  return opts.canSeeCustomer ? priced : priced.map(maskClientRoom);
 }

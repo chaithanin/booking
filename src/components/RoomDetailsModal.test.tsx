@@ -13,36 +13,90 @@ const render = (r: Room, extra: Partial<React.ComponentProps<typeof RoomDetailsM
   renderToStaticMarkup(<RoomDetailsModal room={r} onClose={() => {}} onUpdateStatus={() => {}} isOtherProject {...extra} />);
 
 describe('RoomDetailsModal — ราคา TC / TQ / FQ', () => {
-  it('ห้องว่างแสดงราคาทั้งสามโควตา', () => {
-    const html = render(room({}));
+  it('ห้องว่างที่ยังไม่เลือกโควตา แสดงราคาทั้งสามโควตาให้เทียบกัน', () => {
+    const html = render(room({ Quota: undefined }));
     expect(html).toContain('2,990,000');
     expect(html).toContain('3,100,000');
     expect(html).toContain('3,300,000');
     expect(html).not.toContain('N/A');
   });
 
-  it('ห้องที่ขายแล้ว (Booked = "Sold") แสดง N/A แทนราคาทั้งสามโควตา และไม่หลุดราคาจริง', () => {
-    const html = render(room({ Status: 'Booked' }));
-    expect(html.match(/N\/A/g)).toHaveLength(3);
-    for (const price of ['2,990,000', '3,100,000', '3,300,000']) expect(html).not.toContain(price);
-    expect(html).toContain('>TC<');
-    expect(html).toContain('>TQ<');
-    expect(html).toContain('>FQ<');
-  });
-
-  it('สถานะอื่นที่ยังไม่ขาย (จอง/รอชำระ) ยังเห็นราคา', () => {
-    for (const Status of ['Reserved', 'Pending', 'Waiting Payment'] as const) {
+  it('ห้องที่ไม่ว่างทุกสถานะ (Reserved/Pending/Waiting Payment/Booked) ซ่อนราคาทั้งสามโควตา แสดงสถานะแทน', () => {
+    for (const Status of ['Reserved', 'Pending', 'Waiting Payment', 'Booked'] as const) {
       const html = render(room({ Status }));
-      expect(html).toContain('3,300,000');
-      expect(html).not.toContain('N/A');
+      for (const price of ['2,990,000', '3,100,000', '3,300,000']) expect(html, `${Status} ${price}`).not.toContain(price);
+      expect(html, Status).toContain('data-testid="price-hidden"');
+      expect(html, Status).toContain(Status === 'Booked' ? 'Sold' : Status);
     }
   });
 
-  it('ห้องที่ขายแล้วในมุมมองโครงการที่ไม่ใช่ "อื่น" ก็ไม่แสดงราคา', () => {
-    const sold = render(room({ Project: 'LUMINA', Status: 'Booked' }), { isOtherProject: false });
-    expect(sold).toContain('N/A');
-    expect(sold).not.toContain('2,990,000');
-    const open = render(room({ Project: 'LUMINA' }), { isOtherProject: false });
-    expect(open).toContain('2,990,000');
+  it('ห้องที่ไม่ว่างในมุมมองโครงการที่ไม่ใช่ "อื่น" ก็ไม่แสดงราคา และห้องว่างยังเห็นราคา', () => {
+    for (const Status of ['Reserved', 'Booked'] as const) {
+      const html = render(room({ Project: 'LUMINA', Status }), { isOtherProject: false });
+      expect(html).not.toContain('2,990,000');
+      expect(html).toContain(Status === 'Booked' ? 'Sold' : Status);
+    }
+    expect(render(room({ Project: 'LUMINA' }), { isOtherProject: false })).toContain('2,990,000');
+  });
+
+  it('ห้องกลับเป็น Available แล้วราคากลับมาแสดงเอง (ข้อมูลราคาไม่ถูกลบ)', () => {
+    const r = room({ Status: 'Reserved', Quota: undefined });
+    expect(render(r)).not.toContain('3,300,000');
+    expect(render({ ...r, Status: 'Available' })).toContain('3,300,000');
+  });
+});
+
+describe('RoomDetailsModal — เลือกโควตาแล้วแสดงเฉพาะราคาโควตานั้น', () => {
+  const prices = { TC: '2,990,000', TQ: '3,100,000', FQ: '3,300,000' } as const;
+  it('เลือกโควตาแล้ว (TC / TQ / FQ) เห็นเฉพาะราคาของโควตานั้น ไม่เห็นราคาโควตาอื่น', () => {
+    for (const q of ['TC', 'TQ', 'FQ'] as const) {
+      const html = render(room({ Quota: q }));
+      for (const [k, v] of Object.entries(prices)) {
+        if (k === q) expect(html, `${q} เห็นราคา ${k}`).toContain(v);
+        else expect(html, `${q} ไม่เห็นราคา ${k}`).not.toContain(v);
+      }
+    }
+  });
+  it('โครงการ LOVEIT (แผงราคา TC/TQ/FQ ของ LOVEIT) ก็แสดงเฉพาะที่เลือก', () => {
+    const html = render(room({ Project: 'Project LOVEIT', Building: 'A', Quota: 'FQ' }), { isOtherProject: false });
+    expect(html).toContain('3,300,000');
+    expect(html).not.toContain('2,990,000');
+    expect(html).not.toContain('3,100,000');
+  });
+  it('ยังไม่ได้เลือกโควตา = แสดงทุกโควตาเหมือนเดิม', () => {
+    const html = render(room({ Quota: undefined }));
+    for (const v of Object.values(prices)) expect(html).toContain(v);
+  });
+});
+
+describe('RoomDetailsModal — Unit Preview และปุ่มใบเสนอราคา', () => {
+  const loggedIn = { isLoggedIn: true, canQuote: true } as Partial<React.ComponentProps<typeof RoomDetailsModal>>;
+  const quoteButtons = (html: string) => (html.match(/Generate Quotation|Create Quotation/g) ?? []).length;
+
+  it('ห้องว่าง: มีปุ่ม Create Quotation และปุ่มปิด — กดห้องแล้วเห็นรายละเอียดก่อน ไม่เข้าหน้าใบเสนอราคาเอง', () => {
+    const html = render(room({}), loggedIn);
+    expect(html).toContain('Create Quotation');
+    expect(html).toContain('Close Preview');
+    expect(html).not.toContain('QUOTATION'); // ยังไม่ได้เปิดฟอร์มใบเสนอราคา
+  });
+
+  it('ห้องที่จอง/รอชำระ/ขายแล้ว: ไม่มีปุ่มสร้างใบเสนอราคาเลย (ทั้งปุ่มใหญ่และไอคอนมุมบน)', () => {
+    for (const Status of ['Reserved', 'Pending', 'Waiting Payment', 'Booked'] as const) {
+      expect(quoteButtons(render(room({ Status }), loggedIn)), Status).toBe(0);
+    }
+  });
+
+  it('แสดงตำแหน่งห้อง: โครงการ ตึก ชั้น เลขห้อง และประเภทโควตา', () => {
+    const html = render(room({ Quota: 'FQ' }), loggedIn);
+    const loc = html.slice(html.indexOf('data-testid="unit-location"'), html.indexOf('</dl>'));
+    expect(loc).toContain('MARINA GOLDEN BAY VICTORIA');
+    expect(loc).toContain('>MGB<');
+    expect(loc).toContain('>6<');
+    expect(loc).toContain('>601<');
+    expect(loc).toContain('>FQ<');
+  });
+
+  it('ผู้ที่ไม่มีสิทธิ์ออกใบเสนอราคา ไม่เห็นปุ่มแม้ห้องว่าง', () => {
+    expect(quoteButtons(render(room({}), { isLoggedIn: true, canQuote: false }))).toBe(0);
   });
 });

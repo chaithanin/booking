@@ -101,3 +101,38 @@ describe("scopeRooms", () => {
     expect(scopeRooms(rooms, opts).map((r) => r.Room)).toEqual(["A101"]);
   });
 });
+
+describe("scopeRooms — ราคาห้องที่ไม่ว่าง", () => {
+  const priced = (Status: string) => room({ Room: `X-${Status}`, Status, Price: 3_000_000, PriceTC: 2_900_000, PriceTQ: 2_950_000, PriceFQ: 3_100_000 });
+  const all = ["Available", "Reserved", "Pending", "Waiting Payment", "Booked"].map(priced);
+
+  it("ผู้ใช้ทั่วไป: ห้องว่างเห็นราคาครบ ห้องอื่นทุกสถานะราคาเป็น 0", () => {
+    const out = scopeRooms(all, scope({ canSeeUnavailablePrices: false }));
+    const avail = out.find((r) => r.Status === "Available")!;
+    expect([avail.Price, avail.PriceTC, avail.PriceTQ, avail.PriceFQ]).toEqual([3_000_000, 2_900_000, 2_950_000, 3_100_000]);
+    for (const r of out.filter((x) => x.Status !== "Available")) {
+      expect([r.Price, r.PriceTC, r.PriceTQ, r.PriceFQ], r.Status).toEqual([0, 0, 0, 0]);
+    }
+    expect(out).toHaveLength(5); // ไม่ได้ตัดห้องทิ้ง แค่ซ่อนราคา — สถานะและโควตายังอยู่
+  });
+
+  it("ห้องกลับเป็น Available แล้วราคากลับมาเอง และต้นฉบับไม่ถูกแก้", () => {
+    const reserved = priced("Reserved");
+    expect(scopeRooms([reserved], scope({ canSeeUnavailablePrices: false }))[0].PriceFQ).toBe(0);
+    expect(reserved.PriceFQ).toBe(3_100_000); // ไม่แก้ object เดิม
+    expect(scopeRooms([{ ...reserved, Status: "Available" }], scope({ canSeeUnavailablePrices: false }))[0].PriceFQ).toBe(3_100_000);
+  });
+
+  it("ผู้ที่มีสิทธิ์ (หรือผู้เรียกเดิมที่ไม่ส่งค่า) เห็นราคาทุกสถานะเหมือนเดิม", () => {
+    for (const opts of [scope({ canSeeUnavailablePrices: true }), scope()]) {
+      const out = scopeRooms(all, opts);
+      for (const r of out) expect(r.PriceFQ, r.Status).toBe(3_100_000);
+    }
+  });
+
+  it("ใช้ร่วมกับการปิดข้อมูลลูกค้าได้ — ปิดทั้งสองอย่างพร้อมกัน", () => {
+    const r = scopeRooms([{ ...priced("Booked"), Customer: "คุณเอ" }], scope({ canSeeUnavailablePrices: false, canSeeCustomer: false }))[0];
+    expect(r.Customer).toBe("");
+    expect(r.PriceTC).toBe(0);
+  });
+});

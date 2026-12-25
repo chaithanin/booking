@@ -97,6 +97,17 @@ export function maskClientRoom(room: ClientRoom): ClientRoom {
   return { ...rest, Customer: "", Mobile: "", Sale: "", Agency: "", BookingID: "", BookingTime: "", Payment: "", ...(lock_expires_at ? { lock_expires_at } : {}) };
 }
 
+/**
+ * ราคาห้องที่ไม่ว่าง (จอง/รอชำระ/ขายแล้ว) ไม่ส่งให้ผู้ใช้ทั่วไป — แสดงเฉพาะห้อง Available
+ * ตั้งเป็น 0 ที่ "สำเนาที่ส่งออก" เท่านั้น ราคาในฐานข้อมูลไม่ถูกแตะ และกลับมาเองเมื่อห้องกลับเป็น Available
+ * (หน้าเว็บแสดง 0 เป็น "-" และแสดงสถานะแทนราคาอยู่แล้ว)
+ */
+export const PRICE_FIELDS = ["Price", "PriceTC", "PriceTQ", "PriceFQ"] as const;
+export function maskClientRoomPrices(room: ClientRoom): ClientRoom {
+  if (room.Status === "Available") return room;
+  return { ...room, Price: 0, PriceTC: 0, PriceTQ: 0, PriceFQ: 0 };
+}
+
 /** สิ่งที่ห้องได้จากแม่แบบของมัน */
 export interface TypeInfo {
   imageUrl: string;

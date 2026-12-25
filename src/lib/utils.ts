@@ -76,6 +76,19 @@ export function getRoomPrice(room: any) {
   return price || 0;
 }
 
+/**
+ * โควตาที่ห้องนี้ถูกเลือกไว้แล้ว: 'TC' | 'TQ' | 'FQ' หรือ '' ถ้ายังไม่ได้เลือก
+ * รับทั้งรหัส (TC/TQ/FQ) และชื่อเต็ม (Thai Company / Thai / Foreigner) — ค่าอื่นถือว่ายังไม่เลือก
+ * ใช้ตัดสินว่าจะแสดงราคาเฉพาะโควตาที่เลือก หรือแสดงทุกโควตาให้เทียบกัน
+ */
+export function selectedQuotaCode(room: { Quota?: unknown } | null | undefined): 'TC' | 'TQ' | 'FQ' | '' {
+  const q = String(room?.Quota ?? '').toUpperCase().trim();
+  if (q === 'TC' || q === 'THAI COMPANY') return 'TC';
+  if (q === 'TQ' || q === 'THAI QUOTA' || q === 'THAI') return 'TQ';
+  if (q === 'FQ' || q === 'FOREIGN QUOTA' || q === 'FOREIGNER' || q === 'FOREIGN') return 'FQ';
+  return '';
+}
+
 // นิยามอยู่ที่ lib/cacheBuster.ts — re-export ไว้ที่นี่เพราะทั้งโปรเจกต์ import จาก lib/utils กันหมดแล้ว
 import { APP_CACHE_BUSTER } from './cacheBuster';
 export { APP_CACHE_BUSTER };
@@ -164,6 +177,26 @@ export const PRICE_NOT_AVAILABLE = 'N/A';
  */
 export function isSoldRoom(room: { Status?: unknown } | null | undefined): boolean {
   return room?.Status === 'Booked';
+}
+
+/**
+ * แสดงราคาได้เฉพาะห้องที่ว่าง (Available) เท่านั้น — จอง/รอชำระ/ขายแล้ว ซ่อนราคาทุกที่ แล้วแสดงสถานะแทน
+ * เป็นแค่การแสดงผล: ราคาในฐานข้อมูลและประวัติใบเสนอราคาไม่ถูกแตะ และกลับมาแสดงเองเมื่อห้องกลับเป็น Available
+ * ห้องที่ไม่มีสถานะ (ข้อมูลไม่ครบ) ถือว่าซ่อนไว้ก่อน ดีกว่าเผลอโชว์ราคาของห้องที่ไม่ว่าง
+ */
+export function isPriceVisible(room: { Status?: unknown } | null | undefined): boolean {
+  return String(room?.Status ?? '').trim() === 'Available';
+}
+
+/** ข้อความสถานะที่แสดงแทนราคา — Booked เรียกว่า Sold ตามที่หน้าเว็บใช้ */
+export function statusInsteadOfPrice(room: { Status?: unknown } | null | undefined): string {
+  const st = String(room?.Status ?? '').trim();
+  return st === 'Booked' ? 'Sold' : st || PRICE_NOT_AVAILABLE;
+}
+
+/** ราคาที่จัดรูปแล้ว หรือสถานะแทนราคาเมื่อห้องไม่ว่าง */
+export function priceOrStatus(room: { Status?: unknown } | null | undefined, formatted: string): string {
+  return isPriceVisible(room) ? formatted : statusInsteadOfPrice(room);
 }
 
 /** ห้องนี้ตรงกับตัวเลือกฟิลเตอร์สถานะไหม — 'All' หรือค่าที่ไม่รู้จักถือว่าผ่านหมด ไม่กรองทิ้งเงียบๆ */

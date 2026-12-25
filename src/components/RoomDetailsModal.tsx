@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Room, RoomStatus } from '../types';
-import { BOOKING_FEE_LARGE, BOOKING_FEE_STANDARD, formatCurrency, formatDisplayPrice, getStatusColor, cn, getBookingFee, getRoomPrice, formatRoomType, isTwoBedroom, isSoldRoom, PRICE_NOT_AVAILABLE } from '../lib/utils';
+import { BOOKING_FEE_LARGE, BOOKING_FEE_STANDARD, formatCurrency, formatDisplayPrice, getStatusColor, cn, getBookingFee, getRoomPrice, formatRoomType, isTwoBedroom, isPriceVisible, statusInsteadOfPrice, selectedQuotaCode } from '../lib/utils';
 import { X, MapPin, Ruler, Eye, Tag, Calendar, User, Phone, CheckCircle2, Clock, Edit2, ChevronLeft, ChevronRight, FileText, Link2, Check } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { OtherProjectEditModal } from './OtherProjectEditModal';
@@ -313,7 +313,7 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
                   {linkCopied ? <Check size={14} /> : <Link2 size={14} />}
                 </button>
               )}
-              {isLoggedIn && mayQuote && (
+              {isLoggedIn && mayQuote && isAvailable && (
                 <button 
                   onClick={() => setShowQuotation(true)}
                   className="w-8 h-8 rounded-full border border-[#c9a84c]/30 text-[#c9a84c] hover:bg-[#c9a84c]/10 flex items-center justify-center transition-all bg-transparent shrink-0"
@@ -330,6 +330,22 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
               </button>
             </div>
             
+            {/* Unit Preview: ตำแหน่งห้อง — โครงการ / ตึก / ชั้น / ห้อง (ประเภท ขนาด ราคา ราคาต่อ ตร.ม. อยู่ในกล่องด้านล่าง) */}
+            <dl data-testid="unit-location" className="grid grid-cols-2 gap-x-3 gap-y-1 mb-3 text-[11px]">
+              {[
+                { k: bi('โครงการ', 'Project'), v: String(room.Project || '').replace(/^Project\s+/i, '') || '-' },
+                { k: bi('ตึก / อาคาร', 'Building / Tower'), v: room.Building || '-' },
+                { k: bi('ชั้น', 'Floor'), v: room.Floor || '-' },
+                { k: bi('เลขที่ห้อง', 'Unit'), v: room.Room || '-' },
+                ...(room.Quota ? [{ k: bi('ประเภทโควตา', 'Quota type'), v: room.Quota }] : []),
+              ].map((row) => (
+                <div key={row.k} className="flex justify-between gap-2 border-b border-slate-100 pb-1">
+                  <dt className="text-slate-400 font-bold uppercase tracking-wider text-[9px] self-center">{row.k}</dt>
+                  <dd className="font-bold text-slate-700 truncate">{row.v}</dd>
+                </div>
+              ))}
+            </dl>
+
             {(() => {
               if (isActualOtherProject) {
                 const b = String(room.Building || '').toUpperCase().trim();
@@ -351,24 +367,18 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
                     <div className="col-span-3 bg-slate-50 rounded-lg p-2.5 border border-slate-200">
                       <span className="block text-[9px] text-slate-400 font-black uppercase tracking-widest mb-1.5">{t('Price & Quota')}</span>
                       <div className="flex justify-between items-center text-xs font-bold w-full">
-                         {isSoldRoom(room) ? (
-                           // ห้องขายแล้ว: ไม่โชว์ราคาทั้งสามโควตา
-                           [
-                             { label: 'TC', color: 'text-blue-600' },
-                             { label: 'TQ', color: 'text-purple-600' },
-                             { label: 'FQ', color: 'text-amber-600' },
-                           ].map((p, i) => (
-                             <div key={p.label} className={`flex flex-col flex-1 ${i > 0 ? 'border-l border-slate-200 pl-3' : ''}`}>
-                               <span className={`${p.color} text-[9px] uppercase tracking-wider font-black mb-0.5`}>{p.label}</span>
-                               <span className="text-slate-400 font-display">{PRICE_NOT_AVAILABLE}</span>
-                             </div>
-                           ))
+                         {!isPriceVisible(room) ? (
+                           // ห้องที่ไม่ว่าง (จอง/รอชำระ/ขายแล้ว): ไม่โชว์ราคา แสดงสถานะแทน — กลับมาโชว์เองเมื่อห้องกลับเป็น Available
+                           <div data-testid="price-hidden" className="flex flex-col flex-1">
+                             <span className="text-slate-500 text-[9px] uppercase tracking-wider font-black mb-0.5">{t('Status')}</span>
+                             <span className="text-slate-700 font-display text-sm">{t(statusInsteadOfPrice(room))}</span>
+                           </div>
                          ) : isLoveitProject ? (
                            [
                              { label: 'TC', color: 'text-blue-600', val: room.PriceTC || room.Price },
                              { label: 'TQ', color: 'text-purple-600', val: room.PriceTQ || room.Price },
                              { label: 'FQ', color: 'text-amber-600', val: room.PriceFQ || room.Price }
-                           ].map((p, i) => (
+                           ].filter((p) => !selectedQuotaCode(room) || p.label === selectedQuotaCode(room)).map((p, i) => (
                              <div key={p.label} className={`flex flex-col flex-1 ${i > 0 ? 'border-l border-slate-200 pl-3' : ''}`}>
                                <span className={`${p.color} text-[9px] uppercase tracking-wider font-black mb-0.5`}>{p.label}</span>
                                <span className="text-slate-900 font-display">{formatDisplayPrice(p.val)}</span>
@@ -377,7 +387,7 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
                              </div>
                            ))
                          ) : hasQuotaPrices ? (
-                           quotaPrices.map((p, i) => (
+                           quotaPrices.filter((p) => !selectedQuotaCode(room) || p.label === selectedQuotaCode(room)).map((p, i) => (
                              <div key={p.label} className={`flex flex-col flex-1 ${i > 0 ? 'border-l border-slate-200 pl-3' : ''}`}>
                                <span className={`${p.color} text-[9px] uppercase tracking-wider font-black mb-0.5`}>
                                  {p.label}{activeQuota === p.label ? ' ●' : ''}
@@ -426,8 +436,8 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
                   <DetailBox label={t('Size')} value={`${room.Size} SQ.M`} />
                   <DetailBox label={t('View')} value={room.View} />
                   <DetailBox 
-                    label={room.Quota ? `Price ${room.Quota}` : "Price"} 
-                    value={isSoldRoom(room) ? PRICE_NOT_AVAILABLE : formatDisplayPrice(getRoomPrice(room))} 
+                    label={isPriceVisible(room) ? (room.Quota ? `Price ${room.Quota}` : "Price") : t('Status')} 
+                    value={isPriceVisible(room) ? formatDisplayPrice(getRoomPrice(room)) : statusInsteadOfPrice(room)} 
                     className="bg-emerald-50 border-emerald-100"
                   />
                 </div>

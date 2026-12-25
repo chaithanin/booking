@@ -150,7 +150,7 @@ export const UnitPopover: React.FC<{ room: Room | null; shape: PlanShape; onClos
           {room.View && <div className="flex justify-between"><span className="text-slate-500">View</span><span className="font-bold">{room.View}</span></div>}
           {room.Direction && <div className="flex justify-between"><span className="text-slate-500">Direction</span><span className="font-bold">{room.Direction}</span></div>}
           <div className="flex justify-between"><span className="text-slate-500">Quota</span><span className="font-bold">{room.Quota || '-'}</span></div>
-          <div className="flex justify-between"><span className="text-slate-500">Price</span><span className="font-black text-[#8a6d1d]">{price ? `${formatCurrency(price)} THB` : '-'}</span></div>
+          <div className="flex justify-between"><span className="text-slate-500">{status === 'AVAILABLE' ? 'Price' : 'Price status'}</span><span className="font-black text-[#8a6d1d]">{status !== 'AVAILABLE' ? (color?.label ?? '-') : price ? `${formatCurrency(price)} THB` : '-'}</span></div>
           <div className="flex gap-2 pt-2">
             <button onClick={() => onDetail?.(room)} className="flex-1 py-1.5 rounded-lg border border-slate-300 font-bold text-[11px] hover:bg-slate-50">View Detail</button>
             {canBook && status === 'AVAILABLE' && <button onClick={() => onBook?.(room)} className="flex-1 py-1.5 rounded-lg bg-[#c9a84c] text-black font-black text-[11px] hover:bg-[#b8963e]">Booking</button>}

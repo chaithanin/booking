@@ -71,6 +71,66 @@ describe("POST /api/users กับข้อมูลติดต่อ", () => 
   });
 });
 
+const full = { agencyName: "Blue Ocean", phone: "02-123-4567", email: "ops@blueocean.example" };
+
+describe("บัญชี Agency ต้องมีข้อมูลติดต่อครบ — POST", () => {
+  it("สร้าง Agency โดยไม่มีข้อมูลติดต่อ → 400 บอกช่องที่ขาด และไม่สร้างบัญชี", async () => {
+    const r = await call("POST", "/api/users", { id: "ag1", name: "Ag", password: "Initial-Pass-1", isAgency: true });
+    expect(r.status).toBe(400);
+    expect((await r.json()).error).toMatch(/Agency name, Telephone number, Email/);
+    expect(prisma.user.create).not.toHaveBeenCalled();
+  });
+  it("ขาดแค่บางช่อง → 400 บอกเฉพาะช่องที่ขาด", async () => {
+    const r = await call("POST", "/api/users", { id: "ag1", name: "Ag", password: "Initial-Pass-1", isAgency: true, agencyName: "Blue", phone: "02-123-4567" });
+    expect(r.status).toBe(400);
+    const msg = (await r.json()).error as string;
+    expect(msg).toContain("missing: Email");
+    expect(msg).not.toContain("missing: Agency name");
+  });
+  it("ช่องที่เป็นแค่ช่องว่างนับว่าไม่ได้กรอก", async () => {
+    expect((await call("POST", "/api/users", { id: "ag1", name: "Ag", password: "Initial-Pass-1", isAgency: true, ...full, phone: "   " })).status).toBe(400);
+  });
+  it("Agency ที่กรอกครบ → สร้างได้", async () => {
+    expect((await call("POST", "/api/users", { id: "ag1", name: "Ag", password: "Initial-Pass-1", isAgency: true, ...full })).status).toBe(201);
+  });
+  it("พนักงาน (ไม่ใช่ Agency) ไม่บังคับเหมือนเดิม", async () => {
+    expect((await call("POST", "/api/users", { id: "staff1", name: "Staff", password: "Initial-Pass-1" })).status).toBe(201);
+  });
+});
+
+describe("บัญชี Agency ต้องมีข้อมูลติดต่อครบ — PUT (แทนที่ทั้งชุด)", () => {
+  const legacy = { ...stored, id: "legacy", agencyName: null, phone: null, email: null }; // Agency เก่าที่ยังไม่มีข้อมูล
+  beforeEach(() => { vi.mocked(prisma.user.findMany).mockResolvedValue([stored, legacy] as any); });
+
+  it("เพิ่ม Agency ใหม่ที่ข้อมูลไม่ครบ → 400 ทั้งคำขอ ไม่เขียนอะไร", async () => {
+    const r = await call("PUT", "/api/users", { users: [{ id: "sunrise", name: "Sunrise", isAgency: true }, { id: "ag2", name: "New", isAgency: true, password: "Initial-Pass-1" }] });
+    expect(r.status).toBe(400);
+    expect((await r.json()).error).toMatch(/ag2/);
+    expect(prisma.user.update).not.toHaveBeenCalled();
+    expect(prisma.user.create).not.toHaveBeenCalled();
+  });
+  it("เปลี่ยนพนักงานเป็น Agency โดยไม่มีข้อมูลติดต่อ → 400", async () => {
+    vi.mocked(prisma.user.findMany).mockResolvedValue([{ ...stored, id: "staff", isAgency: false, agencyName: null, phone: null, email: null }] as any);
+    expect((await call("PUT", "/api/users", { users: [{ id: "staff", name: "Staff", isAgency: true }] })).status).toBe(400);
+  });
+  it("แก้ข้อมูลติดต่อของ Agency ให้ว่าง (ล้างช่อง) → 400", async () => {
+    expect((await call("PUT", "/api/users", { users: [{ id: "sunrise", name: "Sunrise", isAgency: true, phone: "" }] })).status).toBe(400);
+  });
+  it("Agency เก่าที่ยังไม่มีข้อมูลและไม่ได้ถูกแตะ ไม่ทำให้การบันทึกบัญชีอื่นล้ม", async () => {
+    const r = await call("PUT", "/api/users", { users: [{ id: "sunrise", name: "Sunrise 2", isAgency: true }, { id: "legacy", name: "Legacy", isAgency: true, agencyName: "", phone: "", email: "" }] });
+    expect(r.status).toBe(200);
+  });
+  it("แต่ถ้าแก้ Agency เก่านั้นแล้วกรอกไม่ครบ → 400 กรอกครบ → ผ่าน", async () => {
+    expect((await call("PUT", "/api/users", { users: [{ id: "legacy", name: "Legacy", isAgency: true, agencyName: "Blue" }] })).status).toBe(400);
+    expect((await call("PUT", "/api/users", { users: [{ id: "legacy", name: "Legacy", isAgency: true, ...full }] })).status).toBe(200);
+  });
+  it("Admin ที่ติดธง Agency ไม่ถูกบังคับ", async () => {
+    caller.isAdmin = true;
+    vi.mocked(prisma.user.findMany).mockResolvedValue([{ ...stored, id: "boss", isAdmin: true, isAgency: true, agencyName: null, phone: null, email: null }] as any);
+    expect((await call("PUT", "/api/users", { users: [{ id: "boss", name: "Boss", isAdmin: true, isAgency: true, agencyName: "x" }] })).status).toBe(200);
+  });
+});
+
 describe("GET /api/users — ข้อมูลติดต่อเป็นข้อมูลส่วนบุคคล", () => {
   it("ผู้ที่มี admin.users เห็นข้อมูลติดต่อ", async () => {
     const rows = (await (await call("GET", "/api/users")).json()).data;
@@ -101,7 +161,9 @@ describe("PUT /api/users (แทนที่ทั้งชุด) กับข�
     expect(data).not.toHaveProperty("email");
   });
   it("ส่งมา = อัปเดต, ส่งค่าว่าง = ล้างเป็น null", async () => {
-    const r = await call("PUT", "/api/users", { users: [{ id: "sunrise", name: "Sunrise", isAgency: true, agencyName: "New Name Co.", phone: "", email: "NEW@Sunrise.example" }] });
+    // บัญชีที่ไม่ใช่ Agency ล้างช่องได้ (Agency ต้องกรอกครบ ดูชุดทดสอบด้านล่าง)
+    vi.mocked(prisma.user.findMany).mockResolvedValue([{ ...stored, isAgency: false }] as any);
+    const r = await call("PUT", "/api/users", { users: [{ id: "sunrise", name: "Sunrise", isAgency: false, agencyName: "New Name Co.", phone: "", email: "NEW@Sunrise.example" }] });
     expect(r.status).toBe(200);
     expect(vi.mocked(prisma.user.update).mock.calls[0][0].data).toMatchObject({ agencyName: "New Name Co.", phone: null, email: "new@sunrise.example" });
   });

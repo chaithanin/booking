@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseContact } from './userContact';
+import { parseContact, missingAgencyContact, agencyContactError } from './userContact';
 
 describe('parseContact', () => {
   it('ไม่ส่งมา = ไม่แตะ (undefined), ว่าง/null = ล้างเป็น null', () => {
@@ -29,5 +29,24 @@ describe('parseContact', () => {
   it('จำกัดความยาวชื่อเอเจนซี่', () => {
     expect(parseContact({ agencyName: 'ก'.repeat(120) }).ok).toBe(true);
     expect(parseContact({ agencyName: 'ก'.repeat(121) }).ok).toBe(false);
+  });
+});
+
+describe('missingAgencyContact', () => {
+  const full = { agencyName: 'Sunrise Property', phone: '081-234-5678', email: 'ops@sunrise.example' };
+  it('Agency ที่กรอกครบ = ไม่ขาดอะไร', () => {
+    expect(missingAgencyContact({ isAgency: true, ...full })).toEqual([]);
+  });
+  it('Agency ขาดช่องไหนบอกช่องนั้น (ว่าง/ช่องว่าง/null/ไม่ส่ง นับว่าขาด)', () => {
+    expect(missingAgencyContact({ isAgency: true })).toEqual(['agencyName', 'phone', 'email']);
+    expect(missingAgencyContact({ isAgency: true, ...full, phone: '   ' })).toEqual(['phone']);
+    expect(missingAgencyContact({ isAgency: true, ...full, email: null })).toEqual(['email']);
+  });
+  it('ไม่ใช่ Agency หรือเป็น Admin = ไม่บังคับ', () => {
+    expect(missingAgencyContact({ isAgency: false })).toEqual([]);
+    expect(missingAgencyContact({ isAgency: true, isAdmin: true })).toEqual([]);
+  });
+  it('ข้อความ error บอกช่องที่ขาด', () => {
+    expect(agencyContactError(['phone', 'email'])).toContain('Telephone number, Email');
   });
 });

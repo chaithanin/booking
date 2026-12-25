@@ -11,7 +11,7 @@ import { SaleUser } from '../types';
 import { UserAvatar } from './UserAvatar';
 import { AvatarEditor } from './AvatarEditor';
 import { USER_GROUPS, countUserGroups, filterUsers, type UserGroupFilter } from '../lib/userGroups';
-import { parseContact, CONTACT_LIMITS } from '../lib/userContact';
+import { parseContact, CONTACT_LIMITS, missingAgencyContact, agencyContactError } from '../lib/userContact';
 import { useT } from '../i18n';
 import { functionDesc, templateDesc } from '../lib/permissionText';
 
@@ -226,6 +226,10 @@ export const UserPermissionManager: React.FC<UserPermissionManagerProps> = ({ on
   );
   const roleBadge = (u: SaleUser) => u.isAdmin ? 'bg-purple-100 text-purple-700' : u.isAgency ? 'bg-amber-100 text-amber-700' : 'bg-slate-200 text-slate-600';
 
+  // บัญชี Agency ต้องมีข้อมูลติดต่อครบ — ช่องที่ยังว่างขึ้นกรอบแดงระหว่างกรอก
+  const agencyRequired = !!acct.isAgency && !acct.isAdmin;
+  const missingNow = missingAgencyContact({ isAgency: acct.isAgency, isAdmin: acct.isAdmin, agencyName: acct.agencyName, phone: acct.phone, email: acct.email });
+
   /**
    * บันทึกบัญชี — API /api/users เป็นการแทนที่รายชื่อทั้งชุด ผู้ใช้ที่ไม่ได้ส่งไปจะถูกลบ
    * จึงต้องส่ง users ทั้งหมดเสมอ แล้วแทนที่เฉพาะคนที่แก้
@@ -239,6 +243,9 @@ export const UserPermissionManager: React.FC<UserPermissionManagerProps> = ({ on
     if (creating && users.some((u) => u.id.toLowerCase() === id)) { showToast('error', bi(`มีผู้ใช้ "${id}" อยู่แล้ว`, `User "${id}" already exists`)); return; }
     const contact = parseContact({ agencyName: acct.agencyName ?? '', phone: acct.phone ?? '', email: acct.email ?? '' });
     if (contact.ok === false) { showToast('error', contact.error); return; }
+    // บัญชี Agency ต้องกรอกชื่อเอเจนซี่ เบอร์โทร และอีเมลให้ครบ (เซิร์ฟเวอร์ตรวจซ้ำอีกชั้น)
+    const missing = missingAgencyContact({ isAgency: acct.isAgency, isAdmin: acct.isAdmin, ...contact.value });
+    if (missing.length) { showToast('error', agencyContactError(missing)); return; }
 
     setAcctSaving(true);
     try {
@@ -339,6 +346,7 @@ export const UserPermissionManager: React.FC<UserPermissionManagerProps> = ({ on
                     <div className="text-[10px] font-black uppercase text-slate-400 tracking-wider flex items-center gap-2 mt-0.5">
                       <span className="truncate max-w-[80px]">{user.id}</span>
                       <span className={`px-1.5 py-0.5 rounded ${roleBadge(user)}`}>{user.isAdmin ? 'Admin' : user.isAgency ? 'Agency' : 'Sale'}</span>
+                      {missingAgencyContact(user).length > 0 && <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 normal-case tracking-normal" title={bi('บัญชี Agency นี้ยังไม่มีข้อมูลติดต่อครบ — เปิดแล้วกรอกให้ครบ', 'This Agency account has incomplete contact details — open it and fill them in')}>{bi('ข้อมูลไม่ครบ', 'Incomplete')}</span>}
                     </div>
                   </div>
                 </button>
@@ -465,29 +473,31 @@ export const UserPermissionManager: React.FC<UserPermissionManagerProps> = ({ on
                     <div className="rounded-xl border border-slate-200 p-4 space-y-3">
                       <div>
                         <div className="text-[10px] font-black uppercase tracking-wider text-slate-400">{bi('ข้อมูลติดต่อ (เก็บไว้ในทะเบียนผู้ใช้)', 'Contact details (kept on the user record)')}</div>
-                        <div className="text-[11px] text-slate-500 mt-0.5">{bi('ไม่บังคับ — เห็นและแก้ได้เฉพาะผู้ดูแลผู้ใช้', 'Optional — visible and editable by user administrators only')}</div>
+                        <div className="text-[11px] text-slate-500 mt-0.5">{agencyRequired
+                          ? bi('บัญชี Agency ต้องกรอกครบทั้ง 3 ช่อง — เห็นและแก้ได้เฉพาะผู้ดูแลผู้ใช้', 'Required for Agency accounts (all 3 fields) — visible and editable by user administrators only')
+                          : bi('ไม่บังคับ — เห็นและแก้ได้เฉพาะผู้ดูแลผู้ใช้', 'Optional — visible and editable by user administrators only')}</div>
                       </div>
                       <div className="grid sm:grid-cols-2 gap-4">
                         <label className="flex flex-col gap-1.5 sm:col-span-2">
-                          <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">{bi('ชื่อเอเจนซี่ / บริษัท', 'Agency name')}</span>
+                          <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">{bi('ชื่อเอเจนซี่ / บริษัท', 'Agency name')}{agencyRequired && <span className="text-rose-500"> *</span>}</span>
                           <input type="text" value={acct.agencyName ?? ''} maxLength={CONTACT_LIMITS.agencyName} autoComplete="off"
-                            onChange={(e) => setAcct({ ...acct, agencyName: e.target.value })}
+                            required={agencyRequired} aria-invalid={agencyRequired && missingNow.includes('agencyName')} onChange={(e) => setAcct({ ...acct, agencyName: e.target.value })}
                             placeholder={bi('เช่น Sunrise Property Co., Ltd.', 'e.g. Sunrise Property Co., Ltd.')}
-                            className="h-10 px-3 rounded-lg border border-slate-200 text-sm font-bold outline-none focus:border-amber-400" />
+                            className={`h-10 px-3 rounded-lg border text-sm font-bold outline-none focus:border-amber-400 ${agencyRequired && missingNow.includes('agencyName') ? 'border-rose-300 bg-rose-50/40' : 'border-slate-200'}`} />
                         </label>
                         <label className="flex flex-col gap-1.5">
-                          <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">{bi('เบอร์โทรศัพท์', 'Telephone number')}</span>
+                          <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">{bi('เบอร์โทรศัพท์', 'Telephone number')}{agencyRequired && <span className="text-rose-500"> *</span>}</span>
                           <input type="tel" inputMode="tel" value={acct.phone ?? ''} maxLength={CONTACT_LIMITS.phone} autoComplete="off"
-                            onChange={(e) => setAcct({ ...acct, phone: e.target.value })}
+                            required={agencyRequired} aria-invalid={agencyRequired && missingNow.includes('phone')} onChange={(e) => setAcct({ ...acct, phone: e.target.value })}
                             placeholder="081-234-5678"
-                            className="h-10 px-3 rounded-lg border border-slate-200 text-sm font-bold outline-none focus:border-amber-400" />
+                            className={`h-10 px-3 rounded-lg border text-sm font-bold outline-none focus:border-amber-400 ${agencyRequired && missingNow.includes('phone') ? 'border-rose-300 bg-rose-50/40' : 'border-slate-200'}`} />
                         </label>
                         <label className="flex flex-col gap-1.5">
-                          <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">{bi('อีเมล', 'Email')}</span>
+                          <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">{bi('อีเมล', 'Email')}{agencyRequired && <span className="text-rose-500"> *</span>}</span>
                           <input type="email" inputMode="email" value={acct.email ?? ''} maxLength={CONTACT_LIMITS.email} autoComplete="off" autoCapitalize="none" spellCheck={false}
-                            onChange={(e) => setAcct({ ...acct, email: e.target.value })}
+                            required={agencyRequired} aria-invalid={agencyRequired && missingNow.includes('email')} onChange={(e) => setAcct({ ...acct, email: e.target.value })}
                             placeholder="name@company.com"
-                            className="h-10 px-3 rounded-lg border border-slate-200 text-sm font-bold outline-none focus:border-amber-400" />
+                            className={`h-10 px-3 rounded-lg border text-sm font-bold outline-none focus:border-amber-400 ${agencyRequired && missingNow.includes('email') ? 'border-rose-300 bg-rose-50/40' : 'border-slate-200'}`} />
                         </label>
                       </div>
                     </div>

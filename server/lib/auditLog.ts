@@ -28,6 +28,8 @@ export const AUDIT_ACTIONS = {
   "user.create": "สร้างผู้ใช้",
   "user.update": "แก้ไขผู้ใช้",
   "user.delete": "ลบผู้ใช้",
+  "user.suspend": "ระงับบัญชีเอเจนซี่",
+  "user.reactivate": "เปิดบัญชีเอเจนซี่คืน",
   "user.sync": "บันทึกรายชื่อผู้ใช้ทั้งชุด",
   "permission.update": "แก้ไขสิทธิ์ผู้ใช้",
   "permission.template": "จัดการ template สิทธิ์",

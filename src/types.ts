@@ -121,6 +121,9 @@ export interface SaleUser {
   isAgency?: boolean;
   /** Agency.code ของ Agency Care — ผูกบัญชีเอเจนซี่กับทะเบียนเอเจนซี่ (Admin เท่านั้นที่ตั้งได้) */
   agencyCode?: string | null;
+  /** ระงับบัญชีชั่วคราว (Admin เห็นเท่านั้น) — null = ใช้งานได้ */
+  suspendedAt?: string | null;
+  suspendReason?: string | null;
   /** รูปโปรไฟล์ (data URI) — ว่าง/ไม่มี = แสดงอักษรย่อชื่อ; รายชื่อผู้ใช้ทั้งหมดส่งมาให้เฉพาะผู้ดูแลผู้ใช้ */
   avatar?: string | null;
   /** ข้อมูลติดต่อสำหรับทะเบียนผู้ใช้ (ไม่บังคับ) — เซิร์ฟเวอร์ส่งให้เฉพาะผู้ดูแลผู้ใช้ */

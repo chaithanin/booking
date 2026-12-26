@@ -5,6 +5,7 @@ import { clientIp, loginIpLimiter, loginUserLimiter, secretIpLimiter } from "../
 import { actorOf, recordAudit } from "../lib/auditLog";
 import { hasSingleDeviceFlag, newSessionId, sessionStateCache } from "../lib/singleSession";
 import { buildAgencyEvent, loginEventId, recordAgencyActivity, type AgencyLoginEvent } from "../lib/agencyActivity";
+import { SUSPENDED_CODE, SUSPENDED_MESSAGE } from "../lib/suspension";
 import { parseAvatar } from "../lib/avatar";
 
 export const authRouter = Router();
@@ -44,6 +45,19 @@ authRouter.post("/api/auth/login", loginIpLimiter.guard(clientIp), async (req, r
     return res.status(401).json({ error: "Invalid username or password" });
   }
   loginUserLimiter.reset(userKey);
+
+  // บัญชีถูกระงับ: ตอบหลังตรวจรหัสผ่านแล้วเท่านั้น (คนที่เดารหัสผิดจะไม่รู้ว่าบัญชีถูกระงับ)
+  if (user.suspendedAt) {
+    void recordAudit({
+      action: "auth.login_failed",
+      outcome: "denied",
+      actor: { uid: user.id, name: user.name, isAdmin: user.isAdmin, isAgency: user.isAgency },
+      req,
+      summary: `บัญชีถูกระงับ (${user.id})`,
+      meta: { suspended: true },
+    });
+    return res.status(403).json({ error: SUSPENDED_MESSAGE, code: SUSPENDED_CODE });
+  }
 
   // อัปเกรดรหัสผ่านที่ยังเก็บด้วยต้นทุนแบบเก่า ทำตอนล็อกอินสำเร็จเพราะเป็นจังหวะเดียวที่มีรหัสจริงอยู่ในมือ
   if (needsRehash(user.passwordHash)) {

@@ -1865,7 +1865,7 @@ export default function App() {
   if (!saleUser) {
     return (
       <LoginPage
-        notice={sessionExpired ? (sessionNotice || t(SESSION_EXPIRED_MESSAGE)) : undefined}
+        notice={sessionExpired ? t(sessionNotice || SESSION_EXPIRED_MESSAGE) : undefined}
         onLogin={handleLoggedIn}
       />
     );
@@ -2931,7 +2931,7 @@ export default function App() {
                 className="h-full w-full bg-slate-50 overflow-hidden"
               >
                 {/* หน้าเดียวรวมบัญชีผู้ใช้กับสิทธิ์ — แท็บ Account โผล่เฉพาะคนที่มีสิทธิ์ admin.users */}
-                <UserPermissionManager canManageUsers={hasPermission("admin.users")} />
+                <UserPermissionManager canManageUsers={hasPermission("admin.users")} canSuspend={!!saleUser?.isAdmin} />
               </motion.div>
             ) : viewMode === "agency-permissions" ? (
               <motion.div

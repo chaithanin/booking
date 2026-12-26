@@ -19,6 +19,8 @@ export const AUDIT_ACTIONS_EN: Record<string, string> = {
   'user.create': 'Created a user',
   'user.update': 'Edited a user',
   'user.delete': 'Deleted a user',
+  'user.suspend': 'Suspended an agency account',
+  'user.reactivate': 'Reactivated an agency account',
   'user.sync': 'Saved the whole user list',
   'permission.update': 'Edited user permissions',
   'permission.template': 'Managed permission templates',

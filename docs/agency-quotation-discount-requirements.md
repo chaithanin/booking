@@ -109,8 +109,12 @@ Meta (FB · Messenger · IG · WhatsApp) ── แชตเข้า inbox ─�
 3. **Phase 3 – ติดตามกิจกรรม:** BK-08, AC-04 ถึง AC-07 (activity log, dashboard, รายงานรายเดือน)
     - BK-08: ส่ง `agency.login`, `agency.pricelist_downloaded`, `agency.quotation_issued`, `agency.quotation_downloaded`, `agency.discount_requested` ผ่านคิว webhook เดิม ออเดอร์ใช้ `booking.status_changed` เดิม (ดู [`agency-activity-events.md`](agency-activity-events.md))
     - BK-09: Booking ไม่มีแดชบอร์ดกิจกรรม รายงานอยู่ที่ Agency Care
-4. **Pilot กับเอเจนซี่ 3–5 ราย** พร้อมประชุมแนะนำ แล้วขยายทุกราย
-5. **คู่ขนาน – Meta:** ยืนยันธุรกิจกับ Meta ให้จบ → เชื่อม API → แก้ข้อความเพี้ยน → เปิด AC-08
+4. **ส่วนเพิ่ม 21 ธ.ค. 2026 (A, B, C)** — สเปกอยู่ในเอกสาร "Agency Care + Booking: ส่วนที่ยังขาดจาก requirement ประชุมเอเจนซี่"
+    - A (Agency Care): สรุปกิจกรรมเอเจนซี่ของเมื่อวาน 08:30 น. ทุกวัน
+    - B (Agency Care): รายงานรายเดือนเชิงมูลค่า — มูลค่าใบเสนอราคา ส่วนลดที่ขอ/อนุมัติ (บาท) อัตราใบเสนอราคา → จอง (ภายใน 30 วัน) มูลค่าการจอง จัดอันดับ และเทียบเดือนก่อน
+    - C (Booking): Admin ระงับ/เปิดบัญชีเอเจนซี่ชั่วคราว (`POST /api/users/:id/suspend` { reason } / `/reactivate`) — ล็อกอินไม่ได้ token เดิมใช้ไม่ได้ทันที (ด่าน `blockSuspendedAccounts`) ข้อมูลอื่นไม่ถูกแตะ · บันทึก audit `user.suspend` / `user.reactivate` · ส่ง `agency.account_suspended` / `agency.account_reactivated` และ `/agency-users` มี `status` + `suspendedAt` · Agency Care แสดงป้าย Suspended
+5. **Pilot กับเอเจนซี่ 3–5 ราย** พร้อมประชุมแนะนำ แล้วขยายทุกราย
+6. **คู่ขนาน – Meta:** ยืนยันธุรกิจกับ Meta ให้จบ → เชื่อม API → แก้ข้อความเพี้ยน → เปิด AC-08
 
 ## คำถามที่ยังต้องยืนยัน
 

@@ -77,6 +77,46 @@ export type AgencyActivityEvent =
   | QuotationDownloadedEvent
   | DiscountRequestedEvent;
 
+/**
+ * สถานะบัญชีเอเจนซี่ (C-07) — envelope เดียวกับกิจกรรม แต่ไม่ใช่ "กิจกรรม" ที่นับในรายงาน
+ * byUser = บัญชีเอเจนซี่ที่ถูกระงับ/เปิดคืน (ไม่ใช่ Admin ที่กด) · by = Admin ที่กด
+ */
+export type AgencyAccountEventType = "agency.account_suspended" | "agency.account_reactivated";
+export type AgencyAccountEvent = {
+  id: string;
+  type: AgencyAccountEventType;
+  version: 1;
+  source: string;
+  occurredAt: string;
+  agency: string;
+  byUser: { id: string; name: string; isAgency: true };
+  by: { id: string; name: string };
+  reason: string | null;
+};
+
+export const accountEventId = (type: AgencyAccountEventType, userId: string, ms: number) =>
+  `${type === "agency.account_suspended" ? "acsus" : "acreact"}:${userId}:${ms}`;
+
+export function buildAccountEvent(
+  type: AgencyAccountEventType,
+  account: AgencyActor,
+  by: { id: string; name: string },
+  reason: string | null,
+  occurredAt: Date = new Date(),
+): AgencyAccountEvent {
+  return {
+    id: accountEventId(type, account.uid, occurredAt.getTime()),
+    type,
+    version: 1,
+    source: WEBHOOK_SOURCE,
+    occurredAt: occurredAt.toISOString(),
+    agency: String(account.agencyCode || "").trim() || account.name,
+    byUser: { id: account.uid, name: account.name, isAgency: true },
+    by: { id: by.id, name: by.name },
+    reason,
+  };
+}
+
 export type DownloadFormat = "pdf" | "print";
 export const downloadFormat = (v: unknown): DownloadFormat => (v === "print" ? "print" : "pdf");
 
@@ -143,7 +183,7 @@ const isUniqueViolation = (e: unknown) => (e as { code?: string } | null)?.code 
  * id ซ้ำ (เช่น ส่ง quo:<เลขใบ> ซ้ำ) = มีในคิวอยู่แล้ว ข้ามเงียบ ๆ
  * บันทึก log หนึ่งบรรทัดเสมอ (แม้ยังไม่ได้ตั้งค่า webhook) เพื่อให้ย้อนดูเวลาได้จาก Cloud Logging
  */
-export async function recordAgencyActivity(event: AgencyActivityEvent): Promise<void> {
+export async function recordAgencyActivity(event: AgencyActivityEvent | AgencyAccountEvent): Promise<void> {
   try {
     console.log(JSON.stringify({ severity: "INFO", message: "agency activity", type: event.type, id: event.id, agency: event.agency, user: event.byUser.id }));
     const queued = await enqueueBookingEvent(prisma, event);

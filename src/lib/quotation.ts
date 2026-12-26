@@ -113,3 +113,23 @@ export const QUOTATION_UNAVAILABLE_CODE = 'UNIT_NOT_AVAILABLE_FOR_QUOTATION';
  * Reserved / Pending / Waiting Payment / Booked(ขายแล้ว) ออกใหม่ไม่ได้ — ใบเดิมและประวัติยังอยู่ครบ
  */
 export const canQuoteUnit = (status: unknown): boolean => String(status ?? '').trim() === 'Available';
+
+/** โลโก้ที่พิมพ์บนหัวใบเสนอราคา ตามชื่อโครงการของห้อง (ชื่อตรงกับข้อมูลห้อง/แท็บโครงการ) — ไม่รู้จักโครงการ = โลโก้บริษัท */
+export const QUOTATION_FALLBACK_LOGO = '/favicon.jpg';
+export const quotationLogoFor = (project?: string | null): string => {
+  const p = String(project ?? '').toUpperCase().trim();
+  if (!p) return QUOTATION_FALLBACK_LOGO;
+  if (p === 'PROJECT LOVEIT' || p === 'LOVEIT' || p === 'LOVE IT') return '/LOVE.jpg';
+  if (p.includes('LUMINA')) return '/LUMI.png';
+  if (p.includes('HARMONIA')) return '/hamologo.jpg';
+  if (p.includes('PRATUMNAK')) return '/CGP.jpg';
+  // ต้องมาก่อน PATTAYA: "THE CLOUD PATTAYA" มีคำว่า PATTAYA ด้วย
+  if (p.includes('CLOUD')) return '/TC.jpg';
+  if (p.includes('PATTAYA')) return '/CGT.jpg'; // City Garden Pattaya ใช้โลโก้ชุดเดียวกับ Tower (เหมือนแท็บโครงการ)
+  if (p.includes('TOWER')) return '/CGT.jpg';
+  if (p.includes('OLYMPUS')) return '/OPL.jpg';
+  if (p.includes('MARINA')) return '/MGB.png';
+  if (p.includes('PARADISE')) return '/Paradise.svg';
+  if (p.includes('TROPICANA')) return '/Tropicana.png';
+  return QUOTATION_FALLBACK_LOGO;
+};

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_DISCOUNT, agencyQuotationAction, applyDiscount, approvedDiscountOf, canIssueFromRequest, clampDiscount, isQuotationFormValid, parseDiscountFromRemark, quotaCode, requestedDiscountOf, sameCustomerName, usedQuotationNoOf } from './quotation';
+import { MAX_DISCOUNT, agencyQuotationAction, applyDiscount, approvedDiscountOf, canIssueFromRequest, clampDiscount, isQuotationFormValid, parseDiscountFromRemark, quotaCode, requestedDiscountOf, sameCustomerName, usedQuotationNoOf, quotationLogoFor, QUOTATION_FALLBACK_LOGO } from './quotation';
 
 describe('quotation discount', () => {
   it('clamps discount to 0..100,000 and rounds', () => {
@@ -83,5 +83,38 @@ describe('discount requests (BK-06, BK-07)', () => {
   it('compares customer names ignoring case and extra spaces', () => {
     expect(sameCustomerName('  John   Smith ', 'john smith')).toBe(true);
     expect(sameCustomerName('John', 'Jane')).toBe(false);
+  });
+});
+
+describe('quotationLogoFor', () => {
+  // ชื่อโครงการตามที่ใช้จริงในข้อมูลห้อง / แท็บโครงการ
+  const cases: [string, string][] = [
+    ['Project LOVEIT', '/LOVE.jpg'],
+    ['Project LUMINA', '/LUMI.png'],
+    ['MARINA GOLDEN BAY VICTORIA', '/MGB.png'],
+    ['OLYMPUS CITY GARDEN', '/OPL.jpg'],
+    ['HARMONIA CITY GARDEN', '/hamologo.jpg'],
+    ['CITY GARDEN TOWER', '/CGT.jpg'],
+    ['CITY GARDEN PATTAYA', '/CGT.jpg'],
+    ['CITY GARDEN PRATUMNAK', '/CGP.jpg'],
+    ['PARADISE OCEAN VIEW', '/Paradise.svg'],
+    ['THE CLOUD PATTAYA', '/TC.jpg'],
+    ['CITY GARDEN TROPICANA', '/Tropicana.png'],
+  ];
+  it.each(cases)('%s → %s', (project, logo) => {
+    expect(quotationLogoFor(project)).toBe(logo);
+  });
+  it('The Cloud Pattaya ไม่ได้โลโก้ของ City Garden (ชื่อมีคำว่า PATTAYA)', () => {
+    expect(quotationLogoFor('THE CLOUD PATTAYA')).not.toBe(quotationLogoFor('CITY GARDEN PATTAYA'));
+  });
+  it('ทุกโลโก้มีไฟล์จริงใน public/', async () => {
+    const { existsSync } = await import('node:fs');
+    for (const [, logo] of cases) expect(existsSync(`public${logo}`), logo).toBe(true);
+    expect(existsSync(`public${QUOTATION_FALLBACK_LOGO}`)).toBe(true);
+  });
+  it('ไม่รู้จัก/ว่าง = โลโก้บริษัท', () => {
+    expect(quotationLogoFor('')).toBe(QUOTATION_FALLBACK_LOGO);
+    expect(quotationLogoFor(undefined)).toBe(QUOTATION_FALLBACK_LOGO);
+    expect(quotationLogoFor('Some Other Project')).toBe(QUOTATION_FALLBACK_LOGO);
   });
 });

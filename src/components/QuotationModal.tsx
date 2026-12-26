@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { QuotationRequest, Room, SaleUser } from '../types';
 import { X, Printer, Save, Send, Share2, Copy, Check, Download, Mail, MessageCircle, FileText, Globe } from 'lucide-react';
 import { BOOKING_FEE_STANDARD, formatCurrency, formatDisplayPrice, getBookingFee, getRoomPrice } from '../lib/utils';
-import { MAX_DISCOUNT, QUOTATION_UNAVAILABLE_MESSAGE, agencyQuotationAction, applyDiscount, clampDiscount, isQuotationFormValid, parseDiscountFromRemark } from '../lib/quotation';
+import { MAX_DISCOUNT, QUOTATION_UNAVAILABLE_MESSAGE, agencyQuotationAction, applyDiscount, clampDiscount, isQuotationFormValid, parseDiscountFromRemark, quotationLogoFor } from '../lib/quotation';
 import { getFloorPlanUrl } from '../lib/utils';
 import { getRoomPreview } from './RoomDetailsModal';
 import { saveQuotation, checkQuotationExists, checkRoomStatusInMango, QuotationData, MangoRoomStatus } from '../services/api';
@@ -31,8 +31,6 @@ interface QuotationModalProps {
 }
 
 /** ช่องค้นหาเอเจนซี่จากทะเบียน Agency Care (ผ่าน /api/agencies/search) — พิมพ์รหัสหรือชื่อแล้วเลือกจากรายการ */
-const PROMO_DEFAULT_TH = 'แถมฟรี เฟอร์นิเจอร์ตกแต่งครบชุด + เครื่องปรับอากาศ + ฟรีค่าใช้จ่ายวันโอน';
-const PROMO_DEFAULT_EN = 'Free full furniture package + air conditioning + free transfer-day fees';
 
 const AgencySearchInput: React.FC<{ value: string; onChange: (name: string, code: string) => void; disabled?: boolean }> = ({ value, onChange, disabled }) => {
   const { bi } = useT();
@@ -109,8 +107,6 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
   
   // Template Customization Options
   const [includeFloorPlan, setIncludeFloorPlan] = useState(true);
-  const [includePromotions, setIncludePromotions] = useState(true);
-  const [promoDetails, setPromoDetails] = useState(() => (lang === 'en' ? PROMO_DEFAULT_EN : PROMO_DEFAULT_TH));
   const [copiedLink, setCopiedLink] = useState(false);
 
   const [isSaving, setIsSaving] = useState(false);
@@ -423,7 +419,7 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
   const roomPlanImage = activeRoom ? (roomPlanSrc || getRoomPreview(activeRoom)) : undefined;
 
   const displayImages: { title: string; src: string }[] = [];
-  const activeProjStr = String(manualProject || activeRoom?.Project || '').toUpperCase().trim();
+  const activeProjStr = String(currentProjectName || '').toUpperCase().trim();
 
   if (includeFloorPlan) {
     if (activeProjStr.includes('HARMONIA')) {
@@ -715,26 +711,7 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
                 <input type="checkbox" checked={includeFloorPlan} onChange={e => setIncludeFloorPlan(e.target.checked)} className="rounded text-slate-900" />
                 <span>{bi('แนบผังห้อง (Floor Plan)', 'Attach floor plan')}</span>
               </label>
-              {!saleUser?.isAgency && (
-              <label className="flex items-center gap-2 cursor-pointer font-medium">
-                <input type="checkbox" checked={includePromotions} onChange={e => setIncludePromotions(e.target.checked)} className="rounded text-slate-900" />
-                <span>{bi('แสดงโปรโมชันและของแถม', 'Show promotions & gifts')}</span>
-              </label>
-            )}
             </div>
-
-            {!saleUser?.isAgency && includePromotions && (
-              <div>
-                <label className="block text-[10px] font-bold text-slate-500 mb-1">{bi('รายละเอียดโปรโมชัน', 'Promotion details')}</label>
-                <input
-                  type="text"
-                  className="w-full border p-1.5 rounded text-xs bg-white"
-                  value={promoDetails}
-                  onChange={e => setPromoDetails(e.target.value)}
-                  placeholder={bi('เช่น แถมฟรีเฟอร์นิเจอร์ + ฟรีโอน', 'e.g. free furniture + free transfer')}
-                />
-              </div>
-            )}
           </div>
 
           {/* Quick Share Buttons */}
@@ -842,24 +819,7 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
           {/* Header */}
           <div className="flex justify-between items-start mb-6">
             <div className="w-[200px]">
-              {(() => {
-                const p = String(manualProject || '').toUpperCase().trim();
-                let logoSrc = null;
-                if (p === 'PROJECT LOVEIT' || p === 'LOVEIT' || p === 'LOVE IT') logoSrc = '/LOVE.jpg';
-                else if (p === 'PROJECT LUMINA' || p === 'LUMINA') logoSrc = '/LUMI.png';
-                else if (p.includes('HARMONIA')) logoSrc = '/hamologo.jpg';
-                else if (p.includes('PRATUMNAK')) logoSrc = '/CGP.jpg';
-                else if (p.includes('CITY GARDEN PATTAYA') || p.includes('PATTAYA')) logoSrc = '/CGT.jpg';
-                else if (p.includes('CITY GARDEN TOWER') || p.includes('TOWER')) logoSrc = '/CGT.jpg';
-                else if (p.includes('OLYMPUS') || p.includes('OPL')) logoSrc = '/OPL.jpg';
-                else if (p.includes('THE CLOUD') || p.includes('TC')) logoSrc = '/TC.jpg';
-                else logoSrc = '/favicon.jpg'; // fallback to global logo
-
-                if (logoSrc) {
-                  return <img src={logoSrc} alt={manualProject} className="h-[50px] object-contain mb-1" />;
-                }
-                return <div className="text-xl font-display font-black text-[#c9a84c] mb-1">{manualProject || 'Quotation'}</div>;
-              })()}
+              <img src={quotationLogoFor(currentProjectName)} alt={currentProjectName} className="h-[50px] object-contain mb-1" />
             </div>
             <div className="text-right">
               <h1 className="text-2xl font-black mb-1">{bi("QUOTATION / ใบเสนอราคา")}</h1>
@@ -913,7 +873,7 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
             <div className="flex-1 text-[13px]">
               <div className="grid grid-cols-[200px_1fr] gap-1.5 mb-1">
                 <div className="font-bold uppercase">{bi("Project / โครงการ:")}</div>
-                <div>{activeRoom?.Project || manualProject}</div>
+                <div>{currentProjectName}</div>
               </div>
               <div className="grid grid-cols-[200px_1fr] gap-1.5 mb-1">
                 <div className="font-bold uppercase">{bi("Unit / ยูนิต:")}</div>
@@ -1026,19 +986,6 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
               </div>
             </div>
           </div>
-
-          {/* Promotions & Gifts Box */}
-          {includePromotions && promoDetails && (
-            <div className="mt-2 mb-1.5 p-2 border border-amber-300 bg-amber-50/90 rounded text-slate-800">
-              <div className="flex items-center gap-1.5 text-[11px] font-bold text-amber-900 uppercase tracking-tight">
-                <span>🎁</span>
-                <span>{bi("SPECIAL PROMOTIONS & PRIVILEGES / โปรโมชันพิเศษและของแถม :")}</span>
-              </div>
-              <div className="text-[10.5px] font-semibold text-slate-700 mt-0.5 whitespace-pre-wrap pl-4">
-                {promoDetails}
-              </div>
-            </div>
-          )}
 
           {/* Attachment Images: Floor Plan + Room Plan in one frame */}
           {displayImages.length > 0 && (

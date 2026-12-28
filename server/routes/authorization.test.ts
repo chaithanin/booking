@@ -32,6 +32,7 @@ const INNER_CHECK: Record<string, string> = {
   "POST /api/project/select": "ตรวจว่า agency_id เป็นของผู้เรียกเองด้วย mayReadAgency",
   "POST /api/activity/pricelist-download": "requireAuth + บันทึกกิจกรรมของผู้เรียกเองเท่านั้น (agencyActor จากฐานข้อมูลสด) ไม่แก้ข้อมูลในระบบ แค่ใส่คิวส่ง Agency Care",
   "POST /api/activity/quotation-download": "requireAuth + ใบเสนอราคาต้องเป็นของเอเจนซี่ผู้เรียกเอง ไม่แก้ข้อมูลในระบบ แค่ใส่คิวส่ง Agency Care",
+  "POST /api/sales-support-requests": "requireAuth + บัญชีเอเจนซี่ล้วนตามฐานข้อมูลสด (agencyActor) ห้องต้องมีอยู่และ Available ราคาอ่านจากฐานข้อมูล จำกัดอัตรา ไม่แก้ข้อมูลในระบบ แค่ใส่คิวส่ง Agency Care",
   "POST /api/integrations/agency-care/discount-decisions": "ไม่ใช่ผู้ใช้ — ยืนยันด้วยลายเซ็น HMAC ของ Agency Care (secret เดียวกับ webhook) + timestamp ±5 นาที, 503 ถ้ายังไม่ตั้ง secret",
   "POST /api/audit/download": "requireAuth + บันทึกกิจกรรมของผู้เรียกเองเท่านั้น (ผู้กระทำมาจาก token) ไม่แก้ข้อมูลธุรกิจ แค่เพิ่มแถว audit ของตัวเอง จำกัด 60 ครั้ง/นาที/บัญชี",
   "POST /api/sso/agency-care/ticket": "ออกตั๋วให้ตัวผู้เรียกเองเท่านั้น (sub = uid ที่ล็อกอิน) ต้องเป็นบัญชีเอเจนซี่ที่ผูก agencyCode ตามฐานข้อมูลสด ไม่เขียนข้อมูล ปิดอยู่จนกว่าจะตั้งคีย์",

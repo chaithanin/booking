@@ -69,6 +69,7 @@ describe("agency activity events (BK-08)", () => {
       "agency.pricelist_downloaded",
       "agency.quotation_downloaded",
       "agency.quotation_issued",
+      "agency.sales_support_requested",
     ]);
   });
 

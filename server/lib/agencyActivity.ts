@@ -1,6 +1,7 @@
 import type { Room as DbRoom } from "@prisma/client";
 import { prisma } from "../db";
 import { quotaCode } from "../../src/lib/quotation";
+import type { SalesSupportTopic } from "../../src/lib/salesSupport";
 import { WEBHOOK_SOURCE, enqueueBookingEvent, priceForQuota, scheduleDelivery } from "./webhooks";
 
 /**
@@ -19,7 +20,8 @@ export type AgencyActivityType =
   | "agency.pricelist_downloaded"
   | "agency.quotation_issued"
   | "agency.quotation_downloaded"
-  | "agency.discount_requested";
+  | "agency.discount_requested"
+  | "agency.sales_support_requested";
 
 export const AGENCY_ACTIVITY_TYPES: readonly AgencyActivityType[] = [
   "agency.login",
@@ -27,6 +29,7 @@ export const AGENCY_ACTIVITY_TYPES: readonly AgencyActivityType[] = [
   "agency.quotation_issued",
   "agency.quotation_downloaded",
   "agency.discount_requested",
+  "agency.sales_support_requested",
 ];
 
 export type AgencyActor = { uid: string; name: string; agencyCode?: string | null };
@@ -70,12 +73,32 @@ export type DiscountRequestedEvent = Envelope<"agency.discount_requested"> & {
   customerName: string;
 };
 
+/** เอเจนซี่กด "Request sales support" ที่ห้อง (ลูกค้าพร้อมซื้อ / ขอส่วนลดเพิ่ม / อื่น ๆ) → Agency Care สร้างงานให้เซลส์และผู้จัดการ */
+export type { SalesSupportTopic };
+export type SalesSupportRequestedEvent = Envelope<"agency.sales_support_requested"> & {
+  requestId: string;
+  topic: SalesSupportTopic;
+  project: string;
+  building: string;
+  floor: string;
+  room: string;
+  /** รหัสโควตา FQ / TQ / TC ที่เอเจนซี่เลือก ("" = ไม่ได้เลือก) */
+  quota: string;
+  /** ราคาห้องตามโควตา ณ ตอนกด (จากฐานข้อมูล ไม่เชื่อค่าจากหน้าเว็บ) */
+  price: number;
+  /** ส่วนลดที่อยากได้ (บาท) 0 = ไม่ระบุ */
+  requestedDiscount: number;
+  customerName: string;
+  message: string;
+};
+
 export type AgencyActivityEvent =
   | AgencyLoginEvent
   | PricelistDownloadedEvent
   | QuotationIssuedEvent
   | QuotationDownloadedEvent
-  | DiscountRequestedEvent;
+  | DiscountRequestedEvent
+  | SalesSupportRequestedEvent;
 
 export type DownloadFormat = "pdf" | "print";
 export const downloadFormat = (v: unknown): DownloadFormat => (v === "print" ? "print" : "pdf");
@@ -86,6 +109,7 @@ export const pricelistEventId = (userId: string, ms: number) => `pl:${userId}:${
 export const quotationIssuedEventId = (quotationNo: string) => `quo:${quotationNo}`;
 export const quotationDownloadedEventId = (quotationNo: string, ms: number) => `quodl:${quotationNo}:${ms}`;
 export const discountRequestedEventId = (requestId: string) => `qreq:${requestId}`;
+export const salesSupportEventId = (requestId: string) => `ssr:${requestId}`;
 
 /** เลขใบเสนอราคาเก็บแบบ "No. XXX" — รับได้ทั้งมีและไม่มีคำนำหน้า */
 export const quotationNoCandidates = (raw: string): string[] => {

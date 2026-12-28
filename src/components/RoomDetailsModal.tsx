@@ -8,6 +8,7 @@ import { apiFetch } from '../lib/apiClient';
 import { useT } from '../i18n';
 import { QuotationModal } from './QuotationModal';
 import { UnitPlans } from './UnitPlans';
+import { SalesSupportRequest } from './SalesSupportRequest';
 
 interface RoomDetailsModalProps {
   room: Room | null;
@@ -23,6 +24,8 @@ interface RoomDetailsModalProps {
   canEditImages?: boolean;   // room.images
   canQuote?: boolean;        // quotation.create
   canDiscount?: boolean;     // quotation.discount
+  /** บัญชีเอเจนซี่ล้วน — แสดงปุ่ม Request sales support / Marketing Materials ที่ท้ายหน้า */
+  isAgency?: boolean;
 }
 import { getHardcodedImages, getRoomPreview } from '../lib/roomImages';
 import { logDownload } from '../services/activity';
@@ -40,7 +43,8 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
   isOtherProject = false,
   canEditImages,
   canQuote,
-  canDiscount
+  canDiscount,
+  isAgency = false
 }) => {
   const { t, bi } = useT();
   const [customerName, setCustomerName] = React.useState('');
@@ -545,6 +549,8 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
                       </button>
                     )}
                   </div>
+
+                  {isLoggedIn && isAgency && !isLobby && <SalesSupportRequest room={room} />}
 
                   <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 text-center">
                     <p className="text-[10px] text-slate-400 font-black uppercase tracking-widest mb-1">Online Reservation Notice</p>

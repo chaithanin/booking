@@ -9,6 +9,7 @@ import { roomAdminRouter } from "./routes/roomAdmin";
 import { usersRouter } from "./routes/users";
 import { agencyRouter } from "./routes/agency";
 import { quotationsRouter } from "./routes/quotations";
+import { salesSupportRouter } from "./routes/salesSupport";
 import { miscRouter } from "./routes/misc";
 import { errorHandler, requestLogger } from "./lib/logging";
 import { localizeResponses } from "./lib/lang";
@@ -92,6 +93,7 @@ async function startServer() {
   app.use(integrationRouter);
   app.use(ssoRouter);
   app.use(activityRouter);
+  app.use(salesSupportRouter);
   app.use(auditRouter);
   app.use(discountDecisionsRouter);
 

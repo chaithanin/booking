@@ -14,6 +14,7 @@ export const AUDIT_ACTIONS = {
   "auth.login_failed": "เข้าสู่ระบบไม่สำเร็จ",
   "auth.password_changed": "เปลี่ยนรหัสผ่านตัวเอง",
   "auth.sso_ticket": "ขอเข้า Agency Care (SSO)",
+  "agency.sales_support_requested": "ขอ Sales Support ที่ห้อง (เอเจนซี่)",
   "quotation.create": "ออกใบเสนอราคา",
   "quotation.request": "ขออนุมัติใบเสนอราคา/ส่วนลด",
   "quotation.decision": "อนุมัติ/ปฏิเสธคำขอ",

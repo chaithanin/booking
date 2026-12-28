@@ -21,6 +21,10 @@ describe('resolveUnitPlans — แปลนชั้น + Master Plan ที่�
     expect(h('7').masterPlanUrl).toBe('/HamoMain.jpg');
     expect(harmoniaFloorPlanUrl(undefined)).toBe('/Hamo3.jpg');
   });
+  it('Olympus: มี Master Plan ฝังในระบบ (ผังโครงการแสดงชื่ออาคารทั้ง 6)', () => {
+    const p = resolveUnitPlans(room({ Project: 'OLYMPUS', Building: 'APOLLO', Floor: '5' }), null);
+    expect(strip(p.masterPlanUrl)).toBe('/OLYMPUS/MasterPlan.webp');
+  });
   it('Lumina: ภาพเดียวเป็นทั้งผังโครงการและแปลนที่ตั้ง → แสดงครั้งเดียวเป็น Master Plan', () => {
     const p = resolveUnitPlans(room({ Project: 'Project LUMINA', Building: '', Floor: '' }), null);
     expect(strip(p.masterPlanUrl)).toBe('/LUMINA/Lumina.jpg');

@@ -121,3 +121,14 @@ describe('RoomDetailsModal — แปลนชั้นของห้อง + M
     expect(render(room({ Project: 'Project LOVEIT', Building: 'A', Floor: '2', Room: 'A203', Status: 'Booked' }))).toContain('data-testid="unit-floor-plan"');
   });
 });
+
+describe('RoomDetailsModal — รูปโครงการ', () => {
+  it('Love it: แสดงแถบรูปโครงการ 20 รูป', () => {
+    const html = render(room({ Project: 'Project LOVEIT', Building: 'A', Floor: '2', Room: 'A203' }));
+    expect(html).toContain('data-testid="project-gallery"');
+    expect((html.match(/\/LOVEIT-GALLERY\//g) ?? []).length).toBe(20);
+  });
+  it('โครงการที่ยังไม่มีชุดรูป: ไม่แสดงส่วนนี้', () => {
+    expect(render(room({ Project: 'CITY GARDEN PATTAYA', Floor: '6', Room: '601' }))).not.toContain('data-testid="project-gallery"');
+  });
+});

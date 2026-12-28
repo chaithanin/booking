@@ -82,7 +82,9 @@ import { UserPermissionManager } from "./components/UserPermissionManager";
 import { UserPermissionConfig, filterRoomsByUserPermission, getUserPermissionsFromFirebase, isReadOnlyConfig } from "./services/userPermission";
 import { ProjectDashboardModal } from "./components/ProjectDashboardModal";
 import { StartingPrices } from "./components/StartingPrices";
-import { visibleStartingPrices } from "./lib/startingPrices";
+import { RoomFilterButton, RoomFilterSummary } from "./components/RoomFilterPanel";
+import { EMPTY_FILTERS, applyRoomFilters, isEmptyFilters, mergeFilters, parseSmartQuery, type RoomFilters } from "./lib/roomFilters";
+import { visibleStartingPrices, STARTING_PRICES, type StartingPrice } from "./lib/startingPrices";
 import {
   getAssignedProjectsForAgency,
   syncAgencyPermissionsFromFirebase,
@@ -1104,9 +1106,8 @@ export default function App() {
   const roomParam = searchParams.get('room') ?? '';
   const projectParam = searchParams.get('project') ?? '';
   const [globalSearchTerm, setGlobalSearchTerm] = useState("");
-  const [filterPriceRange, setFilterPriceRange] = useState("All");
-  const [filterType, setFilterType] = useState("All");
-  const [filterQuota, setFilterQuota] = useState("All");
+  /** ตัวกรองราคา/ชนิดห้อง/โควตา/ขนาด — ใช้ร่วมกันทั้งแถบบนจอใหญ่และแผงตัวกรองบนมือถือ (lib/roomFilters) */
+  const [filters, setFilters] = useState<RoomFilters>(EMPTY_FILTERS);
   const [filterStatus, setFilterStatus] = useState("All");
   const [isLoading, setIsLoading] = useState(true);
   const [previewInfo, setPreviewInfo] = useState<{
@@ -1553,16 +1554,20 @@ export default function App() {
     return floors;
   }, [visibleRooms, selectedBuilding, activeProject]);
 
+  /** คำค้นที่พิมพ์ → ข้อความค้นหา + ตัวกรองที่ระบบเข้าใจเอง ("2 bed under 4m foreign") */
+  const smartQuery = useMemo(() => parseSmartQuery(globalSearchTerm), [globalSearchTerm]);
+  const effectiveFilters = useMemo(() => mergeFilters(filters, smartQuery.filters), [filters, smartQuery]);
+  const hasRefineFilters = !isEmptyFilters(effectiveFilters) || filterStatus !== "All";
+
   const filteredRooms = useMemo(() => {
     let result = visibleRooms;
 
-    if (globalSearchTerm.trim()) {
-      // ค้นหาข้ามตัวกรองอื่นทั้งหมด (โครงการ ตึก ชั้น ชนิดห้อง) เพื่อให้พิมพ์เลขห้องแล้วเจอเสมอ
+    if (smartQuery.text) {
+      // ค้นหาข้ามแท็บโครงการ ตึก ชั้น เพื่อให้พิมพ์เลขห้องแล้วเจอเสมอ
       // ตัวจับคู่อยู่ใน lib/roomSearch — รู้จักทั้งรหัสห้อง ตึก+รหัสห้อง ชื่อแบบห้อง และจำนวนห้องนอน
-      return filterRoomsBySearch(result, globalSearchTerm);
-    }
-
-    if (activeProject === "ALL") {
+      // ตัวกรองราคา/ชนิด/โควตา/ขนาด/สถานะที่เปิดไว้ยังใช้ร่วมกับคำค้นได้ (ดูท้ายฟังก์ชัน)
+      result = filterRoomsBySearch(result, smartQuery.text);
+    } else if (activeProject === "ALL") {
       result = result.filter(r => getProjectType(r) !== "lumina");
       if (selectedBuilding !== "ALL") {
          result = result.filter(r => {
@@ -1632,44 +1637,17 @@ export default function App() {
       });
     }
 
-    // ตัวกรองชนิดห้องดูที่จำนวนห้องนอน ไม่ใช่ตัวอักษรในชื่อแบบห้อง
-    // เพราะ LOVEIT เปลี่ยนชื่อแบบห้องเป็นชื่อตามแผ่น ("A · TYPE 009") ชื่อจึงไม่มีคำว่า studio/bed แล้ว
-    if (filterType !== "All") {
-      result = result.filter((r) => matchesBedroomFilter(r, filterType));
-    }
-
-    if (filterQuota !== "All") {
-      result = result.filter((r) => {
-        const quotaMatch = String(r.Quota || "").toLowerCase();
-        switch (filterQuota) {
-          case "Foreign": return quotaMatch.includes("foreign") || quotaMatch.includes("fq");
-          case "Thai": return quotaMatch.includes("thai") || quotaMatch.includes("tc") || quotaMatch.includes("tq");
-          default: return true;
-        }
-      });
-    }
+    // ตัวกรองชนิดห้องดูที่จำนวนห้องนอน ไม่ใช่ตัวอักษรในชื่อแบบห้อง (LOVEIT ชื่อแบบห้องเป็น "A · TYPE 009")
+    // ราคา/ชนิด/โควตา/ขนาด อยู่ใน lib/roomFilters (มีเทส)
+    result = applyRoomFilters(result, effectiveFilters);
 
     if (filterStatus !== "All") {
       // ตารางแปลงตัวเลือก → สถานะจริงอยู่ที่ STATUS_FILTERS ใน lib/utils (มีเทสคุมว่าตรงกับ ROOM_STATUSES)
       result = result.filter((r) => matchesStatusFilter(r.Status, filterStatus));
     }
 
-    if (filterPriceRange !== "All") {
-      result = result.filter((r) => {
-        // ห้องที่ไม่ว่างไม่มีราคาให้เทียบ (ซ่อนไว้ / เซิร์ฟเวอร์ไม่ส่งมา) — ไม่ให้ไปติดกลุ่ม "< 2.5M" เพราะราคาเป็น 0
-        if (!isPriceVisible(r)) return false;
-        const price = getRoomPrice(r);
-        if (filterPriceRange === "< 2.5M") return price < 2500000;
-        if (filterPriceRange === "2.5M - 3M") return price >= 2500000 && price < 3000000;
-        if (filterPriceRange === "3M - 4M") return price >= 3000000 && price < 4000000;
-        if (filterPriceRange === "4M - 5M") return price >= 4000000 && price < 5000000;
-        if (filterPriceRange === "> 5M") return price >= 5000000;
-        return true;
-      });
-    }
-
     return result;
-  }, [visibleRooms, activeProject, selectedBuilding, selectedFloor, selectedFloorRange, filterType, filterQuota, filterStatus, filterPriceRange, globalSearchTerm]);
+  }, [visibleRooms, activeProject, selectedBuilding, selectedFloor, selectedFloorRange, effectiveFilters, filterStatus, smartQuery]);
 
   /**
    * ผลค้นหาคร่อมหลายโครงการไหม
@@ -1678,9 +1656,9 @@ export default function App() {
    * แต่ถ้าผลลัพธ์มาจากหลายโครงการแล้วยังไม่บอกชื่อโครงการ จะอ่านไม่ออกว่าห้องไหนของใคร
    */
   const searchSpansProjects = useMemo(() => {
-    if (!globalSearchTerm.trim()) return false;
+    if (!smartQuery.text) return false;
     return new Set(filteredRooms.map((r) => String(r.Project || "").toUpperCase().trim())).size > 1;
-  }, [filteredRooms, globalSearchTerm]);
+  }, [filteredRooms, smartQuery]);
 
   const isMarinaTab = activeProject === "other" && selectedFloor === MARINA_PROJECT_NAME;
   /** โครงการที่รายงานราคา (Price by Floor / Price List) ใช้กับหน้าที่เปิดอยู่ — null = โครงการนี้ไม่มีรายงาน */
@@ -1896,6 +1874,34 @@ export default function App() {
   const agencyProjectIds = saleUser?.isAgency ? new Set(getAssignedProjectsForAgency(saleUser.id).map((p) => p.project_id)) : null;
   const showProjectTab = (projectId: string) => !agencyProjectIds || agencyProjectIds.has(projectId);
 
+  /** เปิดโครงการที่เลือก (ใช้ทั้งการ์ดราคาเริ่มต้นบน Home และตัวเลือกโครงการในแผงตัวกรอง) */
+  const goToProject = (p: StartingPrice) => {
+    setActiveProject(p.tab);
+    setSelectedBuilding("ALL");
+    setSelectedFloor(p.tab === "other" && p.tabName ? p.tabName : "ALL");
+    setViewMode("seller");
+  };
+  const projectKeyOf = (p: StartingPrice) => `${p.tab}|${p.tabName ?? ""}`;
+  const filterProjects = STARTING_PRICES.filter((p) => showProjectTab(p.tab)).map((p) => ({ key: projectKeyOf(p), label: p.label }));
+  const currentProjectKey = activeProject === "ALL" ? "ALL" : activeProject === "other" ? `other|${selectedFloor}` : `${activeProject}|`;
+  const onFilterProjectChange = (key: string) => {
+    if (key === "ALL") {
+      setActiveProject("ALL");
+      setSelectedBuilding("ALL");
+      setSelectedFloor("ALL");
+      setViewMode("seller");
+      return;
+    }
+    const hit = STARTING_PRICES.find((p) => projectKeyOf(p) === key);
+    if (hit) goToProject(hit);
+  };
+  const clearAllFilters = () => {
+    setFilters(EMPTY_FILTERS);
+    setFilterStatus("All");
+    // เอาส่วนที่ระบบแปลงเป็นตัวกรอง (ราคา/โควตา) ออกจากคำค้นด้วย เหลือแต่คำค้นหาห้องจริง ๆ
+    if (smartQuery.understood.length) setGlobalSearchTerm(smartQuery.text);
+  };
+
   return (
     <div className="app-shell flex flex-col overflow-hidden font-sans relative print:h-auto print:overflow-visible print:bg-white">
       {season && <SeasonalDecor season={season} />}
@@ -1982,37 +1988,16 @@ export default function App() {
                   className="w-full bg-transparent text-xs font-bold text-slate-700 outline-none placeholder:text-slate-400"
                 />
               </div>
-              <select
-                value={filterPriceRange}
-                onChange={(e) => setFilterPriceRange(e.target.value)}
-                className="pl-3 pr-8 py-1.5 bg-slate-50 border border-slate-200 rounded-xl h-9 text-xs font-bold text-slate-700 outline-none cursor-pointer focus:border-[#c9a84c] focus:bg-white focus:ring-1 focus:ring-[#c9a84c] transition-colors"
-              >
-                <option value="All">{t("All Prices")}</option>
-                <option value="< 2.5M">&lt; 2,500,000</option>
-                <option value="2.5M - 3M">2,500,000 - 2,999,999</option>
-                <option value="3M - 4M">3,000,000 - 3,999,999</option>
-                <option value="4M - 5M">4,000,000 - 4,999,999</option>
-                <option value="> 5M">&gt; 5,000,000</option>
-              </select>
-              <select
-                value={filterType}
-                onChange={(e) => setFilterType(e.target.value)}
-                className="pl-3 pr-8 py-1.5 bg-slate-50 border border-slate-200 rounded-xl h-9 text-xs font-bold text-slate-700 outline-none cursor-pointer focus:border-[#c9a84c] focus:bg-white focus:ring-1 focus:ring-[#c9a84c] transition-colors"
-              >
-                <option value="All">{t("All Types")}</option>
-                <option value="Studio">Studio</option>
-                <option value="1 Bed">1 Bedroom</option>
-                <option value="2 Beds">2 Bedroom</option>
-              </select>
-              <select
-                value={filterQuota}
-                onChange={(e) => setFilterQuota(e.target.value)}
-                className="pl-3 pr-8 py-1.5 bg-slate-50 border border-slate-200 rounded-xl h-9 text-xs font-bold text-slate-700 outline-none cursor-pointer focus:border-[#c9a84c] focus:bg-white focus:ring-1 focus:ring-[#c9a84c] transition-colors"
-              >
-                <option value="All">{t("All Quotas")}</option>
-                <option value="Thai">Thai</option>
-                <option value="Foreign">Foreign</option>
-              </select>
+              <RoomFilterButton
+                filters={filters}
+                onChange={setFilters}
+                status={filterStatus}
+                onStatusChange={setFilterStatus}
+                projects={filterProjects}
+                projectKey={currentProjectKey}
+                onProjectChange={onFilterProjectChange}
+                resultCount={filteredRooms.length}
+              />
               <select
                 value={filterStatus}
                 onChange={(e) => setFilterStatus(e.target.value)}
@@ -2479,7 +2464,30 @@ export default function App() {
               <option value="Pending">{t("Pending")}</option>
               <option value="Sold">{t("Sold")}</option>
             </select>
+            <RoomFilterButton
+              filters={filters}
+              onChange={setFilters}
+              status={filterStatus}
+              onStatusChange={setFilterStatus}
+              projects={filterProjects}
+              projectKey={currentProjectKey}
+              onProjectChange={onFilterProjectChange}
+              resultCount={filteredRooms.length}
+            />
           </div>
+          )}
+
+          {/* ตัวกรองที่เปิดอยู่ + จำนวนห้องที่เจอ (รวมสิ่งที่ระบบอ่านออกจากคำค้น) */}
+          {(viewMode === "seller" || viewMode === "matrix") && (
+            <RoomFilterSummary
+              filters={filters}
+              onChange={setFilters}
+              status={filterStatus}
+              onStatusChange={setFilterStatus}
+              smart={smartQuery.understood}
+              resultCount={filteredRooms.length}
+              onClearAll={clearAllFilters}
+            />
           )}
 
           {/* TABS */}
@@ -3494,12 +3502,7 @@ export default function App() {
                         {activeProject === "ALL" && hasPermission("price.view") && (
                           <StartingPrices
                             items={visibleStartingPrices((tab) => showProjectTab(tab))}
-                            onSelect={(p) => {
-                              setActiveProject(p.tab);
-                              setSelectedBuilding("ALL");
-                              setSelectedFloor(p.tab === "other" && p.tabName ? p.tabName : "ALL");
-                              setViewMode("seller");
-                            }}
+                            onSelect={goToProject}
                           />
                         )}
                         {/* BUILDING & MATRIX CONTROLS TOOLBAR */}
@@ -3702,16 +3705,18 @@ export default function App() {
                             <div className="flex flex-col items-center justify-center py-20 text-[#777]">
                               <Layout size={32} className="mb-4 opacity-20" />
                               {/* ระหว่างค้นหา ตัวกรองตึก/ชั้นไม่ได้ถูกใช้ จึงต้องไม่โทษตึกที่เลือกอยู่ */}
-                              {globalSearchTerm.trim() ? (
+                              {globalSearchTerm.trim() || hasRefineFilters ? (
                                 <>
-                                  <p className="text-sm font-medium">
-                                    {t("No room matches")} "{globalSearchTerm.trim()}"
+                                  <p className="text-sm font-medium text-center px-4">
+                                    {smartQuery.text
+                                      ? <>{t("No room matches")} "{smartQuery.text}"{hasRefineFilters ? ` ${lang === "th" ? "กับตัวกรองที่เลือก" : "with the selected filters"}` : ""}</>
+                                      : (lang === "th" ? "ไม่มีห้องตรงกับตัวกรองที่เลือก" : "No room matches the selected filters")}
                                   </p>
                                   <button
-                                    onClick={() => setGlobalSearchTerm("")}
+                                    onClick={hasRefineFilters ? clearAllFilters : () => setGlobalSearchTerm("")}
                                     className="mt-3 text-xs font-bold text-slate-600 underline underline-offset-4 hover:text-slate-900"
                                   >
-                                    {t("Clear search")}
+                                    {hasRefineFilters ? (lang === "th" ? "ล้างตัวกรองทั้งหมด" : "Clear all filters") : t("Clear search")}
                                   </button>
                                 </>
                               ) : (

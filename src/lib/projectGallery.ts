@@ -12,6 +12,7 @@ const pratumnak = photoIn('CGP-GALLERY');
 const tropicana = photoIn('CGTR-GALLERY');
 const harmonia = photoIn('HARMONIA-GALLERY');
 const marina = photoIn('MARINA-GALLERY');
+const olympus = photoIn('OLYMPUS-GALLERY');
 
 export const PROJECT_GALLERIES: ProjectGallery[] = [
   {
@@ -146,6 +147,21 @@ export const PROJECT_GALLERIES: ProjectGallery[] = [
       marina(8, 'สกายเลานจ์ชมวิว (ภาพจำลอง)', 'Sky lounge with city views (render)'),
       marina(9, 'เตียงอาบแดดในสระยามเย็น (ภาพจำลอง)', 'Sunbeds in the pool at dusk (render)'),
       marina(10, 'ดินเนอร์บนที่สูงชมวิวเมือง (ภาพประกอบ)', 'Dinner above the city (illustration)'),
+    ],
+  },
+  {
+    match: ['OLYMPUS'],
+    photos: [
+      olympus(1, 'สระว่ายน้ำและโคมไฟคลาสสิก', 'Pool and classic lantern'),
+      olympus(2, 'บันไดทางเข้ายามค่ำคืน', 'Entrance steps at night'),
+      olympus(3, 'ทางเดินริมสระยามค่ำคืน', 'Poolside walk at night'),
+      olympus(4, 'ซุ้มเสาโครินเทียน', 'Corinthian colonnade'),
+      olympus(5, 'สระว่ายน้ำและเตียงอาบแดดยามกลางวัน', 'Pool and loungers by day'),
+      olympus(6, 'ประติมากรรมสิงโตและซุ้มเสายามค่ำ', 'Lion sculpture and colonnade at night'),
+      olympus(7, 'สระว่ายน้ำมุมต่ำ', 'Pool at water level'),
+      olympus(8, 'เงาสะท้อนอาคารบนสระ', 'Building reflected in the pool'),
+      olympus(9, 'ฟิตเนส', 'Fitness'),
+      olympus(10, 'สะพานและสระว่ายน้ำ', 'Bridge and pool'),
     ],
   },
 ];

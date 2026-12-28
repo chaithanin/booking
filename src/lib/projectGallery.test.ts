@@ -19,7 +19,13 @@ describe('projectGalleryOf', () => {
     expect(photos).toHaveLength(20);
     expect(photos[0].src).toBe('/CGT-GALLERY/01.webp');
     expect(projectGalleryOf('CITY GARDEN PATTAYA')).toEqual([]);
-    expect(projectGalleryOf('CITY GARDEN PRATUMNAK')).toEqual([]);
+    expect(projectGalleryOf('CITY GARDEN TROPICANA')).toEqual([]);
+  });
+  it('City Garden Pratumnak has its 15 photos', () => {
+    const photos = projectGalleryOf('Project CITY GARDEN PRATUMNAK');
+    expect(photos).toHaveLength(15);
+    expect(photos[14].src).toBe('/CGP-GALLERY/15.webp');
+    expect(projectGalleryOf('CITY GARDEN PATTAYA')).toEqual([]);
   });
   it('projects without a set get nothing', () => {
     expect(projectGalleryOf('MARINA GOLDEN BAY VICTORIA')).toEqual([]);

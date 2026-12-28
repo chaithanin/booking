@@ -8,6 +8,7 @@ export type ProjectGallery = { match: string[]; photos: GalleryPhoto[] };
 const photoIn = (dir: string) => (n: number, th: string, en: string): GalleryPhoto => ({ src: `/${dir}/${String(n).padStart(2, '0')}.webp`, th, en });
 const loveit = photoIn('LOVEIT-GALLERY');
 const tower = photoIn('CGT-GALLERY');
+const pratumnak = photoIn('CGP-GALLERY');
 
 export const PROJECT_GALLERIES: ProjectGallery[] = [
   {
@@ -58,6 +59,26 @@ export const PROJECT_GALLERIES: ProjectGallery[] = [
       tower(18, 'สระว่ายน้ำลายเรขาคณิต', 'Geometric-tile pool'),
       tower(19, 'ลานสวนหน้าล็อบบี้', 'Garden in front of the lobby'),
       tower(20, 'ยอดอาคาร', 'The tower top'),
+    ],
+  },
+  {
+    match: ['CITY GARDEN PRATUMNAK'],
+    photos: [
+      pratumnak(1, 'ทางเข้าอาคารและบันไดไฟ', 'Entrance and lit steps'),
+      pratumnak(2, 'อาคารมองจากด้านล่าง', 'The building from below'),
+      pratumnak(3, 'สระว่ายน้ำมองจากหน้าต่าง', 'Pool seen from a window'),
+      pratumnak(4, 'ต้นปาล์มและตัวอาคาร', 'Palm and façade'),
+      pratumnak(5, 'ตัวอาคารยามแดดจ้า', 'The building in the sun'),
+      pratumnak(6, 'อาคารและสระว่ายน้ำ', 'Building and pool'),
+      pratumnak(7, 'สวนดอกกุหลาบ', 'Rose garden'),
+      pratumnak(8, 'อาคารยามพลบค่ำ', 'Buildings at dusk'),
+      pratumnak(9, 'ฟิตเนสยามค่ำคืน', 'Fitness at night'),
+      pratumnak(10, 'ลานสวนยามพลบค่ำ', 'Courtyard at dusk'),
+      pratumnak(11, 'สระว่ายน้ำและสวนหญ้า', 'Pool and lawn'),
+      pratumnak(12, 'มุมสระว่ายน้ำและสวน', 'Pool corner and garden'),
+      pratumnak(13, 'สระว่ายน้ำระหว่างอาคาร', 'Pool between the buildings'),
+      pratumnak(14, 'ทางเดินสวนกุหลาบยามเย็น', 'Rose garden walk at sunset'),
+      pratumnak(15, 'สระว่ายน้ำและเตียงอาบแดด', 'Pool and sun loungers'),
     ],
   },
 ];

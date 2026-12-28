@@ -49,6 +49,11 @@ export const SalesSupportRequest: React.FC<{ room: Room }> = ({ room }) => {
           <FolderOpen size={15} /> {bi('สื่อการตลาดของโครงการ', 'Marketing Materials')}
         </a>
       )}
+      {materials && (
+        <p className="text-[10px] text-slate-400 text-center -mt-1">
+          {bi('รูปโครงการ · Virtual Tour · แปลนชั้น · แปลนห้อง · แผนที่ · เว็บไซต์ และอื่น ๆ', 'Photos · Virtual tours · Floor plans · Unit plans · Map · Website & more')}
+        </p>
+      )}
 
       {sent ? (
         <div data-testid="sales-support-sent" role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800 flex items-start gap-2">

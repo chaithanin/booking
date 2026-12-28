@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseSalesSupportBody, SALES_SUPPORT_LIMITS } from './salesSupport';
-import { isSafeMaterialsUrl, projectMaterialsUrl } from './projectMaterials';
+import { isSafeMaterialsUrl, projectMaterialsUrl, PROJECT_MATERIALS } from './projectMaterials';
 
 const ok = (b: unknown) => { const r = parseSalesSupportBody(b); if ('error' in r) throw new Error(r.error); return r.value; };
 const err = (b: unknown) => { const r = parseSalesSupportBody(b); return 'error' in r ? r.error : null; };
@@ -51,7 +51,29 @@ describe('projectMaterialsUrl', () => {
     expect(isSafeMaterialsUrl('https://x.example/a')).toBe(true);
     expect(isSafeMaterialsUrl('not a url')).toBe(false);
   });
-  it('ships no placeholder link in the real map (the button only appears once a link is set)', () => {
-    expect(projectMaterialsUrl('Project LOVEIT')).toBeUndefined();
+  it('a project without a link in the real map gets no button', () => {
+    expect(projectMaterialsUrl('SOME NEW PROJECT')).toBeUndefined();
+  });
+});
+
+describe('PROJECT_MATERIALS (ลิงก์จริงของแต่ละโครงการ)', () => {
+  const url = (project: string) => projectMaterialsUrl(project);
+  it('ทุกโครงการได้ลิงก์ของตัวเอง', () => {
+    expect(url('LOVEIT WONGAMAT')).toBe('https://globaltopgroup.com/all-links-loveitwongamat/');
+    expect(url('Project LUMINA')).toBe('https://globaltopgroup.com/all-links-luminapoolvilla/');
+    expect(url('MARINA GOLDEN BAY VICTORIA')).toBe('https://globaltopgroup.com/all-links-marinagoldenbay');
+    expect(url('OLYMPUS')).toBe('https://globaltopgroup.com/all-links-citygardenolympus');
+    expect(url('CITY GARDEN TOWER')).toBe('https://globaltopgroup.com/all-links-citygardentower');
+    expect(url('PARADISE OCEAN VIEW')).toBe('https://globaltopgroup.com/all-links-paradiseoceanview');
+    expect(url('CITY GARDEN TROPICANA')).toBe('https://globaltopgroup.com/all-links-citygardentropicana');
+    expect(url('THE CLOUD PATTAYA')).toBe('https://globaltopgroup.com/all-links-thecloud');
+    expect(url('CITY GARDEN PRATUMNAK')).toBe('https://globaltopgroup.com/all-links-citygardenpratumnak');
+  });
+  it('Harmonia ไม่ถูกจับเป็น City Garden Pattaya และกลับกัน', () => {
+    expect(url('HARMONIA CITY GARDEN PATTAYA')).toBe('https://globaltopgroup.com/all-links-harmoniacitygarden/');
+    expect(url('CITY GARDEN PATTAYA')).toBe('https://globaltopgroup.com/all-links-citygardenpattaya');
+  });
+  it('ทุกลิงก์เป็น https ปลอดภัย', () => {
+    for (const m of PROJECT_MATERIALS) expect(isSafeMaterialsUrl(m.url), m.url).toBe(true);
   });
 });

@@ -10,6 +10,7 @@ const loveit = photoIn('LOVEIT-GALLERY');
 const tower = photoIn('CGT-GALLERY');
 const pratumnak = photoIn('CGP-GALLERY');
 const tropicana = photoIn('CGTR-GALLERY');
+const harmonia = photoIn('HARMONIA-GALLERY');
 
 export const PROJECT_GALLERIES: ProjectGallery[] = [
   {
@@ -111,6 +112,24 @@ export const PROJECT_GALLERIES: ProjectGallery[] = [
       tropicana(18, 'ฟิตเนสและห้องเปลี่ยนเสื้อผ้า', 'Fitness and changing room'),
       tropicana(19, 'สะพานข้ามสระว่ายน้ำ', 'Bridge over the pool'),
       tropicana(20, 'ระเบียงและสวนลีลาวดี', 'Balcony and plumeria garden'),
+    ],
+  },
+  {
+    match: ['HARMONIA'],
+    photos: [
+      harmonia(1, 'สระว่ายน้ำและลานกระเบื้องโมเสก (ภาพจำลอง)', 'Pool and mosaic promenade (render)'),
+      harmonia(2, 'ภาพมุมสูงของโครงการ (ภาพจำลอง)', 'Aerial view of the project (render)'),
+      harmonia(3, 'สระว่ายน้ำบนดาดฟ้า (ภาพจำลอง)', 'Rooftop pools (render)'),
+      harmonia(4, 'ซุ้มเสาและสระว่ายน้ำ (ภาพจำลอง)', 'Colonnade and pool (render)'),
+      harmonia(5, 'ดาดฟ้าพร้อมสระและเลานจ์ (ภาพจำลอง)', 'Rooftop pool and lounge (render)'),
+      harmonia(6, 'ซุ้มทางเข้าหน้าโครงการ (ภาพจำลอง)', 'Entrance colonnade (render)'),
+      harmonia(7, 'ซุ้มเสาจากถนน (ภาพจำลอง)', 'Colonnade from the street (render)'),
+      harmonia(8, 'สระว่ายน้ำและอาคารโค้ง (ภาพจำลอง)', 'Pool and curved building (render)'),
+      harmonia(9, 'สะพานข้ามสระ (ภาพจำลอง)', 'Bridge over the pool (render)'),
+      harmonia(10, 'สระว่ายน้ำลายโมเสกและสวน (ภาพจำลอง)', 'Mosaic pool and garden (render)'),
+      harmonia(11, 'คลับเฮาส์และฟิตเนส (ภาพจำลอง)', 'Clubhouse and fitness (render)'),
+      harmonia(12, 'ลานนั่งเล่นและสระยาว (ภาพจำลอง)', 'Terrace and long pool (render)'),
+      harmonia(13, 'สระว่ายน้ำมองจากบนสวน (ภาพจำลอง)', 'Pool seen above the garden (render)'),
     ],
   },
 ];

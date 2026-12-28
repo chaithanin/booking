@@ -32,6 +32,12 @@ describe('projectGalleryOf', () => {
     expect(photos).toHaveLength(20);
     expect(photos[19].src).toBe('/CGTR-GALLERY/20.webp');
   });
+  it('Harmonia has its 13 renders and City Garden Pattaya (no set) stays empty', () => {
+    const photos = projectGalleryOf('HARMONIA CITY GARDEN PATTAYA');
+    expect(photos).toHaveLength(13);
+    expect(photos[12].src).toBe('/HARMONIA-GALLERY/13.webp');
+    expect(projectGalleryOf('CITY GARDEN PATTAYA')).toEqual([]);
+  });
   it('projects without a set get nothing', () => {
     expect(projectGalleryOf('MARINA GOLDEN BAY VICTORIA')).toEqual([]);
     expect(projectGalleryOf('')).toEqual([]);

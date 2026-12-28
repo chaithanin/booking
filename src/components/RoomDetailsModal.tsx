@@ -86,6 +86,14 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
   const projNameRaw = String((room as any)?.Project || '').toUpperCase().trim();
   const isActualOtherProject = isOtherProject || (projNameRaw && projNameRaw !== 'PROJECT LUMINA' && projNameRaw !== 'LUMINA');
 
+  // ใบเสนอราคาเปิดค้างได้เฉพาะห้องที่กดสร้างมา — ปิดห้อง/เปลี่ยนไปห้องอื่นต้องกลับเป็นหน้ารายละเอียดห้อง
+  // (คอมโพเนนต์นี้ไม่ถูกถอดออกตอนปิดห้อง สถานะนี้จึงค้างจนห้องถัดไปเปิดเป็นใบเสนอราคาทันที)
+  // ผูกกับตัวตนห้อง ไม่ใช่ object — ข้อมูลห้องรีเฟรชระหว่างกรอกฟอร์มต้องไม่เด้งออก
+  const roomKey = room ? `${room.Project}|${room.Building}|${room.Room}` : '';
+  React.useEffect(() => {
+    setShowQuotation(false);
+  }, [roomKey]);
+
   React.useEffect(() => {
     setLinkCopied(false);
     if (room) {

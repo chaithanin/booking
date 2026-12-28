@@ -8,6 +8,7 @@ import { apiFetch } from '../lib/apiClient';
 import { useT } from '../i18n';
 import { QuotationModal } from './QuotationModal';
 import { UnitPlans } from './UnitPlans';
+import { ProjectGallery } from './ProjectGallery';
 import { SalesSupportRequest } from './SalesSupportRequest';
 
 interface RoomDetailsModalProps {
@@ -467,6 +468,9 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
 
             {/* แปลนชั้นของห้องนี้ + Master Plan ของโครงการ (ทุกโครงการ) */}
             <UnitPlans room={room} />
+
+            {/* รูปโครงการ (เฉพาะโครงการที่มีชุดรูป) */}
+            <ProjectGallery room={room} />
 
             {/* Preview Gallery (For all projects) */}
             <div className="mb-4">

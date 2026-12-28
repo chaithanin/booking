@@ -1,0 +1,25 @@
+import { describe, expect, it } from 'vitest';
+import { existsSync } from 'node:fs';
+import { PROJECT_GALLERIES, projectGalleryOf } from './projectGallery';
+
+describe('projectGalleryOf', () => {
+  it('Love it has the 20 project photos, in order, each with Thai and English captions', () => {
+    const photos = projectGalleryOf('Project LOVEIT');
+    expect(photos).toHaveLength(20);
+    expect(photos[0].src).toBe('/LOVEIT-GALLERY/01.webp');
+    expect(photos[19].src).toBe('/LOVEIT-GALLERY/20.webp');
+    for (const p of photos) { expect(p.th.length).toBeGreaterThan(0); expect(p.en.length).toBeGreaterThan(0); }
+    expect(new Set(photos.map((p) => p.src)).size).toBe(20);
+  });
+  it('matches the project name in any case and spelling of the name', () => {
+    expect(projectGalleryOf('love it wongamat')).toHaveLength(20);
+  });
+  it('projects without a set get nothing', () => {
+    expect(projectGalleryOf('MARINA GOLDEN BAY VICTORIA')).toEqual([]);
+    expect(projectGalleryOf('')).toEqual([]);
+    expect(projectGalleryOf(undefined)).toEqual([]);
+  });
+  it('every listed photo exists in public/', () => {
+    for (const g of PROJECT_GALLERIES) for (const p of g.photos) expect(existsSync(`public${p.src}`), p.src).toBe(true);
+  });
+});

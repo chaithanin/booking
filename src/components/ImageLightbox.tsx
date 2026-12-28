@@ -1,5 +1,5 @@
 import React from 'react';
-import { X, ZoomIn, ZoomOut, Maximize2 } from 'lucide-react';
+import { X, ZoomIn, ZoomOut, Maximize2, ChevronLeft, ChevronRight } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { useT } from '../i18n';
 import { MAX_SCALE, MIN_SCALE, clampOffset, clampScale, distance, fitScale, midpoint, zoomAt, zoomPercent, type Point } from '../lib/zoomPan';
@@ -22,11 +22,15 @@ export interface ImageLightboxProps {
   /** รูปแบบห้องที่ซ้อนอยู่ใต้แผนผัง — วางทับให้ตรงกันเหมือนในหน้าจอง */
   underlaySrc?: string;
   title?: string;
+  /** แกลเลอรี: เลื่อนไปรูปก่อนหน้า / ถัดไป (ไม่ส่งมา = ไม่มีปุ่มลูกศร) และข้อความตำแหน่ง เช่น "3 / 20" */
+  onPrev?: () => void;
+  onNext?: () => void;
+  position?: string;
 }
 
 const ZOOM_STEP = 1.3;
 
-export const ImageLightbox: React.FC<ImageLightboxProps> = ({ open, onClose, src, underlaySrc, title }) => {
+export const ImageLightbox: React.FC<ImageLightboxProps> = ({ open, onClose, src, underlaySrc, title, onPrev, onNext, position }) => {
   const { bi } = useT();
   const boxRef = React.useRef<HTMLDivElement>(null);
   const [box, setBox] = React.useState({ width: 0, height: 0 });
@@ -68,6 +72,8 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({ open, onClose, src
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') return onClose();
+      if (e.key === 'ArrowLeft' && onPrev) { e.preventDefault(); return onPrev(); }
+      if (e.key === 'ArrowRight' && onNext) { e.preventDefault(); return onNext(); }
       if (e.key === '+' || e.key === '=') { e.preventDefault(); apply(scale * ZOOM_STEP); }
       if (e.key === '-' || e.key === '_') { e.preventDefault(); apply(scale / ZOOM_STEP); }
       if (e.key === '0') { e.preventDefault(); reset(); }
@@ -79,7 +85,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({ open, onClose, src
       window.removeEventListener('keydown', onKey);
       document.body.style.overflow = prev;
     };
-  }, [open, onClose, apply, reset, scale]);
+  }, [open, onClose, apply, reset, scale, onPrev, onNext]);
 
   // นิ้ว/เมาส์ที่กดอยู่ — เก็บไว้เพื่อแยกว่าลากเลื่อน (หนึ่งจุด) หรือหุบ-กางนิ้ว (สองจุด)
   const pointers = React.useRef(new Map<number, Point>());
@@ -147,7 +153,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({ open, onClose, src
       onClick={onClose}
     >
       <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-3 shrink-0" onClick={(e) => e.stopPropagation()}>
-        <div className="text-[11px] sm:text-xs font-black uppercase tracking-[0.2em] text-white/70 truncate">{title}</div>
+        <div className="text-[11px] sm:text-xs font-black uppercase tracking-[0.2em] text-white/70 truncate">{title}{position && <span className="ml-3 tabular-nums text-white/40">{position}</span>}</div>
         <div className="flex items-center gap-1.5 shrink-0">
           <ToolButton onClick={() => apply(scale / ZOOM_STEP)} disabled={scale <= MIN_SCALE} label={bi('ซูมออก', 'Zoom out')}><ZoomOut size={16} /></ToolButton>
           <span className="min-w-[58px] text-center text-[11px] font-black tabular-nums text-white/80">{zoomPercent(scale)}</span>
@@ -170,6 +176,14 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({ open, onClose, src
         onPointerCancel={endPointer}
         className={cn('relative flex-1 min-h-0 overflow-hidden touch-none select-none', dragging ? 'cursor-grabbing' : 'cursor-grab')}
       >
+        {onPrev && (
+          <button type="button" aria-label={bi('รูปก่อนหน้า', 'Previous photo')} onClick={onPrev} onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}
+            className="absolute left-2 top-1/2 z-10 -translate-y-1/2 rounded-full border border-white/20 bg-slate-900/70 p-2.5 text-white hover:bg-slate-800"><ChevronLeft size={20} /></button>
+        )}
+        {onNext && (
+          <button type="button" aria-label={bi('รูปถัดไป', 'Next photo')} onClick={onNext} onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}
+            className="absolute right-2 top-1/2 z-10 -translate-y-1/2 rounded-full border border-white/20 bg-slate-900/70 p-2.5 text-white hover:bg-slate-800"><ChevronRight size={20} /></button>
+        )}
         {/* กล่องขนาดเท่ารูปจริง แล้วย่อ/ขยายทั้งกล่อง รูปที่ซ้อนกันจึงทับตรงกันทุกอัตราซูม */}
         <div
           className="absolute left-1/2 top-1/2 origin-center"

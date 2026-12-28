@@ -11,6 +11,7 @@ const tower = photoIn('CGT-GALLERY');
 const pratumnak = photoIn('CGP-GALLERY');
 const tropicana = photoIn('CGTR-GALLERY');
 const harmonia = photoIn('HARMONIA-GALLERY');
+const marina = photoIn('MARINA-GALLERY');
 
 export const PROJECT_GALLERIES: ProjectGallery[] = [
   {
@@ -130,6 +131,21 @@ export const PROJECT_GALLERIES: ProjectGallery[] = [
       harmonia(11, 'คลับเฮาส์และฟิตเนส (ภาพจำลอง)', 'Clubhouse and fitness (render)'),
       harmonia(12, 'ลานนั่งเล่นและสระยาว (ภาพจำลอง)', 'Terrace and long pool (render)'),
       harmonia(13, 'สระว่ายน้ำมองจากบนสวน (ภาพจำลอง)', 'Pool seen above the garden (render)'),
+    ],
+  },
+  {
+    match: ['MARINA'],
+    photos: [
+      marina(1, 'สระสกายพูลและผนังต้นไม้ (ภาพจำลอง)', 'Sky pool and green wall (render)'),
+      marina(2, 'อาคารยามค่ำและสกายพูล (ภาพจำลอง)', 'Tower and sky pool at dusk (render)'),
+      marina(3, 'อินฟินิตี้พูลบนดาดฟ้ายามพระอาทิตย์ตก (ภาพจำลอง)', 'Rooftop infinity pool at sunset (render)'),
+      marina(4, 'เตียงอาบแดดริมสระมองทะเล (ภาพจำลอง)', 'Sunbeds by the pool facing the sea (render)'),
+      marina(5, 'ตึกคู่ยามค่ำคืน (ภาพจำลอง)', 'The twin towers at night (render)'),
+      marina(6, 'ตึกคู่มองจากด้านล่าง (ภาพจำลอง)', 'The twin towers from below (render)'),
+      marina(7, 'ภาพมุมสูงของตึกคู่และเมืองพัทยา (ภาพจำลอง)', 'Aerial view of the towers and Pattaya (render)'),
+      marina(8, 'สกายเลานจ์ชมวิว (ภาพจำลอง)', 'Sky lounge with city views (render)'),
+      marina(9, 'เตียงอาบแดดในสระยามเย็น (ภาพจำลอง)', 'Sunbeds in the pool at dusk (render)'),
+      marina(10, 'ดินเนอร์บนที่สูงชมวิวเมือง (ภาพประกอบ)', 'Dinner above the city (illustration)'),
     ],
   },
 ];

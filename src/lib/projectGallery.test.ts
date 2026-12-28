@@ -38,8 +38,13 @@ describe('projectGalleryOf', () => {
     expect(photos[12].src).toBe('/HARMONIA-GALLERY/13.webp');
     expect(projectGalleryOf('CITY GARDEN PATTAYA')).toEqual([]);
   });
+  it('Marina Golden Bay has its 10 images', () => {
+    const photos = projectGalleryOf('MARINA GOLDEN BAY VICTORIA');
+    expect(photos).toHaveLength(10);
+    expect(photos[9].src).toBe('/MARINA-GALLERY/10.webp');
+  });
   it('projects without a set get nothing', () => {
-    expect(projectGalleryOf('MARINA GOLDEN BAY VICTORIA')).toEqual([]);
+    expect(projectGalleryOf('OLYMPUS')).toEqual([]);
     expect(projectGalleryOf('')).toEqual([]);
     expect(projectGalleryOf(undefined)).toEqual([]);
   });

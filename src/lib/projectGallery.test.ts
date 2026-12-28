@@ -14,6 +14,13 @@ describe('projectGalleryOf', () => {
   it('matches the project name in any case and spelling of the name', () => {
     expect(projectGalleryOf('love it wongamat')).toHaveLength(20);
   });
+  it('City Garden Tower has its 20 photos and the other City Garden projects do not', () => {
+    const photos = projectGalleryOf('Project CITY GARDEN TOWER');
+    expect(photos).toHaveLength(20);
+    expect(photos[0].src).toBe('/CGT-GALLERY/01.webp');
+    expect(projectGalleryOf('CITY GARDEN PATTAYA')).toEqual([]);
+    expect(projectGalleryOf('CITY GARDEN PRATUMNAK')).toEqual([]);
+  });
   it('projects without a set get nothing', () => {
     expect(projectGalleryOf('MARINA GOLDEN BAY VICTORIA')).toEqual([]);
     expect(projectGalleryOf('')).toEqual([]);

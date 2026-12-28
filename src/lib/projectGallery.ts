@@ -5,7 +5,9 @@
 export type GalleryPhoto = { src: string; th: string; en: string };
 export type ProjectGallery = { match: string[]; photos: GalleryPhoto[] };
 
-const loveit = (n: number, th: string, en: string): GalleryPhoto => ({ src: `/LOVEIT-GALLERY/${String(n).padStart(2, '0')}.webp`, th, en });
+const photoIn = (dir: string) => (n: number, th: string, en: string): GalleryPhoto => ({ src: `/${dir}/${String(n).padStart(2, '0')}.webp`, th, en });
+const loveit = photoIn('LOVEIT-GALLERY');
+const tower = photoIn('CGT-GALLERY');
 
 export const PROJECT_GALLERIES: ProjectGallery[] = [
   {
@@ -31,6 +33,31 @@ export const PROJECT_GALLERIES: ProjectGallery[] = [
       loveit(18, 'ทางเข้าโครงการ', 'Entrance'),
       loveit(19, 'สระลากูนและสวนดอกไม้', 'Lagoon pool and flower garden'),
       loveit(20, 'เคาน์เตอร์บาร์ริมสระ', 'Poolside bar counter'),
+    ],
+  },
+  {
+    match: ['CITY GARDEN TOWER'],
+    photos: [
+      tower(1, 'คาเฟ่และเคาน์เตอร์บาร์', 'Café and bar counter'),
+      tower(2, 'ห้องพักผ่อนและโต๊ะพูล', 'Lounge and pool table'),
+      tower(3, 'ฟิตเนส', 'Fitness'),
+      tower(4, 'ลานสวนและม้านั่งไม้', 'Garden courtyard'),
+      tower(5, 'ล็อบบี้และเลานจ์', 'Lobby lounge'),
+      tower(6, 'ห้องสตีม', 'Steam room'),
+      tower(7, 'ห้องซาวน่า', 'Sauna'),
+      tower(8, 'สระว่ายน้ำ', 'Swimming pool'),
+      tower(9, 'อาคารมองจากด้านล่าง', 'The tower from below'),
+      tower(10, 'อาคารและลานสวน', 'Tower and garden courtyard'),
+      tower(11, 'ระเบียงดาดฟ้ายามค่ำคืน', 'Sky terrace at night'),
+      tower(12, 'อาคารและสระน้ำในสวน', 'Tower and garden pond'),
+      tower(13, 'วิวเมืองพัทยายามค่ำคืน', 'Pattaya city view at night'),
+      tower(14, 'อาคารยามแดดจ้า', 'The tower in the sun'),
+      tower(15, 'วิวจากระเบียงห้องยามค่ำคืน', 'Night view from a balcony'),
+      tower(16, 'ระเบียงดาดฟ้ายามพระอาทิตย์ตก', 'Sky terrace at sunset'),
+      tower(17, 'อาคารและสระว่ายน้ำ', 'Tower and pool'),
+      tower(18, 'สระว่ายน้ำลายเรขาคณิต', 'Geometric-tile pool'),
+      tower(19, 'ลานสวนหน้าล็อบบี้', 'Garden in front of the lobby'),
+      tower(20, 'ยอดอาคาร', 'The tower top'),
     ],
   },
 ];

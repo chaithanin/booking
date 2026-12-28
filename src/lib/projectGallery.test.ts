@@ -53,10 +53,10 @@ describe('projectGalleryOf', () => {
     expect(photos).toHaveLength(49);
     expect(photos[48].src).toBe('/PARADISE-GALLERY/49.webp');
   });
-  it('The Cloud has its 14 photos', () => {
+  it('The Cloud has its 19 photos', () => {
     const photos = projectGalleryOf('THE CLOUD PATTAYA');
-    expect(photos).toHaveLength(14);
-    expect(photos[13].src).toBe('/CLOUD-GALLERY/14.webp');
+    expect(photos).toHaveLength(19);
+    expect(photos[18].src).toBe('/CLOUD-GALLERY/19.webp');
   });
   it('projects without a set get nothing', () => {
     expect(projectGalleryOf('CITY GARDEN PATTAYA')).toEqual([]);

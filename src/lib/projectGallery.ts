@@ -246,6 +246,11 @@ export const PROJECT_GALLERIES: ProjectGallery[] = [
       cloud(12, 'ฟิตเนสวิวทะเล', 'Fitness room with sea view'),
       cloud(13, 'ชายหาดพัทยายามเย็น', 'Pattaya beach at dusk'),
       cloud(14, 'สวนกลางและล็อบบี้', 'The atrium garden and lobby'),
+      cloud(15, 'ฟิตเนสวิวทะเล', 'Fitness room with sea view'),
+      cloud(16, 'ตัวอาคารและระเบียงกระจก', 'The building and glass balconies'),
+      cloud(17, 'สวนกลางมองขึ้นฟ้า', 'Looking up through the atrium'),
+      cloud(18, 'สวนกลาง สระน้ำและทางเดินหิน', 'Atrium garden, pond and stepping stones'),
+      cloud(19, 'พักผ่อนริมสระว่ายน้ำ', 'Relaxing by the pool'),
     ],
   },
 ];

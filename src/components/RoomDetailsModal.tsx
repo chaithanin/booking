@@ -7,6 +7,7 @@ import { OtherProjectEditModal } from './OtherProjectEditModal';
 import { apiFetch } from '../lib/apiClient';
 import { useT } from '../i18n';
 import { QuotationModal } from './QuotationModal';
+import { UnitPlans } from './UnitPlans';
 
 interface RoomDetailsModalProps {
   room: Room | null;
@@ -459,6 +460,9 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
                 <p className="text-xs text-slate-700 whitespace-pre-wrap">{extraDesc}</p>
               </div>
             )}
+
+            {/* แปลนชั้นของห้องนี้ + Master Plan ของโครงการ (ทุกโครงการ) */}
+            <UnitPlans room={room} />
 
             {/* Preview Gallery (For all projects) */}
             <div className="mb-4">

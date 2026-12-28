@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { QuotationRequest, Room, SaleUser } from '../types';
 import { X, Printer, Save, Send, Share2, Copy, Check, Download, Mail, MessageCircle, FileText, Globe } from 'lucide-react';
 import { BOOKING_FEE_STANDARD, formatCurrency, formatDisplayPrice, getBookingFee, getRoomPrice } from '../lib/utils';
+import { harmoniaFloorPlanUrl } from '../lib/unitPlans';
 import { MAX_DISCOUNT, QUOTATION_UNAVAILABLE_MESSAGE, agencyQuotationAction, applyDiscount, clampDiscount, isQuotationFormValid, parseDiscountFromRemark, quotationLogoFor } from '../lib/quotation';
 import { getFloorPlanUrl } from '../lib/utils';
 import { getRoomPreview } from './RoomDetailsModal';
@@ -423,10 +424,7 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
 
   if (includeFloorPlan) {
     if (activeProjStr.includes('HARMONIA')) {
-      let harmoniaImg = '/Hamo3.jpg';
-      const f = String(activeRoom?.Floor || manualFloor).trim();
-      if (f === '1') harmoniaImg = '/Hamo1.jpg';
-      else if (f === '2') harmoniaImg = '/Hamo2.jpg';
+      const harmoniaImg = harmoniaFloorPlanUrl(activeRoom?.Floor || manualFloor);
       displayImages.push({
         title: bi('Floor Plan / ผังชั้น'),
         src: harmoniaImg

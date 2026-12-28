@@ -100,3 +100,24 @@ describe('RoomDetailsModal — Unit Preview และปุ่มใบเสน
     expect(quoteButtons(render(room({}), { isLoggedIn: true, canQuote: false }))).toBe(0);
   });
 });
+
+describe('RoomDetailsModal — แปลนชั้นของห้อง + Master Plan ของโครงการ', () => {
+  it('LOVEIT: แสดงทั้งแปลนชั้นและ Master Plan', () => {
+    const html = render(room({ Project: 'Project LOVEIT', Building: 'A', Floor: '2', Room: 'A203' }), { isOtherProject: false });
+    expect(html).toContain('data-testid="unit-plans"');
+    expect(html).toContain('data-testid="unit-floor-plan"');
+    expect(html).toContain('data-testid="unit-master-plan"');
+    expect(html).toContain('/loveall.jpg');
+  });
+  it('โครงการที่ยังไม่มี Master Plan: แสดงแปลนชั้นอย่างเดียว ไม่มีกล่องว่าง', () => {
+    const html = render(room({ Project: 'MARINA GOLDEN BAY VICTORIA', Floor: '6', Room: '601' }));
+    expect(html).toContain('data-testid="unit-floor-plan"');
+    expect(html).not.toContain('data-testid="unit-master-plan"');
+  });
+  it('ไม่มีแปลนเลย: ไม่แสดงส่วนนี้', () => {
+    expect(render(room({ Project: 'SOME NEW PROJECT', Building: 'Z', Floor: '3', Room: 'Z301' }))).not.toContain('data-testid="unit-plans"');
+  });
+  it('ห้องที่ไม่ว่าง (ซ่อนราคา) ก็ยังเห็นแปลน', () => {
+    expect(render(room({ Project: 'Project LOVEIT', Building: 'A', Floor: '2', Room: 'A203', Status: 'Booked' }))).toContain('data-testid="unit-floor-plan"');
+  });
+});

@@ -5,6 +5,7 @@ export const AUDIT_ACTIONS_EN: Record<string, string> = {
   'auth.login_failed': 'Login failed',
   'auth.password_changed': 'Changed own password',
   'auth.sso_ticket': 'Opened Agency Care (SSO)',
+  'agency.sales_support_requested': 'Requested sales support (agency)',
   'quotation.create': 'Issued a quotation',
   'quotation.request': 'Requested quotation / discount approval',
   'quotation.decision': 'Approved / rejected a request',

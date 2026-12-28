@@ -4058,6 +4058,7 @@ export default function App() {
         canEditImages={canWrite("room.images")}
         canQuote={canWrite("quotation.create")}
         canDiscount={canWrite("quotation.discount")}
+        isAgency={!isAuditMode && !!saleUser?.isAgency && !saleUser?.isAdmin}
         buildingMap={buildingMap}
         isOtherProject={activeProject === "other"}
       />

@@ -129,6 +129,6 @@ describe('RoomDetailsModal — รูปโครงการ', () => {
     expect((html.match(/\/LOVEIT-GALLERY\//g) ?? []).length).toBe(20);
   });
   it('โครงการที่ยังไม่มีชุดรูป: ไม่แสดงส่วนนี้', () => {
-    expect(render(room({ Project: 'THE CLOUD PATTAYA', Floor: '6', Room: '601' }))).not.toContain('data-testid="project-gallery"');
+    expect(render(room({ Project: 'CITY GARDEN PATTAYA', Floor: '6', Room: '601' }))).not.toContain('data-testid="project-gallery"');
   });
 });

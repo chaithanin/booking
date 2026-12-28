@@ -14,6 +14,7 @@ const harmonia = photoIn('HARMONIA-GALLERY');
 const marina = photoIn('MARINA-GALLERY');
 const olympus = photoIn('OLYMPUS-GALLERY');
 const paradise = photoIn('PARADISE-GALLERY');
+const cloud = photoIn('CLOUD-GALLERY');
 
 export const PROJECT_GALLERIES: ProjectGallery[] = [
   {
@@ -226,6 +227,25 @@ export const PROJECT_GALLERIES: ProjectGallery[] = [
       paradise(47, 'ทางเดินหินในสวนริมทะเล', 'Stepping stones in the seafront garden'),
       paradise(48, 'เตียงอาบแดดยามพระอาทิตย์ตก', 'Loungers at sunset'),
       paradise(49, 'สนามหญ้าริมทะเลและอาคาร', 'Seafront lawn and the building'),
+    ],
+  },
+  {
+    match: ['THE CLOUD'],
+    photos: [
+      cloud(1, 'สวนกลางอาคารและต้นไม้ใหญ่', 'Central garden atrium with the signature tree'),
+      cloud(2, 'สวนกลางอาคารมองจากชั้นบน', 'The atrium garden seen from above'),
+      cloud(3, 'ชายหาดยามพระอาทิตย์ตก', 'Beach at sunset'),
+      cloud(4, 'แผนที่ทำเลที่ตั้ง (Cozy Beach)', 'Location map (Cozy Beach)'),
+      cloud(5, 'ทางเดินหินกลางสระน้ำในสวน', 'Stepping stones across the garden pond'),
+      cloud(6, 'ตัวอาคารมองจากด้านล่าง', 'The building seen from below'),
+      cloud(7, 'สระว่ายน้ำบนดาดฟ้าและสวนกลาง (มุมสูง)', 'Rooftop pool and atrium from above'),
+      cloud(8, 'สระว่ายน้ำและอาคาร (มุมสูง)', 'Pool and building from above'),
+      cloud(9, 'สวนกลางมองขึ้นฟ้า', 'Looking up through the atrium'),
+      cloud(10, 'สวนกลางและซุ้มไม้', 'The atrium and timber fins'),
+      cloud(11, 'สระว่ายน้ำอินฟินิตี้', 'Infinity pool'),
+      cloud(12, 'ฟิตเนสวิวทะเล', 'Fitness room with sea view'),
+      cloud(13, 'ชายหาดพัทยายามเย็น', 'Pattaya beach at dusk'),
+      cloud(14, 'สวนกลางและล็อบบี้', 'The atrium garden and lobby'),
     ],
   },
 ];

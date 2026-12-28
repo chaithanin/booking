@@ -25,13 +25,17 @@ describe('resolveUnitPlans — แปลนชั้น + Master Plan ที่�
     const p = resolveUnitPlans(room({ Project: 'OLYMPUS', Building: 'APOLLO', Floor: '5' }), null);
     expect(strip(p.masterPlanUrl)).toBe('/OLYMPUS/MasterPlan.webp');
   });
+  it('Marina Golden Bay: มี Master Plan ฝังในระบบ (ผังโครงการแสดงตึก Elya / Victoria)', () => {
+    const p = resolveUnitPlans(room({ Project: 'MARINA GOLDEN BAY VICTORIA', Building: 'VICTORIA', Floor: '30' }), null);
+    expect(strip(p.masterPlanUrl)).toBe('/MARINA/MasterPlan.webp');
+  });
   it('Lumina: ภาพเดียวเป็นทั้งผังโครงการและแปลนที่ตั้ง → แสดงครั้งเดียวเป็น Master Plan', () => {
     const p = resolveUnitPlans(room({ Project: 'Project LUMINA', Building: '', Floor: '' }), null);
     expect(strip(p.masterPlanUrl)).toBe('/LUMINA/Lumina.jpg');
     expect(p.floorPlanUrl).toBeUndefined();
   });
   it('โครงการที่มีแปลนชั้นในระบบแต่ยังไม่มี Master Plan: ได้แปลนชั้นอย่างเดียว (ไม่แสดงกล่องว่าง)', () => {
-    for (const [Project, Floor] of [['MARINA GOLDEN BAY VICTORIA', '6'], ['CITY GARDEN TOWER', '12'], ['THE CLOUD PATTAYA', '5'], ['CITY GARDEN TROPICANA', '3']] as const) {
+    for (const [Project, Floor] of [['CITY GARDEN TOWER', '12'], ['THE CLOUD PATTAYA', '5'], ['CITY GARDEN TROPICANA', '3']] as const) {
       const p = resolveUnitPlans(room({ Project, Building: 'A', Floor, Room: `${Floor}01` }), null);
       expect(p.masterPlanUrl, Project).toBeUndefined();
       expect(p.floorPlanUrl, Project).toBeTruthy();

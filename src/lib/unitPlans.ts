@@ -21,6 +21,7 @@ const STATIC_MASTER_PLANS: { match: string[]; url: string }[] = [
   { match: ['HARMONIA'], url: '/HamoMain.jpg' },
   { match: ['LUMINA'], url: '/LUMINA/Lumina.jpg' },
   { match: ['OLYMPUS'], url: '/OLYMPUS/MasterPlan.webp' },
+  { match: ['MARINA'], url: '/MARINA/MasterPlan.webp' },
 ];
 
 export const staticMasterPlanUrl = (project: unknown): string | undefined => {

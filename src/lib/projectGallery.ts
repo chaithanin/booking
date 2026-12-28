@@ -79,6 +79,12 @@ export const PROJECT_GALLERIES: ProjectGallery[] = [
       pratumnak(13, 'สระว่ายน้ำระหว่างอาคาร', 'Pool between the buildings'),
       pratumnak(14, 'ทางเดินสวนกุหลาบยามเย็น', 'Rose garden walk at sunset'),
       pratumnak(15, 'สระว่ายน้ำและเตียงอาบแดด', 'Pool and sun loungers'),
+      pratumnak(16, 'สระว่ายน้ำยามพลบค่ำ', 'Pool at dusk'),
+      pratumnak(17, 'สวนและม้านั่งริมสระยามค่ำ', 'Poolside seating at night'),
+      pratumnak(18, 'สระว่ายน้ำและเตียงอาบแดดริมอาคาร', 'Pool and loungers by the building'),
+      pratumnak(19, 'ลายเหล็กดัดและแผงไม้ระแนง', 'Ironwork balcony and timber fins'),
+      pratumnak(20, 'อาคารและต้นไม้มองจากด้านล่าง', 'The building and trees from below'),
+      pratumnak(21, 'ทางเดินริมสระว่ายน้ำ', 'Poolside walkway'),
     ],
   },
 ];

@@ -81,6 +81,8 @@ import { MangoDataView } from './components/MangoDataView';
 import { UserPermissionManager } from "./components/UserPermissionManager";
 import { UserPermissionConfig, filterRoomsByUserPermission, getUserPermissionsFromFirebase, isReadOnlyConfig } from "./services/userPermission";
 import { ProjectDashboardModal } from "./components/ProjectDashboardModal";
+import { StartingPrices } from "./components/StartingPrices";
+import { visibleStartingPrices } from "./lib/startingPrices";
 import {
   getAssignedProjectsForAgency,
   syncAgencyPermissionsFromFirebase,
@@ -3488,6 +3490,18 @@ export default function App() {
                   ) : activeProject === "ALL" || (activeProject === "loveit" && selectedFloor === "ALL") || activeProject === "other" || activeProject === "olympus" || activeProject === "harmonia" || activeProject === "cgt" ? (
                     <div className="h-full overflow-y-auto p-2 md:p-4">
                       <div className="w-full mx-auto">
+                        {/* Home: ราคาเริ่มต้นของแต่ละโครงการ (กดเพื่อเข้าโครงการนั้น) */}
+                        {activeProject === "ALL" && hasPermission("price.view") && (
+                          <StartingPrices
+                            items={visibleStartingPrices((tab) => showProjectTab(tab))}
+                            onSelect={(p) => {
+                              setActiveProject(p.tab);
+                              setSelectedBuilding("ALL");
+                              setSelectedFloor(p.tab === "other" && p.tabName ? p.tabName : "ALL");
+                              setViewMode("seller");
+                            }}
+                          />
+                        )}
                         {/* BUILDING & MATRIX CONTROLS TOOLBAR */}
                         <div className="bg-white border border-slate-200/90 rounded-2xl shadow-sm p-3 sm:p-5 mb-4 sm:mb-5 transition-all">
                           {/* TOP ROW: Title, Quota & Print Actions */}

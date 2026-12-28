@@ -9,6 +9,7 @@ const photoIn = (dir: string) => (n: number, th: string, en: string): GalleryPho
 const loveit = photoIn('LOVEIT-GALLERY');
 const tower = photoIn('CGT-GALLERY');
 const pratumnak = photoIn('CGP-GALLERY');
+const tropicana = photoIn('CGTR-GALLERY');
 
 export const PROJECT_GALLERIES: ProjectGallery[] = [
   {
@@ -85,6 +86,17 @@ export const PROJECT_GALLERIES: ProjectGallery[] = [
       pratumnak(19, 'ลายเหล็กดัดและแผงไม้ระแนง', 'Ironwork balcony and timber fins'),
       pratumnak(20, 'อาคารและต้นไม้มองจากด้านล่าง', 'The building and trees from below'),
       pratumnak(21, 'ทางเดินริมสระว่ายน้ำ', 'Poolside walkway'),
+    ],
+  },
+  {
+    match: ['CITY GARDEN TROPICANA'],
+    photos: [
+      tropicana(1, 'ฟิตเนส', 'Fitness'),
+      tropicana(2, 'อาคารยามพลบค่ำ', 'The building at dusk'),
+      tropicana(3, 'เครื่องออกกำลังกาย', 'Gym equipment'),
+      tropicana(4, 'ลานสระว่ายน้ำและสวนยามค่ำ', 'Pool garden at night'),
+      tropicana(5, 'ทางเดินสวน', 'Garden path'),
+      tropicana(6, 'ห้องซาวน่า', 'Sauna'),
     ],
   },
 ];

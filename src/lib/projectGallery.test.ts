@@ -43,10 +43,10 @@ describe('projectGalleryOf', () => {
     expect(photos).toHaveLength(10);
     expect(photos[9].src).toBe('/MARINA-GALLERY/10.webp');
   });
-  it('Olympus has its 10 photos', () => {
+  it('Olympus has its 19 photos', () => {
     const photos = projectGalleryOf('OLYMPUS');
-    expect(photos).toHaveLength(10);
-    expect(photos[9].src).toBe('/OLYMPUS-GALLERY/10.webp');
+    expect(photos).toHaveLength(19);
+    expect(photos[18].src).toBe('/OLYMPUS-GALLERY/19.webp');
   });
   it('projects without a set get nothing', () => {
     expect(projectGalleryOf('THE CLOUD PATTAYA')).toEqual([]);

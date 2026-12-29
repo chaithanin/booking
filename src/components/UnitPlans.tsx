@@ -55,6 +55,8 @@ const PlanHotspots: React.FC<{ spots: PlanHotspot[]; currentRoom: string; /** px
 const PlanCard: React.FC<{ testId: string; icon: React.ReactNode; label: string; caption: string; src: string; alt: string; onOpen: () => void; onBroken: () => void; spots?: PlanHotspot[]; currentRoom?: string; onPick?: (room: Room) => void }> = ({ testId, icon, label, caption, src, alt, onOpen, onBroken, spots = [], currentRoom = '', onPick }) => {
   const { bi } = useT();
   const interactive = spots.length > 0 && !!onPick;
+  // แปลนแบบแถบยาว (เช่น Marina) ห้องเรียงชิดกัน วงเล็กลงเพื่อไม่ทับกัน — ขยายดูแล้วกดได้ชัดในหน้าซูม
+  const [wide, setWide] = React.useState(false);
   return (
     <figure data-testid={testId} className="m-0 flex flex-col rounded-xl border border-slate-200 bg-slate-50 overflow-hidden">
       <figcaption className="flex flex-col gap-0.5 px-3 py-2 bg-slate-900">
@@ -65,8 +67,9 @@ const PlanCard: React.FC<{ testId: string; icon: React.ReactNode; label: string;
         {interactive ? (
           // กล่องหดเท่าภาพที่แสดงจริง จุดกดที่เป็น % จึงตรงกับตำแหน่งห้องบนภาพ
           <div className="relative mx-auto w-fit max-w-full" data-testid={`${testId}-interactive`}>
-            <img src={src} alt={alt} loading="lazy" referrerPolicy="no-referrer" className="block h-auto w-auto max-w-full max-h-52 sm:max-h-60" onError={onBroken} />
-            <PlanHotspots spots={spots} currentRoom={currentRoom} size={14} onPick={onPick!} />
+            <img src={src} alt={alt} loading="lazy" referrerPolicy="no-referrer" className="block h-auto w-auto max-w-full max-h-52 sm:max-h-60" onError={onBroken}
+              onLoad={(e) => { const i = e.currentTarget; setWide(i.naturalHeight > 0 && i.naturalWidth / i.naturalHeight > 2.5); }} />
+            <PlanHotspots spots={spots} currentRoom={currentRoom} size={wide ? 10 : 14} onPick={onPick!} />
           </div>
         ) : (
           <button type="button" onClick={onOpen} title={bi('แตะเพื่อขยาย', 'Tap to enlarge')} className="group block w-full cursor-zoom-in hover:bg-[#c9a84c]/5 transition-colors">

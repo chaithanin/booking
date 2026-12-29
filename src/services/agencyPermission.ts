@@ -276,7 +276,7 @@ export const getProjectSummaryData = (projectId: string, rooms: Room[]): Project
     image = '/CGP.jpg';
     promo = 'Wellness Residence • Free Furniture Package';
   } else if (projectId === 'cgt') {
-    image = '/CGT.jpg';
+    image = '/Tower.png';
     promo = 'City Center High-Rise • Prime Investment';
   } else if (projectId === 'marina') {
     image = '/MGB.png';

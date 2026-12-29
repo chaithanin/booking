@@ -31,7 +31,7 @@ export const STARTING_PRICES: StartingPrice[] = [
   { label: 'Marina Golden Bay', tab: 'other', tabName: 'MARINA GOLDEN BAY VICTORIA', logo: '/MGB.png', listPrice: 3_900_000, price: 3_300_000 },
   { label: 'Harmonia City Garden', tab: 'harmonia', logo: '/HAR.jpg', listPrice: 2_700_000, price: 2_450_000 },
   { label: 'Olympus City Garden', tab: 'olympus', logo: '/OPL.jpg', listPrice: 2_450_000, price: 2_100_000 },
-  { label: 'City Garden Tower', tab: 'cgt', logo: '/Tower.svg', listPrice: 3_900_000, price: 3_850_000 },
+  { label: 'City Garden Tower', tab: 'cgt', logo: '/Tower.png', listPrice: 3_900_000, price: 3_850_000 },
   { label: 'The Cloud', tab: 'other', tabName: 'THE CLOUD PATTAYA', logo: '/TC.jpg', listPrice: 3_450_000, price: 3_150_000 },
   { label: 'Paradise Ocean View', tab: 'other', tabName: 'PARADISE OCEAN VIEW', logo: '/Paradise.svg', listPrice: 8_300_000, price: 8_050_000 },
   { label: 'City Garden Pattaya', tab: 'other', tabName: 'CITY GARDEN PATTAYA', logo: '/CGT.jpg', listPrice: 3_600_000, price: 3_500_000 },

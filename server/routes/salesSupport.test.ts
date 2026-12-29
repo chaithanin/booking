@@ -74,9 +74,10 @@ describe("POST /api/sales-support-requests", () => {
   });
 
   it("does not send phone or email, and ignores any price the browser claims", async () => {
-    await post({ ...body, room: fresh(), price: 1, mobile: "081", email: "a@b.c" });
+    await post({ ...body, room: fresh(), price: 1, mobile: "+66-81-555-0199", email: "a@b.c" });
     const json = JSON.stringify(vi.mocked(prisma.webhookDelivery.create).mock.calls[0][0].data.payload);
-    expect(json).not.toContain("081");
+    // ใช้เบอร์ที่ UUID สุ่มใน payload ไม่มีทางมีได้ (เดิมใช้ "081" ซึ่งบังเอิญตรงกับ hex ของ UUID ทำให้เทสต์ล้มเป็นบางครั้ง)
+    expect(json).not.toContain("555-0199");
     expect(json).not.toContain("a@b.c");
     expect(JSON.parse(json).price).toBe(6_060_494);
   });

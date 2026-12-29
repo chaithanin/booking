@@ -13,7 +13,7 @@ describe('unitPlanHotspots', () => {
     ...d4.map((k) => r('LOVEIT', 'D', '4', k)),
     r('LOVEIT', 'D', '5', 'D501'),
     r('LOVEIT', 'A', '4', 'A401'),
-    r('CITY GARDEN TOWER', 'D', '4', 'D401'),
+    r('PRATUMNAK', 'A', '4', 'A401'),
   ];
   it('floor plan: only units of the same building and floor, at their map coordinates', () => {
     const h = unitPlanHotspots(rooms[0], rooms, 'floor');
@@ -25,7 +25,7 @@ describe('unitPlanHotspots', () => {
   });
   it('does not leak another project or floor onto the plan', () => {
     const h = unitPlanHotspots(rooms[0], rooms, 'floor');
-    expect(h.some((x) => x.room.Project === 'CITY GARDEN TOWER' || x.room.Floor === '5' || x.room.Building === 'A')).toBe(false);
+    expect(h.some((x) => x.room.Project === 'PRATUMNAK' || x.room.Floor === '5' || x.room.Building === 'A')).toBe(false);
   });
   it('Love It master plan has no unit positions, so no hotspots', () => {
     expect(unitPlanHotspots(rooms[0], rooms, 'master')).toEqual([]);
@@ -81,6 +81,21 @@ describe('Olympus and Marina plans', () => {
     const h = unitPlanHotspots(rooms[0], rooms, 'floor');
     expect(h.map((x) => x.room.Room).sort()).toEqual(['A501', 'B515', 'D509']);
     expect(h.every((x) => x.x > 0 && x.x < 100 && x.y > 0 && x.y < 100)).toBe(true);
+    expect(unitPlanHotspots(rooms[0], rooms, 'master')).toEqual([]);
+  });
+
+  it('City Garden Tower: circles for the same floor\'s units on the plan picture of that floor range', () => {
+    const tw = (Room: string, Floor: string): Room => ({ Project: 'CITY GARDEN TOWER', Building: 'TOWER', Floor, Room, Status: 'Available' } as Room);
+    const rooms = [tw('1204', '12'), tw('1216', '12'), tw('1301', '13'), tw('1206', '12'), tw('1230', '12')];
+    const h = unitPlanHotspots(rooms[0], rooms, 'floor');
+    // 12 (ช่วงชั้น 11-18) มีป้ายครบ 01-22; ยูนิต 30 ไม่มีป้ายบนแปลน; ชั้น 13 ไม่ใช่ชั้นเดียวกัน
+    expect(h.map((x) => x.room.Room).sort()).toEqual(['1204', '1206', '1216']);
+    expect(h.every((x) => x.x > 0 && x.x < 100 && x.y > 0 && x.y < 100)).toBe(true);
+    // ชั้น 26: ยูนิต 01 / 03 ไม่มีป้าย (เป็นระเบียง) → ไม่มีจุด; ชั้น 3 (พื้นที่ส่วนกลาง) ไม่มีจุดเลย
+    const f26 = [tw('2601', '26'), tw('2604', '26')];
+    expect(unitPlanHotspots(f26[0], f26, 'floor').map((x) => x.room.Room)).toEqual(['2604']);
+    const f3 = [tw('301', '3')];
+    expect(unitPlanHotspots(f3[0], f3, 'floor')).toEqual([]);
     expect(unitPlanHotspots(rooms[0], rooms, 'master')).toEqual([]);
   });
 });

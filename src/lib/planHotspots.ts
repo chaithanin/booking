@@ -3,6 +3,8 @@ import { LOVEIT_MAP, LUMINA_MAP } from '../constants';
 import { MARINA_MAP, getMarinaPlanKey, isMarinaRoom, marinaUnit, isInactiveMarinaRoom } from '../marina';
 import { getOlympusFloorMap, isOlympusRoom, parseOlympusRoom } from '../olympus';
 import { getHarmoniaFloorMap, isHarmoniaRoom, harmoniaFloor } from '../harmonia';
+import { TOWER_MAP } from './towerPlanMap';
+import { projectPlanSetOf } from './projectPlans';
 import { parseRoomCode } from './utils';
 
 /**
@@ -11,6 +13,7 @@ import { parseRoomCode } from './utils';
  * ใช้พิกัดชุดเดียวกับหน้าแผนผังแบบกดได้ในหน้าหลัก (constants.ts) และภาพแปลนชุดเดียวกัน
  * จึงตรงกับภาพที่แสดง: LOVEIT = แปลนชั้นของตึกนั้น, Lumina = ผังโครงการ (ภาพเดียวกับผังบ้าน)
  * Olympus = แปลนอาคาร (ภาพเดียวต่ออาคาร) · Marina = แปลนของช่วงชั้นนั้น (เลือกแปลนด้วยวิธีเดียวกับภาพที่แสดง)
+ * City Garden Tower = แปลนของช่วงชั้นนั้น (พิกัดจากป้ายเลขห้องบนภาพ — towerPlanMap.ts)
  * Harmonia = ผังชั้นรวม 4 อาคาร (/HARMONIA/F*.jpg — หน้ารายละเอียดห้องใช้ภาพนี้ เพราะเป็นภาพที่มีพิกัดห้อง)
  * โครงการที่ยังไม่มีพิกัดห้องบนภาพ จะไม่มีจุดกด (ภาพแสดงตามเดิม) — เพิ่มได้โดยเพิ่มพิกัดที่นี่
  */
@@ -25,6 +28,7 @@ const isLoveIt = (r: Room) => {
   const p = up(r.Project);
   return p.includes('LOVEIT') || p.includes('LOVE IT');
 };
+const isTower = (r: Room) => { const p = up(r.Project); return p.includes('CITY GARDEN TOWER') || (p.includes('TOWER') && !p.includes('HARMONIA')); };
 const isLumina = (r: Room) => up(r.Project).includes('LUMINA');
 
 /** พิกัดของห้องนี้ในแผนที่ (ตรงรหัสห้องก่อน ไม่ตรงค่อยเทียบตัวเลขล้วน เหมือนหน้าแผนผังหลัก) */
@@ -58,6 +62,24 @@ export const unitPlanHotspots = (current: Room, allRooms: Room[] | undefined, ki
       const c = mm[marinaUnit(r)];
       const k = norm(r.Room);
       if (!c || seen.has(k)) continue;
+      seen.add(k);
+      out.push({ room: r, x: c.x, y: c.y });
+    }
+    return out;
+  } else if (kind === 'floor' && isTower(current)) {
+    // เลือกแปลนจากชั้นของห้องนี้ ด้วยตารางช่วงชั้นเดียวกับภาพที่แสดง — พิกัดจึงตรงกับภาพที่เห็น
+    const floor = parseRoomCode(current).floor;
+    const plan = projectPlanSetOf(String(current.Project))?.plans.find((p) => floor >= p.from && floor <= p.to);
+    const tm = plan ? TOWER_MAP[plan.key] : undefined;
+    if (!tm) return [];
+    const out: PlanHotspot[] = [];
+    const seen = new Set<string>();
+    for (const r of allRooms) {
+      if (!isTower(r)) continue;
+      const pr = parseRoomCode(r);
+      const c = tm[String(pr.unit).padStart(2, '0')];
+      const k = norm(r.Room);
+      if (pr.floor !== floor || !c || seen.has(k)) continue;
       seen.add(k);
       out.push({ room: r, x: c.x, y: c.y });
     }

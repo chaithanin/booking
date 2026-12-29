@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Room, RoomStatus, SaleUser } from '../types';
 import { BOOKING_FEE_LARGE, BOOKING_FEE_STANDARD, formatCurrency, formatDisplayPrice, getStatusColor, cn, getBookingFee, getRoomPrice, formatRoomType, isTwoBedroom, isPriceVisible, statusInsteadOfPrice, selectedQuotaCode } from '../lib/utils';
-import { X, MapPin, Ruler, Eye, Tag, Calendar, User, Phone, CheckCircle2, Clock, Edit2, ChevronLeft, ChevronRight, FileText, Link2, Check } from 'lucide-react';
+import { X, MapPin, Ruler, Eye, Tag, Calendar, User, Phone, CheckCircle2, Clock, Edit2, ChevronLeft, ChevronRight, FileText, Link2, Check, Info } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { OtherProjectEditModal } from './OtherProjectEditModal';
 import { apiFetch } from '../lib/apiClient';
@@ -10,6 +10,7 @@ import { QuotationModal } from './QuotationModal';
 import { UnitPlans } from './UnitPlans';
 import { ProjectGallery } from './ProjectGallery';
 import { SalesSupportRequest } from './SalesSupportRequest';
+import { projectMaterialsUrl } from '../lib/projectMaterials';
 
 interface RoomDetailsModalProps {
   room: Room | null;
@@ -298,13 +299,28 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
           {/* Right Side: Details */}
           <div className="w-full md:w-[56%] p-4 md:p-6 flex flex-col overflow-y-auto bg-white text-slate-900 md:rounded-r-2xl shrink-0 md:shrink">
             <div className="flex justify-between items-center mb-4 gap-2">
-              <h2 className="text-lg font-display font-bold text-[#c9a84c]/50 truncate">
+              <h2 className="text-lg font-display font-bold text-[#c9a84c]/50 truncate min-w-[4.5rem]">
                 {room.Building === 'LUMINA' ? 'House' : 'Unit'} <b>{room.Room || '-'}</b>
               </h2>
+              {/* ข้อมูลโครงการเพิ่มเติม: ลิงก์ Marketing Materials ของโครงการ (รูป/Virtual Tour/แปลน/แผนที่/เว็บไซต์) — ไม่มีลิงก์ = ไม่แสดงปุ่ม */}
+              {isLoggedIn && projectMaterialsUrl(room.Project) && (
+                <a
+                  href={projectMaterialsUrl(room.Project)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-testid="project-info-link"
+                  aria-label={bi('ข้อมูลโครงการ', 'Project info')}
+                  title={bi('ข้อมูลโครงการ: รูป, Virtual Tour, แปลน, แผนที่, เว็บไซต์', 'Project info: photos, virtual tours, plans, map, website')}
+                  className="ml-auto shrink-0 px-2.5 py-1 rounded-md border border-[#c9a84c]/50 bg-[#c9a84c]/10 text-[#8a6d1d] hover:bg-[#c9a84c]/20 flex items-center gap-1 transition-all text-[10px] font-black uppercase tracking-wider"
+                >
+                  <Info size={12} />
+                  <span className="hidden min-[440px]:inline">{bi('ข้อมูลโครงการ', 'Project info')}</span>
+                </a>
+              )}
               {mayEditImages && (
                 <button
                   onClick={() => setIsEditingExtra(true)}
-                  className="px-2 py-1 rounded-md border border-slate-200 text-slate-500 hover:text-slate-900 hover:bg-slate-50 flex items-center gap-1 transition-all text-[10px] font-bold uppercase tracking-wider ml-auto"
+                  className={cn("px-2 py-1 rounded-md border border-slate-200 text-slate-500 hover:text-slate-900 hover:bg-slate-50 flex items-center gap-1 transition-all text-[10px] font-bold uppercase tracking-wider", !(isLoggedIn && projectMaterialsUrl(room.Project)) && "ml-auto")}
                 >
                   <Edit2 size={12} />
                   Edit

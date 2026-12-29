@@ -4,7 +4,7 @@ import { prisma } from "../db";
 import { currentFlags, requireAuth, requireFunction, userHasFunction, type AuthedRequest } from "../auth";
 import { actorOf, recordAudit } from "../lib/auditLog";
 import { checkRoomAvailableInMango, mangoCheckMode } from "../lib/mangoAvailability";
-import { approvedDiscountOf, canQuoteUnit, parseDiscountFromRemark, QUOTATION_UNAVAILABLE_CODE, QUOTATION_UNAVAILABLE_MESSAGE, quotaCode, requestedDiscountOf, usedQuotationNoOf } from "../../src/lib/quotation";
+import { approvedDiscountOf, canQuoteUnit, parseDiscountFromRemark, QUOTATION_UNAVAILABLE_CODE, QUOTATION_UNAVAILABLE_MESSAGE, quotaCode, quotationContactError, requestedDiscountOf, usedQuotationNoOf } from "../../src/lib/quotation";
 import {
   agencyActor,
   buildAgencyEvent,
@@ -141,6 +141,10 @@ quotationsRouter.post("/api/quotations", requireFunction("quotation.create"), as
   if (!quotationNo) return res.status(400).json({ error: "QuotationNo required" });
   if (await prisma.quotation.findUnique({ where: { quotationNo } })) return res.status(409).json({ error: "Quotation number already exists" });
   const s = (k: string) => String(b[k] ?? "");
+
+  // ชื่อลูกค้าต้องเป็นชื่อเต็ม และเบอร์/อีเมลในใบต้องเป็นของเอเจนซี่/ผู้ขาย (ไม่ใช่ลูกค้า) — กันข้ามกฎจากหน้าจอ
+  const contactError = quotationContactError({ customerName: b.ContactName, phone: b.Phone, email: b.Email });
+  if (contactError) return res.status(400).json({ error: contactError, code: "QUOTATION_CONTACT_INVALID" });
 
   const user = req.user!;
   const flags = await currentFlags(user);
@@ -315,6 +319,8 @@ quotationsRouter.post("/api/quotation-requests", requireFunction("quotation.crea
   const requestedDiscount = requestedDiscountOf(body);
   const pdf = (body.pdfData && typeof body.pdfData === "object" ? body.pdfData : {}) as Record<string, unknown>;
   const quota = String(body.quota ?? pdf.Quota ?? "").trim();
+  const contactError = quotationContactError({ customerName: body.customerName ?? pdf.ContactName, phone: pdf.Phone, email: pdf.Email });
+  if (contactError) return res.status(400).json({ error: contactError, code: "QUOTATION_CONTACT_INVALID" });
   // คำขอใบเสนอราคาก็คือการเริ่มออกใบ — ห้องที่จอง/ขายไปแล้วขอไม่ได้เหมือนกัน (ตรวจซ้ำตอนออกใบจริงใน POST /api/quotations)
   const reqProject = String(body.project ?? pdf.Project ?? "").trim();
   const reqUnit = String(body.room ?? pdf.Unit ?? "").trim();

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Room, RoomStatus } from '../types';
+import { Room, RoomStatus, SaleUser } from '../types';
 import { BOOKING_FEE_LARGE, BOOKING_FEE_STANDARD, formatCurrency, formatDisplayPrice, getStatusColor, cn, getBookingFee, getRoomPrice, formatRoomType, isTwoBedroom, isPriceVisible, statusInsteadOfPrice, selectedQuotaCode } from '../lib/utils';
 import { X, MapPin, Ruler, Eye, Tag, Calendar, User, Phone, CheckCircle2, Clock, Edit2, ChevronLeft, ChevronRight, FileText, Link2, Check } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
@@ -27,6 +27,8 @@ interface RoomDetailsModalProps {
   canDiscount?: boolean;     // quotation.discount
   /** บัญชีเอเจนซี่ล้วน — แสดงปุ่ม Request sales support / Marketing Materials ที่ท้ายหน้า */
   isAgency?: boolean;
+  /** ผู้ล็อกอิน — ส่งต่อให้ใบเสนอราคาเพื่อเติมเบอร์/อีเมล/เอเจนซี่ของผู้ออกใบ และใช้ขั้นตอนขออนุมัติส่วนลดของเอเจนซี่ */
+  saleUser?: SaleUser | null;
 }
 import { getHardcodedImages, getRoomPreview } from '../lib/roomImages';
 import { logDownload } from '../services/activity';
@@ -45,7 +47,8 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
   canEditImages,
   canQuote,
   canDiscount,
-  isAgency = false
+  isAgency = false,
+  saleUser = null
 }) => {
   const { t, bi } = useT();
   const [customerName, setCustomerName] = React.useState('');
@@ -198,6 +201,8 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
           room={room}
           roomPlanSrc={previewImageStr || combinedImagesLocal[0]}
           canDiscount={mayDiscount}
+          saleUser={saleUser}
+          defaultSalesPerson={saleUser?.name}
           onClose={onClose}
         />
       </AnimatePresence>

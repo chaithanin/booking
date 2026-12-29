@@ -1,3 +1,5 @@
+import { isValidEmail, isValidPhone } from './userContact';
+
 /** ส่วนลดสูงสุดที่ใส่ได้ในใบเสนอราคา (บาท) */
 export const MAX_DISCOUNT = 100000;
 
@@ -16,6 +18,28 @@ export const applyDiscount = (sellingPrice: number, discount: number) => {
   return { applied, specialPrice: Math.max(0, sellingPrice - applied) };
 };
 
+/**
+ * ชื่อเต็มของลูกค้า: อย่างน้อยสองคำ (ชื่อ + นามสกุล) แต่ละคำอย่างน้อย 2 ตัวอักษร และมีตัวอักษรจริง ไม่ใช่ตัวเลขล้วน
+ * ใบเสนอราคาเก็บข้อมูลลูกค้าแค่ชื่อเต็มเท่านั้น (ไม่เก็บเบอร์/อีเมลลูกค้า) จึงต้องแน่ใจว่าชื่อระบุตัวตนได้
+ */
+export const isFullName = (v: unknown): boolean => {
+  const parts = String(v ?? '').trim().split(/\s+/).filter(Boolean);
+  return parts.length >= 2 && parts.every((p) => [...p].length >= 2) && parts.every((p) => /\p{L}/u.test(p));
+};
+
+/**
+ * ตรวจข้อมูลก่อนออกใบเสนอราคา — ใช้ทั้งหน้าจอและเซิร์ฟเวอร์ (เซิร์ฟเวอร์ตรวจซ้ำเสมอ)
+ * - ชื่อลูกค้าต้องเป็นชื่อเต็ม
+ * - เบอร์โทรและอีเมลในใบคือของ "เอเจนซี่/ผู้ขายที่ออกใบ" ไม่ใช่ของลูกค้า และต้องกรอกทุกใบ
+ * @returns ข้อความผิดพลาด หรือ null ถ้าผ่าน
+ */
+export const quotationContactError = (f: { customerName?: unknown; phone?: unknown; email?: unknown }): string | null => {
+  if (!isFullName(f.customerName)) return 'Customer full name (first and last name) is required';
+  if (!isValidPhone(f.phone)) return 'Agency telephone number is required';
+  if (!isValidEmail(f.email)) return 'Agency email is required';
+  return null;
+};
+
 /** ช่องที่ต้องกรอกก่อนบันทึกใบเสนอราคา */
 export type QuotationFormInput = {
   isAgency: boolean;
@@ -31,14 +55,15 @@ export type QuotationFormInput = {
 };
 
 /**
- * เอเจนซี่บังคับกรอกชื่อลูกค้าอย่างเดียว (BK-03) — เบอร์โทร อีเมล และเซลส์ไม่บังคับ
- * ผู้ใช้ภายในยังต้องกรอกครบเหมือนเดิม
+ * ทุกคนต้องกรอก: ชื่อเต็มลูกค้า, เบอร์โทรและอีเมลของเอเจนซี่/ผู้ขาย (ไม่ใช่ของลูกค้า), ห้อง, เงินจอง
+ * ผู้ใช้ภายในต้องกรอกชื่อผู้ขายด้วย (เอเจนซี่ใช้ชื่อบัญชีของตัวเอง)
  */
 export const isQuotationFormValid = (f: QuotationFormInput) => {
   const filled = (v: string) => v.trim() !== '';
-  const common = filled(f.customerName) && filled(f.room) && filled(f.project) && f.deposit >= f.minDeposit && f.installmentsCount > 0;
+  const common = quotationContactError({ customerName: f.customerName, phone: f.telNo, email: f.email }) === null
+    && filled(f.room) && filled(f.project) && f.deposit >= f.minDeposit && f.installmentsCount > 0;
   if (f.isAgency) return common;
-  return common && filled(f.telNo) && filled(f.email) && filled(f.salesPerson);
+  return common && filled(f.salesPerson);
 };
 
 /**
@@ -133,3 +158,19 @@ export const quotationLogoFor = (project?: string | null): string => {
   if (p.includes('TROPICANA')) return '/Tropicana.png';
   return QUOTATION_FALLBACK_LOGO;
 };
+
+
+// ---------- ข้อความคุ้มครองข้อมูลส่วนบุคคล (PDPA) ----------
+// ข้อความภายในหน้าจอ (ผู้ออกใบเห็นตอนกรอกชื่อลูกค้า) และบรรทัดสั้นท้ายใบเสนอราคาที่พิมพ์/ส่งให้ลูกค้า
+// ระบุเฉพาะสิ่งที่ระบบทำจริง: เก็บชื่อลูกค้าเพื่อออกใบ ไม่เก็บเบอร์/อีเมลลูกค้า และจำกัดผู้เข้าถึง
+// ข้อความนี้ควรให้ฝ่ายกฎหมาย/DPO ของบริษัทตรวจก่อนใช้จริง
+
+export const PRIVACY_NOTICE_EN =
+  "Collect only the customer's name, and only to prepare this quotation (Personal Data Protection Act B.E. 2562). Do not write down the customer's phone, email, ID or passport on the quotation. Customer names are kept confidential and visible only to authorised staff and the issuing agency; do not share them outside the sales process.";
+export const PRIVACY_NOTICE_TH =
+  'เก็บเฉพาะชื่อ-นามสกุลลูกค้า และใช้เพื่อจัดทำใบเสนอราคานี้เท่านั้น (พ.ร.บ.คุ้มครองข้อมูลส่วนบุคคล พ.ศ. 2562) ห้ามระบุเบอร์โทร อีเมล เลขบัตรประชาชน หรือพาสปอร์ตของลูกค้าลงในใบเสนอราคา ชื่อลูกค้าเป็นความลับ เข้าถึงได้เฉพาะเจ้าหน้าที่ที่ได้รับอนุญาตและเอเจนซี่ผู้ออกใบ ห้ามนำไปเปิดเผยนอกกระบวนการขาย';
+
+export const PRIVACY_FOOTER_EN =
+  "Privacy: the customer's personal data on this quotation is used only to prepare this offer, kept confidential and accessible only to authorised persons, in line with the Personal Data Protection Act B.E. 2562.";
+export const PRIVACY_FOOTER_TH =
+  'ความเป็นส่วนตัว: ข้อมูลส่วนบุคคลของลูกค้าในใบเสนอราคานี้ใช้เพื่อจัดทำข้อเสนอนี้เท่านั้น เก็บรักษาเป็นความลับ และเข้าถึงได้เฉพาะผู้ที่ได้รับอนุญาต ตามพ.ร.บ.คุ้มครองข้อมูลส่วนบุคคล พ.ศ. 2562';

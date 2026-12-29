@@ -28,7 +28,7 @@ const token = () => signToken({ uid: "sale1", name: "Sale One", isAdmin: false, 
 const post = (path: string, body: unknown) =>
   fetch(`${base}${path}`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token()}` }, body: JSON.stringify(body) });
 
-const body = { QuotationNo: "LV0024122601", Project: "Project LOVEIT", Unit: "A101", Quota: "Thai", ContactName: "Customer", Date: "2026-12-24", Remark: "Unit: A101, Quota: Thai" };
+const body = { QuotationNo: "LV0024122601", Project: "Project LOVEIT", Unit: "A101", Quota: "Thai", ContactName: "Somchai Jaidee", Phone: "081-234-5678", Email: "sales@agency.example", Date: "2026-12-24", Remark: "Unit: A101, Quota: Thai" };
 
 /** สถานะห้องในฐานข้อมูลที่ SELECT … FOR SHARE จะเห็น */
 const roomStatus = (status: string | null) =>
@@ -105,7 +105,7 @@ describe("POST /api/quotations กับห้องที่ไม่ว่า�
 });
 
 describe("POST /api/quotation-requests กับห้องที่ไม่ว่าง", () => {
-  const reqBody = { project: "Project LOVEIT", room: "A101", quota: "Thai", pdfData: { Project: "Project LOVEIT", Unit: "A101" } };
+  const reqBody = { project: "Project LOVEIT", room: "A101", quota: "Thai", customerName: "Somchai Jaidee", pdfData: { Project: "Project LOVEIT", Unit: "A101", ContactName: "Somchai Jaidee", Phone: "081-234-5678", Email: "sales@agency.example" } };
   it("ห้องที่ขายแล้ว: ขอไม่ได้", async () => {
     roomStatus("Booked");
     const r = await post("/api/quotation-requests", reqBody);
@@ -115,6 +115,32 @@ describe("POST /api/quotation-requests กับห้องที่ไม่�
   });
   it("ห้องว่าง: ขอได้", async () => {
     roomStatus("Available");
+    expect((await post("/api/quotation-requests", reqBody)).status).toBe(201);
+  });
+});
+
+describe("ชื่อเต็มลูกค้า + เบอร์/อีเมลของเอเจนซี่ (ฝั่งเซิร์ฟเวอร์ตรวจซ้ำ)", () => {
+  const reqBody = { project: "Project LOVEIT", room: "A101", quota: "Thai", customerName: "Somchai Jaidee", pdfData: { Project: "Project LOVEIT", Unit: "A101", ContactName: "Somchai Jaidee", Phone: "081-234-5678", Email: "sales@agency.example" } };
+  it("ชื่อลูกค้าคำเดียว / ว่าง: ออกใบไม่ได้", async () => {
+    roomStatus("Available");
+    for (const ContactName of ["Customer", "  ", "", "A B"]) {
+      const r = await post("/api/quotations", { ...body, ContactName });
+      expect(r.status, ContactName).toBe(400);
+      expect((await r.json()).code).toBe("QUOTATION_CONTACT_INVALID");
+    }
+    expect(prisma.quotation.create).not.toHaveBeenCalled();
+  });
+  it("ไม่มีเบอร์โทรหรืออีเมลของเอเจนซี่ หรือรูปแบบผิด: ออกใบไม่ได้", async () => {
+    roomStatus("Available");
+    for (const patch of [{ Phone: "" }, { Phone: "abc" }, { Phone: "12345" }, { Email: "" }, { Email: "not-an-email" }]) {
+      const r = await post("/api/quotations", { ...body, ...patch });
+      expect(r.status, JSON.stringify(patch)).toBe(400);
+    }
+  });
+  it("คำขอส่วนลดก็ตรวจเหมือนกัน", async () => {
+    roomStatus("Available");
+    expect((await post("/api/quotation-requests", { ...reqBody, customerName: "Somchai" , pdfData: { ...reqBody.pdfData, ContactName: "Somchai" } })).status).toBe(400);
+    expect((await post("/api/quotation-requests", { ...reqBody, pdfData: { ...reqBody.pdfData, Email: "" } })).status).toBe(400);
     expect((await post("/api/quotation-requests", reqBody)).status).toBe(201);
   });
 });

@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 // ตรวจสถานะห้องกับ Mango ต้องไม่ยิงเครือข่ายจริงระหว่างเทสต์
 vi.mock('../services/api', async (orig) => ({ ...(await orig<typeof import('../services/api')>()), checkRoomStatusInMango: vi.fn().mockResolvedValue(null) }));
 
-import { QuotationModal } from './QuotationModal';
+import { QuotationModal, narrowPreviewScale } from './QuotationModal';
 import { quotationLogoFor } from '../lib/quotation';
 import type { Room } from '../types';
 
@@ -29,5 +29,38 @@ describe('QuotationModal — โครงการบนใบเสนอรา
       const html = render(room(p));
       expect(html, p).not.toMatch(/SPECIAL PROMOTIONS|PRIVILEGES|โปรโมชันพิเศษ|promotions &amp; gifts|แถมฟรี/i);
     }
+  });
+});
+
+describe('QuotationModal — ชื่อเต็มลูกค้า, เบอร์/อีเมลเอเจนซี่, ข้อความ PDPA, มือถือ', () => {
+  const html = render(room('Project LOVEIT'));
+  it('ช่องเบอร์/อีเมลเป็นของเอเจนซี่ และบังคับกรอก (ไม่ใช่ของลูกค้า)', () => {
+    expect(html).toContain('Agency Tel No.');
+    expect(html).toContain('Agency Email');
+    expect(html).toContain('data-testid="qt-agency-phone"');
+    expect(html).not.toMatch(/>Tel No\.|>Email </);
+    // บนใบที่พิมพ์
+    expect(html).toContain('AGENCY TEL');
+    expect(html).toContain('AGENCY EMAIL');
+  });
+  it('ช่องชื่อบอกว่าต้องเป็นชื่อ-นามสกุล และมีข้อความคุ้มครองข้อมูลทั้งในฟอร์มและบนใบ', () => {
+    expect(html).toContain('Customer Full Name');
+    expect(html).toContain('data-testid="qt-privacy-notice"');
+    expect(html).toContain('data-testid="qt-privacy-footer"');
+    expect(html).toContain('Personal Data Protection Act');
+  });
+  it('ยังไม่กรอกครบ: ปุ่มบันทึกล็อกและมีข้อความบอกว่าต้องกรอกอะไร', () => {
+    expect(html).toContain('data-testid="qt-invalid-hint"');
+    expect(html).toContain('full name');
+  });
+  it('มีแท็บ ฟอร์ม/ตัวอย่าง สำหรับมือถือ', () => {
+    expect(html).toContain('data-testid="qt-tab-form"');
+    expect(html).toContain('data-testid="qt-tab-preview"');
+  });
+  it('ใบ A4 ย่อให้พอดีจอมือถือ ไม่เกิน 0.9 และไม่เล็กเกินไป', () => {
+    expect(narrowPreviewScale(390 - 16)).toBeCloseTo((374 - 16) / 794, 3);
+    expect(narrowPreviewScale(1000)).toBe(0.9);
+    expect(narrowPreviewScale(100)).toBe(0.3);
+    expect(narrowPreviewScale(0)).toBeGreaterThan(0);
   });
 });

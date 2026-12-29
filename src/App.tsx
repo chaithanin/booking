@@ -1209,10 +1209,15 @@ export default function App() {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // ตอนเปิดแอปพร้อมผู้ใช้ที่จำไว้ ตรวจโทเค็นกับเซิร์ฟเวอร์ครั้งเดียว (401 → เหตุการณ์ด้านบนจัดการ)
   React.useEffect(() => {
-    if (saleUser && getToken()) apiFetch<{ user?: { mustChangePassword?: boolean; avatar?: string | null } }>("/api/auth/me").then((r) => {
+    if (saleUser && getToken()) apiFetch<{ user?: { mustChangePassword?: boolean; avatar?: string | null; agencyName?: string | null; phone?: string | null; email?: string | null } }>("/api/auth/me").then((r) => {
       if (r?.user?.mustChangePassword) setMustChangePassword(true);
-      // รูปโปรไฟล์อาจเปลี่ยนจากเครื่องอื่น/โดยผู้ดูแล — ตามค่าล่าสุดจากเซิร์ฟเวอร์
-      if (r?.user) setSaleUser((u) => (u && (u.avatar ?? null) !== (r.user!.avatar ?? null) ? { ...u, avatar: r.user!.avatar ?? null } : u));
+      // รูปโปรไฟล์และข้อมูลติดต่อ (เบอร์/อีเมล ใช้เติมในใบเสนอราคา) อาจเปลี่ยนจากเครื่องอื่น/โดยผู้ดูแล — ตามค่าล่าสุดจากเซิร์ฟเวอร์
+      if (r?.user) {
+        const me = r.user;
+        setSaleUser((u) => (u && ((u.avatar ?? null) !== (me.avatar ?? null) || (u.phone ?? null) !== (me.phone ?? null) || (u.email ?? null) !== (me.email ?? null) || (u.agencyName ?? null) !== (me.agencyName ?? null))
+          ? { ...u, avatar: me.avatar ?? null, phone: me.phone ?? null, email: me.email ?? null, agencyName: me.agencyName ?? null }
+          : u));
+      }
     }).catch(() => {});
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [showProjectDashboardModal, setShowProjectDashboardModal] = useState(false);
@@ -4078,6 +4083,7 @@ export default function App() {
         canQuote={canWrite("quotation.create")}
         canDiscount={canWrite("quotation.discount")}
         isAgency={!isAuditMode && !!saleUser?.isAgency && !saleUser?.isAdmin}
+        saleUser={saleUser}
         buildingMap={buildingMap}
         isOtherProject={activeProject === "other"}
       />

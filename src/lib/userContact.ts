@@ -15,6 +15,17 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const clean = (v: unknown): string => String(v).replace(/\s+/g, ' ').trim();
 
+/** เบอร์โทรถูกรูปแบบไหม (ตัวเลขอย่างน้อย 6 หลัก) — ไม่ว่างเปล่า */
+export const isValidPhone = (v: unknown): boolean => {
+  const t = clean(v ?? '');
+  return t !== '' && t.length <= CONTACT_LIMITS.phone && PHONE.test(t) && (t.match(/[0-9]/g)?.length ?? 0) >= 6;
+};
+/** อีเมลถูกรูปแบบไหม — ไม่ว่างเปล่า */
+export const isValidEmail = (v: unknown): boolean => {
+  const t = clean(v ?? '');
+  return t !== '' && t.length <= CONTACT_LIMITS.email && EMAIL.test(t);
+};
+
 export function parseContact(raw: { agencyName?: unknown; phone?: unknown; email?: unknown } | null | undefined): ContactResult {
   const value: ContactFields = {};
   if (!raw) return { ok: true, value };

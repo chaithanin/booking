@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import { QuotationRequest, Room, SaleUser } from '../types';
-import { X, Printer, Save, Send, Share2, Copy, Check, Download, Mail, MessageCircle, FileText, Globe } from 'lucide-react';
+import { X, Printer, Save, Send, ShieldCheck, Share2, Copy, Check, Download, Mail, MessageCircle, FileText, Globe } from 'lucide-react';
 import { BOOKING_FEE_STANDARD, formatCurrency, formatDisplayPrice, getBookingFee, getRoomPrice } from '../lib/utils';
 import { harmoniaFloorPlanUrl } from '../lib/unitPlans';
-import { MAX_DISCOUNT, QUOTATION_UNAVAILABLE_MESSAGE, agencyQuotationAction, applyDiscount, clampDiscount, isQuotationFormValid, parseDiscountFromRemark, quotationLogoFor } from '../lib/quotation';
+import { MAX_DISCOUNT, QUOTATION_UNAVAILABLE_MESSAGE, agencyQuotationAction, applyDiscount, clampDiscount, isFullName, isQuotationFormValid, parseDiscountFromRemark, quotationLogoFor } from '../lib/quotation';
 import { getFloorPlanUrl } from '../lib/utils';
 import { getRoomPreview } from './RoomDetailsModal';
 import { saveQuotation, checkQuotationExists, checkRoomStatusInMango, QuotationData, MangoRoomStatus } from '../services/api';
@@ -13,6 +13,8 @@ import { logQuotationDownload } from '../services/activity';
 import { toCanvas } from 'html-to-image';
 import { jsPDF } from 'jspdf';
 import { useT } from '../i18n';
+import { isValidEmail, isValidPhone } from '../lib/userContact';
+import { PRIVACY_NOTICE_EN, PRIVACY_NOTICE_TH, PRIVACY_FOOTER_EN, PRIVACY_FOOTER_TH } from '../lib/quotation';
 
 interface QuotationModalProps {
   initialData?: QuotationData;
@@ -83,13 +85,22 @@ const AgencySearchInput: React.FC<{ value: string; onChange: (name: string, code
   );
 };
 
+/** ต่ำกว่านี้ (px) = จอแคบ ใช้เลย์เอาต์มือถือ (ตรงกับ breakpoint lg ของ Tailwind) */
+const NARROW_BREAKPOINT = 1024;
+/** ใบ A4 กว้าง 210mm ≈ 794px — ย่อให้พอดีความกว้างพื้นที่แสดง (เผื่อขอบ) ไม่เกิน 0.9 และไม่เล็กจนอ่านไม่ออก */
+const A4_WIDTH_PX = 794;
+export const narrowPreviewScale = (containerWidth: number) =>
+  containerWidth > 0 ? Math.max(0.3, Math.min(0.9, (containerWidth - 16) / A4_WIDTH_PX)) : 0.45;
+
 export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSrc, allRooms, defaultSalesPerson, saleUser, initialData, onClose, canDiscount = true, approvedRequest }) => {
   const { bi, lang } = useT();
   // ค่าตั้งต้นของฟอร์ม: ใบที่บันทึกแล้ว หรือข้อมูลจากคำขอส่วนลดที่อนุมัติแล้ว
   const seed: Partial<QuotationData> | undefined = initialData ?? (approvedRequest?.pdfData as Partial<QuotationData> | undefined);
   const [customerName, setCustomerName] = useState(seed?.ContactName || approvedRequest?.customerName || '');
-  const [telNo, setTelNo] = useState(seed?.Phone || '');
-  const [email, setEmail] = useState(seed?.Email || '');
+  // เบอร์โทร/อีเมลบนใบเสนอราคาเป็นของ "เอเจนซี่/ผู้ขายที่ออกใบ" ไม่ใช่ของลูกค้า — เติมจากโปรไฟล์ผู้ล็อกอินให้เอง
+  // ใบเก่าที่เปิดดูซ้ำใช้ค่าที่บันทึกไว้ในใบ
+  const [telNo, setTelNo] = useState(seed?.Phone || saleUser?.phone || '');
+  const [email, setEmail] = useState(seed?.Email || saleUser?.email || '');
   const [agencyName, setAgencyName] = useState(seed?.Agency || (saleUser?.isAgency ? saleUser.name : ''));
   const [agencyCode, setAgencyCode] = useState(seed?.agency_id || '');
   const [salesPerson, setSalesPerson] = useState(seed?.SalesPerson || defaultSalesPerson || saleUser?.name || '');
@@ -202,7 +213,25 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
     year: 'numeric', month: 'long', day: 'numeric'
   }).format(validUntilDate);
 
+  // มือถือ/จอแคบ: แสดงทีละส่วน (ฟอร์ม หรือ ตัวอย่างใบ) และย่อใบ A4 ให้พอดีความกว้างจอ — จอกว้างยังวางข้างกันเหมือนเดิม
+  const [mobileView, setMobileView] = useState<'form' | 'preview'>('form');
+  const [previewWrapW, setPreviewWrapW] = useState(0);
+  const previewWrapRef = React.useRef<HTMLDivElement | null>(null);
+  const [isNarrow, setIsNarrow] = useState(() => typeof window !== 'undefined' && window.innerWidth < NARROW_BREAKPOINT);
+  React.useEffect(() => {
+    const onResize = () => {
+      setIsNarrow(window.innerWidth < NARROW_BREAKPOINT);
+      if (previewWrapRef.current) setPreviewWrapW(previewWrapRef.current.clientWidth);
+    };
+    onResize();
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [mobileView]);
+  const previewScale = isNarrow ? narrowPreviewScale(previewWrapW) : 0.9;
   const isAgencyUser = !!saleUser?.isAgency;
+  const customerNameOk = isFullName(customerName);
+  const phoneOk = isValidPhone(telNo);
+  const emailOk = isValidEmail(email);
   const isFormValid = isQuotationFormValid({
     isAgency: isAgencyUser,
     customerName,
@@ -264,7 +293,7 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
         Project: activeRoom?.Project || manualProject || '',
         QuotationNo: `No. ${currentQuotationNo}`,
         Date: dateStr,
-        CustomerID: telNo || `CU-${Date.now().toString().slice(-6)}`,
+        CustomerID: `CU-${Date.now().toString().slice(-6)}`,
         Agency: agencyName || (saleUser?.isAgency ? saleUser.name : ''),
         ContactName: customerName || '',
         Email: email || '',
@@ -296,8 +325,8 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
           agency: agencyName || '',
           salesPerson: salesPerson || '',
           customerName: customerName || '',
-          customerPhone: telNo || '',
-          customerEmail: email || '',
+          agencyPhone: telNo || '',
+          agencyEmail: email || '',
           customerPassport: '',
           customerIDCard: '',
           nationality: quota === 'Foreigner' ? 'Foreigner' : 'Thai',
@@ -453,7 +482,7 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+    <div className="fixed inset-0 z-50 flex flex-col lg:flex-row items-stretch lg:items-center justify-center bg-black/60 p-2 lg:p-4 gap-2 lg:gap-0" data-testid="quotation-modal">
       <style>
         {`
           @media print {
@@ -478,6 +507,8 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
             }
 
             .print-container {
+              display: block !important;
+              overflow: visible !important;
               position: absolute;
               left: 0;
               top: 0;
@@ -506,8 +537,19 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
           }
         `}
       </style>
+      {/* มือถือ: สลับดู ฟอร์ม / ตัวอย่างใบเสนอราคา (ซ่อนตอนพิมพ์และบนจอกว้าง) */}
+      <div className="print-hidden lg:hidden flex shrink-0 gap-1 rounded-xl bg-white p-1 shadow-lg" role="tablist" data-testid="qt-mobile-tabs">
+        {([['form', bi('กรอกข้อมูล', 'Form')], ['preview', bi('ตัวอย่างใบเสนอราคา', 'Quotation preview')]] as const).map(([id, label]) => (
+          <button key={id} type="button" role="tab" aria-selected={mobileView === id} data-testid={`qt-tab-${id}`}
+            onClick={() => setMobileView(id)}
+            className={`flex-1 rounded-lg py-2 text-sm font-bold ${mobileView === id ? 'bg-slate-900 text-white' : 'text-slate-600'}`}>
+            {label}
+          </button>
+        ))}
+        <button type="button" onClick={onClose} aria-label="Close" className="px-3 rounded-lg text-slate-500 hover:bg-slate-100"><X size={18} /></button>
+      </div>
       {/* Editor Panel (Hidden when printing) */}
-      <div className="print-hidden w-[400px] bg-white rounded-xl shadow-2xl flex flex-col h-full max-h-[90vh] mr-4 shrink-0 overflow-y-auto">
+      <div className={`print-hidden w-full lg:w-[400px] bg-white rounded-xl shadow-2xl flex-col min-h-0 flex-1 lg:flex-none lg:h-full lg:max-h-[90vh] lg:mr-4 shrink-0 overflow-y-auto ${mobileView === 'form' ? 'flex' : 'hidden lg:flex'}`}>
         <div className="p-4 border-b flex items-center justify-between sticky top-0 bg-white z-10">
           <h2 className="text-lg font-bold">Generate Quotation</h2>
           <button onClick={onClose} className="p-2 hover:bg-slate-100 rounded-full"><X size={18} /></button>
@@ -661,16 +703,23 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
             </div>
           </div>
           <div>
-            <label className="block text-xs font-bold mb-1">Customer Name <span className="text-red-500">*</span></label>
-            <input type="text" className="w-full border p-2 rounded disabled:bg-slate-50" value={customerName} disabled={lockedByRequest} onChange={e => setCustomerName(e.target.value)} />
+            <label htmlFor="qt-customer-name" className="block text-xs font-bold mb-1">{bi('Customer Full Name / ชื่อ-นามสกุลลูกค้า')} <span className="text-red-500">*</span></label>
+            <input id="qt-customer-name" data-testid="qt-customer-name" type="text" autoComplete="off" className={`w-full border p-2 rounded disabled:bg-slate-50 ${customerName.trim() && !customerNameOk ? 'border-red-400' : ''}`} value={customerName} disabled={lockedByRequest} onChange={e => setCustomerName(e.target.value)} placeholder={bi('ชื่อ นามสกุล', 'First name + last name')} />
+            {customerName.trim() && !customerNameOk && (
+              <div className="mt-1 text-[11px] text-red-500" data-testid="qt-name-hint">{bi('กรอกชื่อและนามสกุลให้ครบจึงจะออกใบเสนอราคาได้', 'Enter the full name (first and last name) to issue the quotation.')}</div>
+            )}
+            <div className="mt-2 rounded-lg border border-sky-200 bg-sky-50 p-2 text-[11px] leading-snug text-sky-900" data-testid="qt-privacy-notice">
+              <div className="font-bold flex items-center gap-1"><ShieldCheck size={12} /> {bi('Customer data privacy / การคุ้มครองข้อมูลลูกค้า')}</div>
+              <div className="mt-0.5">{bi(PRIVACY_NOTICE_TH, PRIVACY_NOTICE_EN)}</div>
+            </div>
           </div>
           <div>
-            <label className="block text-xs font-bold mb-1">Tel No. {!isAgencyUser && <span className="text-red-500">*</span>}</label>
-            <input type="tel" className="w-full border p-2 rounded" value={telNo} onChange={e => setTelNo(e.target.value)} />
+            <label htmlFor="qt-agency-phone" className="block text-xs font-bold mb-1">{bi('Agency Tel No. / เบอร์โทรเอเจนซี่')} <span className="text-red-500">*</span> <span className="text-[10px] font-normal text-slate-400">{bi('(not the customer / ไม่ใช่ของลูกค้า)')}</span></label>
+            <input id="qt-agency-phone" data-testid="qt-agency-phone" type="tel" inputMode="tel" autoComplete="tel" className={`w-full border p-2 rounded ${!phoneOk ? 'border-red-300' : ''}`} value={telNo} onChange={e => setTelNo(e.target.value)} />
           </div>
           <div className="col-span-2">
-            <label className="block text-xs font-bold mb-1">Email {!isAgencyUser && <span className="text-red-500">*</span>}</label>
-            <input type="email" className="w-full border p-2 rounded" value={email} onChange={e => setEmail(e.target.value)} />
+            <label htmlFor="qt-agency-email" className="block text-xs font-bold mb-1">{bi('Agency Email / อีเมลเอเจนซี่')} <span className="text-red-500">*</span> <span className="text-[10px] font-normal text-slate-400">{bi('(not the customer / ไม่ใช่ของลูกค้า)')}</span></label>
+            <input id="qt-agency-email" data-testid="qt-agency-email" type="email" inputMode="email" autoComplete="email" className={`w-full border p-2 rounded ${!emailOk ? 'border-red-300' : ''}`} value={email} onChange={e => setEmail(e.target.value)} />
           </div>
           <div className="col-span-2">
             <label className="block text-xs font-bold mb-1">Sales Person {!isAgencyUser && <span className="text-red-500">*</span>}</label>
@@ -743,7 +792,7 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
                 onClick={() => {
                   const subject = encodeURIComponent(`Quotation No. ${quotationNo} - ${manualProject}`);
                   const body = encodeURIComponent(`Dear ${customerName},\n\nPlease find details for Quotation No. ${quotationNo}.\nUnit: ${activeRoom?.Room || manualRoom}\nPrice: ${formatCurrency(specialPrice)}\n\nThank you.`);
-                  window.location.href = `mailto:${email}?subject=${subject}&body=${body}`;
+                  window.location.href = `mailto:?subject=${subject}&body=${body}`;
                 }}
                 className="p-2 rounded-lg bg-sky-50 text-sky-700 border border-sky-200 text-[10px] font-bold flex flex-col items-center justify-center gap-1 hover:bg-sky-100 transition-colors"
               >
@@ -795,10 +844,11 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
             )}
           </div>
           {!isFormValid && (
-            <div className="mt-2 text-xs text-red-500 text-center">
-              {isAgencyUser
-                ? 'Please fill in the Customer Name and select a Room.'
-                : 'Please fill all required fields, including Room, Customer, Tel, Email, and Sales Person.'}
+            <div className="mt-2 text-xs text-red-500 text-center" data-testid="qt-invalid-hint">
+              {bi(
+                `ต้องกรอกก่อนออกใบ: ห้อง, ชื่อ-นามสกุลลูกค้า, เบอร์โทรและอีเมลของเอเจนซี่${isAgencyUser ? '' : ' และชื่อผู้ขาย'}`,
+                `Required before issuing: a room, the customer's full name (first + last name), the agency's phone and email${isAgencyUser ? '' : ', and a sales person'}.`
+              )}
             </div>
           )}
           {printError && (
@@ -810,9 +860,11 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
       </div>
 
       {/* Preview / Print Area (A4 size wrapper) */}
-      <div className="flex-1 max-h-[90vh] overflow-y-auto bg-slate-200 p-4 rounded-xl print-container">
+      <div ref={previewWrapRef} data-testid="qt-preview-pane" className={`flex-1 min-w-0 min-h-0 lg:max-h-[90vh] overflow-y-auto overflow-x-hidden lg:overflow-x-auto bg-slate-200 p-2 lg:p-4 rounded-xl print-container ${mobileView === 'preview' ? 'block' : 'hidden lg:block'}`}>
         {/* Actual A4 Page */}
-        <div className="bg-white mx-auto shadow-sm print-page flex flex-col relative" style={{ width: '210mm', height: '297mm', padding: '8mm 12mm', transform: 'scale(0.9)', transformOrigin: 'top center', marginBottom: '-25mm', overflow: 'hidden' }}>
+        <div className="bg-white mx-auto shadow-sm print-page flex flex-col relative" style={isNarrow
+          ? { width: '210mm', height: '297mm', padding: '8mm 12mm', transform: `scale(${previewScale})`, transformOrigin: 'top left', marginBottom: `-${Math.round(1123 * (1 - previewScale))}px`, overflow: 'hidden' }
+          : { width: '210mm', height: '297mm', padding: '8mm 12mm', transform: 'scale(0.9)', transformOrigin: 'top center', marginBottom: '-25mm', overflow: 'hidden' }}>
           
           {/* Header */}
           <div className="flex justify-between items-start mb-6">
@@ -834,15 +886,13 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
                   <span>{customerName || '-'}</span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="font-bold w-[185px] shrink-0">{bi("TEL NO / เบอร์โทร :")}</span>
+                  <span className="font-bold w-[185px] shrink-0">{bi("AGENCY TEL / เบอร์โทรเอเจนซี่ :")}</span>
                   <span>{telNo || '-'}</span>
                 </div>
-                {email && (
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold w-[185px] shrink-0">{bi("EMAIL / อีเมล :")}</span>
-                    <span>{email}</span>
-                  </div>
-                )}
+                <div className="flex items-center gap-2">
+                  <span className="font-bold w-[185px] shrink-0">{bi("AGENCY EMAIL / อีเมลเอเจนซี่ :")}</span>
+                  <span>{email || '-'}</span>
+                </div>
                 <div className="flex items-center gap-2">
                   <span className="font-bold w-[185px] shrink-0">{bi("SALES PERSON / ผู้ขาย :")}</span>
                   <span>{salesPerson || '-'}</span>
@@ -1016,6 +1066,7 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
               <div>
                 <div className="italic text-[10px] mt-0.5">{bi("Hereby, both parties agree with these conditions. / ทั้งสองฝ่ายตกลงยอมรับเงื่อนไขและรายละเอียดข้างต้นนี้")}</div>
                 <div className="italic text-[10px]">{bi("*We have the right to sell this unit without prior notice if no deposit is placed. / *ขอสงวนสิทธิ์ในการจำหน่ายยูนิตนี้โดยไม่ต้องแจ้งให้ทราบล่วงหน้าหากยังไม่วางเงินจอง")}</div>
+                <div className="italic text-[9px] text-slate-500 mt-0.5" data-testid="qt-privacy-footer">{bi(PRIVACY_FOOTER_TH, PRIVACY_FOOTER_EN)}</div>
               </div>
             </div>
           </div>

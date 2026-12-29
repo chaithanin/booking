@@ -121,6 +121,20 @@ describe('quotationLogoFor', () => {
   it.each(cases)('%s → %s', (project, logo) => {
     expect(quotationLogoFor(project)).toBe(logo);
   });
+  it('ชื่อที่ลงท้าย PATTAYA แต่เป็นโครงการอื่น ไม่ได้โลโก้ City Garden Pattaya', () => {
+    expect(quotationLogoFor('MARINA GOLDEN BAY PATTAYA')).toBe('/MGB.png');
+    expect(quotationLogoFor('OLYMPUS CITY GARDEN PATTAYA')).toBe('/OPL.jpg');
+    expect(quotationLogoFor('HARMONIA CITY GARDEN PATTAYA')).toBe('/hamologo.jpg');
+    expect(quotationLogoFor('PARADISE OCEAN VIEW PATTAYA')).toBe('/Paradise.svg');
+    expect(quotationLogoFor('city garden tower')).toBe('/Tower.png');
+  });
+  it('แต่ละโครงการมีโลโก้ของตัวเองไม่ซ้ำกัน และไฟล์โลโก้มีอยู่จริง', async () => {
+    const { existsSync } = await import('node:fs');
+    const names = ['Project LOVEIT', 'Project LUMINA', 'MARINA GOLDEN BAY VICTORIA', 'OLYMPUS CITY GARDEN', 'HARMONIA CITY GARDEN', 'CITY GARDEN TOWER', 'CITY GARDEN PATTAYA', 'CITY GARDEN PRATUMNAK', 'PARADISE OCEAN VIEW', 'THE CLOUD PATTAYA', 'CITY GARDEN TROPICANA'];
+    const logos = names.map((n) => quotationLogoFor(n));
+    expect(new Set(logos).size).toBe(names.length);
+    for (const l of logos) expect(existsSync(`public${l}`), l).toBe(true);
+  });
   it('The Cloud Pattaya ไม่ได้โลโก้ของ City Garden (ชื่อมีคำว่า PATTAYA)', () => {
     expect(quotationLogoFor('THE CLOUD PATTAYA')).not.toBe(quotationLogoFor('CITY GARDEN PATTAYA'));
   });

@@ -26,11 +26,13 @@ export interface ImageLightboxProps {
   onPrev?: () => void;
   onNext?: () => void;
   position?: string;
+  /** วางทับบนรูป (พิกัดเป็น % ของรูป) เช่น จุดกดห้องบนแปลน — ย่อ/ขยาย/เลื่อนไปพร้อมรูป */
+  overlay?: React.ReactNode;
 }
 
 const ZOOM_STEP = 1.3;
 
-export const ImageLightbox: React.FC<ImageLightboxProps> = ({ open, onClose, src, underlaySrc, title, onPrev, onNext, position }) => {
+export const ImageLightbox: React.FC<ImageLightboxProps> = ({ open, onClose, src, underlaySrc, title, onPrev, onNext, position, overlay }) => {
   const { bi } = useT();
   const boxRef = React.useRef<HTMLDivElement>(null);
   const [box, setBox] = React.useState({ width: 0, height: 0 });
@@ -208,6 +210,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({ open, onClose, src
             className="relative block w-full h-full object-contain"
             referrerPolicy="no-referrer"
           />
+          {overlay}
         </div>
       </div>
 

@@ -15,6 +15,9 @@ import { PaymentModal } from './PaymentModal';
 
 interface RoomDetailsModalProps {
   room: Room | null;
+  /** ห้องทั้งหมด + ฟังก์ชันเปิดห้อง — ใช้ให้กดห้องบนแปลนแล้วเปิดห้องนั้น */
+  allRooms?: Room[];
+  onOpenRoom?: (room: Room) => void;
   onClose: () => void;
   onUpdateStatus: (roomId: string, data: any) => void;
   isLoggedIn?: boolean;
@@ -39,6 +42,8 @@ export { getHardcodedImages, getRoomPreview } from '../lib/roomImages';
 
 export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({ 
   room, 
+  allRooms,
+  onOpenRoom,
   onClose, 
   shareUrl, 
   onUpdateStatus, 
@@ -91,6 +96,13 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
   const [previewImageStr, setPreviewImageStr] = useState<string | null>(null);
   const [showQuotation, setShowQuotation] = useState(false);
   const [showPayment, setShowPayment] = useState(false);
+  const detailsRef = React.useRef<HTMLDivElement | null>(null);
+  // กดห้องอื่นบนแปลน → เปิดห้องนั้นและเลื่อนกลับไปบนสุด (ไม่ค้างอยู่ที่แปลนด้านล่าง)
+  useEffect(() => {
+    detailsRef.current?.scrollTo?.({ top: 0 });
+    const outer = detailsRef.current?.parentElement;
+    outer?.scrollTo?.({ top: 0 });
+  }, [room?.Room, room?.Project]);
   const mayEditImages = canEditImages ?? isAdmin;
   const mayQuote = canQuote ?? isLoggedIn;
   const mayDiscount = canDiscount ?? isAdmin;
@@ -307,9 +319,9 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
           </div>
 
           {/* Right Side: Details */}
-          <div className="w-full md:w-[56%] p-4 md:p-6 flex flex-col overflow-y-auto bg-white text-slate-900 md:rounded-r-2xl shrink-0 md:shrink">
-            <div className="flex justify-between items-center mb-4 gap-2">
-              <h2 className="text-lg font-display font-bold text-[#c9a84c]/50 truncate min-w-[4.5rem]">
+          <div ref={detailsRef} className="w-full md:w-[56%] p-4 md:p-6 flex flex-col overflow-y-auto bg-white text-slate-900 md:rounded-r-2xl shrink-0 md:shrink">
+            <div className="flex justify-between items-center mb-4 gap-1.5 sm:gap-2">
+              <h2 className="text-lg font-display font-bold text-[#c9a84c]/50 truncate min-w-[6.5rem]">
                 {room.Building === 'LUMINA' ? 'House' : 'Unit'} <b>{room.Room || '-'}</b>
               </h2>
               {/* ข้อมูลโครงการเพิ่มเติม: ลิงก์ Marketing Materials ของโครงการ (รูป/Virtual Tour/แปลน/แผนที่/เว็บไซต์) — ไม่มีลิงก์ = ไม่แสดงปุ่ม */}
@@ -337,7 +349,7 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
                 </button>
               )}
               <span className={cn(
-                "px-3 py-1 rounded-full text-[11px] font-black uppercase font-display border whitespace-nowrap",
+                "px-2.5 sm:px-3 py-1 rounded-full text-[11px] font-black uppercase font-display border whitespace-nowrap",
                 (String(room.Type || '').toLowerCase().trim() === 'robby' || String(room.Type || '').toLowerCase().trim() === 'lobby') ? "text-slate-500 bg-slate-50 border-slate-200" :
                 room.Status === 'Available' ? "text-emerald-600 bg-emerald-50 border-emerald-100" :
                 room.Status === 'Pending' ? "text-amber-600 bg-amber-50 border-amber-100" :
@@ -498,7 +510,7 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
             )}
 
             {/* แปลนชั้นของห้องนี้ + Master Plan ของโครงการ (ทุกโครงการ) */}
-            <UnitPlans room={room} />
+            <UnitPlans room={room} rooms={allRooms} onOpenRoom={onOpenRoom} />
 
             {/* รูปโครงการ (เฉพาะโครงการที่มีชุดรูป) */}
             <ProjectGallery room={room} />

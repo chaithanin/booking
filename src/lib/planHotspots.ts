@@ -2,6 +2,7 @@ import type { Room } from '../types';
 import { LOVEIT_MAP, LUMINA_MAP } from '../constants';
 import { MARINA_MAP, getMarinaPlanKey, isMarinaRoom, marinaUnit, isInactiveMarinaRoom } from '../marina';
 import { getOlympusFloorMap, isOlympusRoom, parseOlympusRoom } from '../olympus';
+import { getHarmoniaFloorMap, isHarmoniaRoom, harmoniaFloor } from '../harmonia';
 import { parseRoomCode } from './utils';
 
 /**
@@ -10,7 +11,7 @@ import { parseRoomCode } from './utils';
  * ใช้พิกัดชุดเดียวกับหน้าแผนผังแบบกดได้ในหน้าหลัก (constants.ts) และภาพแปลนชุดเดียวกัน
  * จึงตรงกับภาพที่แสดง: LOVEIT = แปลนชั้นของตึกนั้น, Lumina = ผังโครงการ (ภาพเดียวกับผังบ้าน)
  * Olympus = แปลนอาคาร (ภาพเดียวต่ออาคาร) · Marina = แปลนของช่วงชั้นนั้น (เลือกแปลนด้วยวิธีเดียวกับภาพที่แสดง)
- * Harmonia ยังไม่รวม: พิกัดในระบบเป็นของภาพ /HARMONIA/F*.jpg แต่หน้ารายละเอียดห้องใช้ภาพ Hamo*.jpg คนละภาพ
+ * Harmonia = ผังชั้นรวม 4 อาคาร (/HARMONIA/F*.jpg — หน้ารายละเอียดห้องใช้ภาพนี้ เพราะเป็นภาพที่มีพิกัดห้อง)
  * โครงการที่ยังไม่มีพิกัดห้องบนภาพ จะไม่มีจุดกด (ภาพแสดงตามเดิม) — เพิ่มได้โดยเพิ่มพิกัดที่นี่
  */
 export type PlanCoord = { x: number; y: number };
@@ -61,6 +62,12 @@ export const unitPlanHotspots = (current: Room, allRooms: Room[] | undefined, ki
       out.push({ room: r, x: c.x, y: c.y });
     }
     return out;
+  } else if (kind === 'floor' && isHarmoniaRoom(current)) {
+    // ผังชั้นเดียวมีครบ 4 อาคาร — จุดกดคือห้องทุกอาคารของชั้นเดียวกัน
+    const floor = harmoniaFloor(current);
+    const sameFloor = allRooms.filter((r) => isHarmoniaRoom(r) && harmoniaFloor(r) === floor);
+    const m = getHarmoniaFloorMap(floor, sameFloor);
+    return sameFloor.flatMap((r) => { const c = m[String(r.Room)]; return c ? [{ room: r, x: c.x, y: c.y }] : []; });
   } else if (kind === 'floor' && isOlympusRoom(current)) {
     // ภาพเดียวต่ออาคาร (ทุกชั้นผังเหมือนกัน) — จุดกดคือห้องของชั้นเดียวกันในอาคารนั้น
     const cur = parseOlympusRoom(current);

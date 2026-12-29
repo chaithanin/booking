@@ -15,9 +15,11 @@ describe('resolveUnitPlans — แปลนชั้น + Master Plan ที่�
   });
   it('Harmonia: ผังชั้น 1 / 2 / 3+ และ Master Plan', () => {
     const h = (Floor: string) => resolveUnitPlans(room({ Project: 'HARMONIA CITY GARDEN', Building: 'A', Floor }), null);
-    expect(h('1').floorPlanUrl).toBe('/Hamo1.jpg');
-    expect(h('2').floorPlanUrl).toBe('/Hamo2.jpg');
-    expect(h('7').floorPlanUrl).toBe('/Hamo3.jpg');
+    // หน้ารายละเอียดห้องใช้ภาพที่มีพิกัดห้อง (กดห้องบนแปลนได้); ใบเสนอราคาใช้ harmoniaFloorPlanUrl (Hamo*.jpg)
+    expect(h('1').floorPlanUrl).toBe('/HARMONIA/F1.jpg');
+    expect(h('2').floorPlanUrl).toBe('/HARMONIA/F2.jpg');
+    expect(h('7').floorPlanUrl).toBe('/HARMONIA/F3-8.jpg');
+    expect(harmoniaFloorPlanUrl('7')).toBe('/Hamo3.jpg');
     expect(h('7').masterPlanUrl).toBe('/HamoMain.jpg');
     expect(harmoniaFloorPlanUrl(undefined)).toBe('/Hamo3.jpg');
   });

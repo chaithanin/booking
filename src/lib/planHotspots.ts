@@ -1,11 +1,16 @@
 import type { Room } from '../types';
 import { LOVEIT_MAP, LUMINA_MAP } from '../constants';
+import { MARINA_MAP, getMarinaPlanKey, isMarinaRoom, marinaUnit, isInactiveMarinaRoom } from '../marina';
+import { getOlympusFloorMap, isOlympusRoom, parseOlympusRoom } from '../olympus';
+import { parseRoomCode } from './utils';
 
 /**
  * จุดกดบนแปลน (floor plan / master plan) ในหน้ารายละเอียดห้อง — กดที่ห้องบนแปลนแล้วเปิดห้องนั้น
  *
  * ใช้พิกัดชุดเดียวกับหน้าแผนผังแบบกดได้ในหน้าหลัก (constants.ts) และภาพแปลนชุดเดียวกัน
  * จึงตรงกับภาพที่แสดง: LOVEIT = แปลนชั้นของตึกนั้น, Lumina = ผังโครงการ (ภาพเดียวกับผังบ้าน)
+ * Olympus = แปลนอาคาร (ภาพเดียวต่ออาคาร) · Marina = แปลนของช่วงชั้นนั้น (เลือกแปลนด้วยวิธีเดียวกับภาพที่แสดง)
+ * Harmonia ยังไม่รวม: พิกัดในระบบเป็นของภาพ /HARMONIA/F*.jpg แต่หน้ารายละเอียดห้องใช้ภาพ Hamo*.jpg คนละภาพ
  * โครงการที่ยังไม่มีพิกัดห้องบนภาพ จะไม่มีจุดกด (ภาพแสดงตามเดิม) — เพิ่มได้โดยเพิ่มพิกัดที่นี่
  */
 export type PlanCoord = { x: number; y: number };
@@ -39,6 +44,30 @@ export const unitPlanHotspots = (current: Room, allRooms: Room[] | undefined, ki
     const b = up(current.Building);
     map = LOVEIT_MAP[b]?.[String(parseInt(String(current.Floor), 10))];
     scope = (r) => isLoveIt(r) && up(r.Building) === b && String(parseInt(String(r.Floor), 10)) === String(parseInt(String(current.Floor), 10));
+  } else if (kind === 'floor' && isMarinaRoom(current)) {
+    // เลือกแปลนจากห้องนี้ เหมือน getFloorPlanUrl ที่ใช้แสดงภาพ — พิกัดจึงตรงกับภาพที่เห็น
+    const floor = parseRoomCode(current).floor;
+    const key = getMarinaPlanKey(floor, [marinaUnit(current)]);
+    const mm = key ? MARINA_MAP[key] : undefined;
+    if (!mm) return [];
+    const out: PlanHotspot[] = [];
+    const seen = new Set<string>();
+    for (const r of allRooms) {
+      if (!isMarinaRoom(r) || isInactiveMarinaRoom(r) || parseRoomCode(r).floor !== floor) continue;
+      const c = mm[marinaUnit(r)];
+      const k = norm(r.Room);
+      if (!c || seen.has(k)) continue;
+      seen.add(k);
+      out.push({ room: r, x: c.x, y: c.y });
+    }
+    return out;
+  } else if (kind === 'floor' && isOlympusRoom(current)) {
+    // ภาพเดียวต่ออาคาร (ทุกชั้นผังเหมือนกัน) — จุดกดคือห้องของชั้นเดียวกันในอาคารนั้น
+    const cur = parseOlympusRoom(current);
+    if (!cur.building) return [];
+    const sameFloor = allRooms.filter((r) => isOlympusRoom(r) && parseOlympusRoom(r).building === cur.building && parseOlympusRoom(r).floor === cur.floor);
+    const m = getOlympusFloorMap(cur.building, sameFloor);
+    return sameFloor.flatMap((r) => { const c = m[String(r.Room)]; return c ? [{ room: r, x: c.x, y: c.y }] : []; });
   } else if (isLumina(current)) {
     // ภาพ Lumina ภาพเดียวเป็นทั้งผังโครงการและแปลนที่ตั้ง (แสดงเป็น "ผังโครงการ")
     map = LUMINA_MAP;

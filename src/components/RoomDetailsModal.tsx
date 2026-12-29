@@ -321,7 +321,7 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
           {/* Right Side: Details */}
           <div ref={detailsRef} className="w-full md:w-[56%] p-4 md:p-6 flex flex-col overflow-y-auto bg-white text-slate-900 md:rounded-r-2xl shrink-0 md:shrink">
             <div className="flex justify-between items-center mb-4 gap-1.5 sm:gap-2">
-              <h2 className="text-lg font-display font-bold text-[#c9a84c]/50 truncate min-w-[6.5rem]">
+              <h2 className="text-base sm:text-lg font-display font-bold text-[#c9a84c]/50 truncate min-w-[5.5rem]">
                 {room.Building === 'LUMINA' ? 'House' : 'Unit'} <b>{room.Room || '-'}</b>
               </h2>
               {/* ข้อมูลโครงการเพิ่มเติม: ลิงก์ Marketing Materials ของโครงการ (รูป/Virtual Tour/แปลน/แผนที่/เว็บไซต์) — ไม่มีลิงก์ = ไม่แสดงปุ่ม */}

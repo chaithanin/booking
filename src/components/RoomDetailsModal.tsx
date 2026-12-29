@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Room, RoomStatus, SaleUser } from '../types';
 import { BOOKING_FEE_LARGE, BOOKING_FEE_STANDARD, formatCurrency, formatDisplayPrice, getStatusColor, cn, getBookingFee, getRoomPrice, formatRoomType, isTwoBedroom, isPriceVisible, statusInsteadOfPrice, selectedQuotaCode } from '../lib/utils';
-import { X, MapPin, Ruler, Eye, Tag, Calendar, User, Phone, CheckCircle2, Clock, Edit2, ChevronLeft, ChevronRight, FileText, Link2, Check } from 'lucide-react';
+import { X, MapPin, Ruler, Eye, Tag, Calendar, User, Phone, CheckCircle2, Clock, Edit2, ChevronLeft, ChevronRight, FileText, Link2, Check, Landmark } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { OtherProjectEditModal } from './OtherProjectEditModal';
 import { apiFetch } from '../lib/apiClient';
@@ -10,6 +10,7 @@ import { QuotationModal } from './QuotationModal';
 import { UnitPlans } from './UnitPlans';
 import { ProjectGallery } from './ProjectGallery';
 import { SalesSupportRequest } from './SalesSupportRequest';
+import { PaymentModal } from './PaymentModal';
 
 interface RoomDetailsModalProps {
   room: Room | null;
@@ -88,6 +89,7 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
   const [brokenImages, setBrokenImages] = useState<string[]>([]);
   const [previewImageStr, setPreviewImageStr] = useState<string | null>(null);
   const [showQuotation, setShowQuotation] = useState(false);
+  const [showPayment, setShowPayment] = useState(false);
   const mayEditImages = canEditImages ?? isAdmin;
   const mayQuote = canQuote ?? isLoggedIn;
   const mayDiscount = canDiscount ?? isAdmin;
@@ -211,6 +213,14 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
 
   return (
     <>
+      {showPayment && room && (
+        <PaymentModal
+          project={String(room.Project ?? '')}
+          unit={String(room.Room ?? '')}
+          amount={getBookingFee(room)}
+          onClose={() => setShowPayment(false)}
+        />
+      )}
       <AnimatePresence>
         {room && (
           <div key="room-details-modal-wrapper" className="fixed inset-0 z-[9999] flex items-center justify-center p-4">
@@ -555,6 +565,17 @@ export const RoomDetailsModal: React.FC<RoomDetailsModalProps> = ({
                       >
                         <FileText size={18} />
                         {bi('Create Quotation (สร้างใบเสนอราคา)')}
+                      </button>
+                    )}
+                    {isLoggedIn && (
+                      <button
+                        type="button"
+                        data-testid="open-payment"
+                        onClick={() => setShowPayment(true)}
+                        className="w-full py-3 bg-white text-slate-900 border-2 border-[#c9a84c] rounded-xl font-display font-bold text-sm hover:bg-[#c9a84c]/10 transition-all flex items-center justify-center gap-2"
+                      >
+                        <Landmark size={18} />
+                        {bi('ชำระเงินจอง / โอนเงิน (Payment)', 'Pay deposit / bank transfer (Payment)')}
                       </button>
                     )}
                   </div>

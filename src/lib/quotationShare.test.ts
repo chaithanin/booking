@@ -16,6 +16,7 @@ describe('channelUrl', () => {
     expect(channelUrl('line', 'a b\nc', 's')).toBe('https://line.me/R/msg/text/?a%20b%0Ac');
     expect(channelUrl('whatsapp', 'a b', 's')).toBe('https://wa.me/?text=a%20b');
     expect(channelUrl('email', 'body', 'Quotation No. 1')).toBe('mailto:?subject=Quotation%20No.%201&body=body');
+    expect(channelUrl('email', 'b', 's', 'info@x.com')).toBe('mailto:info@x.com?subject=s&body=b');
   });
 });
 

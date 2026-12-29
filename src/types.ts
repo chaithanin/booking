@@ -85,8 +85,12 @@ export interface QuotationRequest {
   agency: string;
   salesPerson: string;
   customerName: string;
-  customerPhone: string;
-  customerEmail: string;
+  /** เบอร์/อีเมลของเอเจนซี่หรือผู้ขายที่ออกใบ (ไม่ใช่ของลูกค้า) */
+  agencyPhone?: string;
+  agencyEmail?: string;
+  /** @deprecated คำขอเก่าเคยเก็บเบอร์/อีเมลลูกค้า — ไม่เก็บแล้ว แสดงเฉพาะคำขอเก่า */
+  customerPhone?: string;
+  customerEmail?: string;
   customerPassport: string;
   customerIDCard: string;
   nationality: 'Thai' | 'Foreigner';

@@ -3,7 +3,7 @@ import { QuotationRequest, Room, SaleUser } from '../types';
 import { getPendingQuotations, updateQuotationStatus } from '../services/quotationApproval';
 import { CheckCircle2, XCircle, Clock, Search, AlertTriangle } from 'lucide-react';
 import { cn, formatCurrency } from '../lib/utils';
-import { MAX_DISCOUNT, clampDiscount } from '../lib/quotation';
+import { MAX_DISCOUNT, clampDiscount, sameCustomerName } from '../lib/quotation';
 import { useT } from '../i18n';
 import { getQuotations } from '../services/api'; // to check duplicate customer
 
@@ -140,7 +140,8 @@ const ApprovalDetailModal: React.FC<{
   useEffect(() => {
     // Check duplicate logic (simulate fetching)
     getQuotations().then(data => {
-        const dup = data.some(q => (q.Phone && q.Phone === request.customerPhone) || (q.Email && q.Email === request.customerEmail));
+        // ใบเสนอราคาไม่เก็บเบอร์/อีเมลลูกค้าแล้ว (ช่องเบอร์/อีเมลเป็นของเอเจนซี่) จึงดูซ้ำจาก ลูกค้าชื่อเดียวกัน + ห้องเดียวกัน
+        const dup = data.some(q => !!q.ContactName && sameCustomerName(q.ContactName, request.customerName) && q.Unit === request.room && q.Project === request.project);
         setIsDuplicate(dup);
     }).catch(() => setIsDuplicate(false));
   }, [request]);
@@ -246,7 +247,9 @@ const ApprovalDetailModal: React.FC<{
                 <div>
                     <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-1">Customer</label>
                     <div className="font-bold">{request.customerName}</div>
-                    <div className="text-sm text-slate-500">{request.customerPhone}</div>
+                    {(request.agencyPhone || request.agencyEmail) && (
+                      <div className="text-sm text-slate-500">{[request.agencyPhone, request.agencyEmail].filter(Boolean).join(' · ')}</div>
+                    )}
                 </div>
                 <div>
                     <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-1">Agency</label>

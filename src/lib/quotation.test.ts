@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_DISCOUNT, agencyQuotationAction, applyDiscount, approvedDiscountOf, canIssueFromRequest, clampDiscount, isQuotationFormValid, parseDiscountFromRemark, quotaCode, requestedDiscountOf, sameCustomerName, usedQuotationNoOf, quotationLogoFor, QUOTATION_FALLBACK_LOGO } from './quotation';
+import { MAX_DISCOUNT, agencyQuotationAction, applyDiscount, approvedDiscountOf, canIssueFromRequest, clampDiscount, isFullName, isQuotationFormValid, parseDiscountFromRemark, quotationContactError, quotaCode, requestedDiscountOf, sameCustomerName, usedQuotationNoOf, quotationLogoFor, QUOTATION_FALLBACK_LOGO } from './quotation';
 
 describe('quotation discount', () => {
   it('clamps discount to 0..100,000 and rounds', () => {
@@ -26,16 +26,33 @@ describe('quotation discount', () => {
 });
 
 describe('quotation form rules for agencies', () => {
-  const base = { isAgency: true, customerName: 'คุณเอ', telNo: '', email: '', salesPerson: '', room: '927', project: 'OLYMPUS', deposit: 100000, minDeposit: 100000, installmentsCount: 24 };
+  const base = { isAgency: true, customerName: 'สมชาย ใจดี', telNo: '081-234-5678', email: 'sales@agency.example', salesPerson: '', room: '927', project: 'OLYMPUS', deposit: 100000, minDeposit: 100000, installmentsCount: 24 };
 
-  it('agency needs only the customer name (BK-03)', () => {
+  it('everyone needs the customer full name plus the agency/sales phone and email', () => {
     expect(isQuotationFormValid(base)).toBe(true);
     expect(isQuotationFormValid({ ...base, customerName: '  ' })).toBe(false);
+    expect(isQuotationFormValid({ ...base, customerName: 'Somchai' })).toBe(false);
+    expect(isQuotationFormValid({ ...base, telNo: '' })).toBe(false);
+    expect(isQuotationFormValid({ ...base, telNo: 'abc' })).toBe(false);
+    expect(isQuotationFormValid({ ...base, email: '' })).toBe(false);
+    expect(isQuotationFormValid({ ...base, email: 'not-an-email' })).toBe(false);
   });
 
-  it('internal users still need tel, email and sales person', () => {
-    expect(isQuotationFormValid({ ...base, isAgency: false })).toBe(false);
-    expect(isQuotationFormValid({ ...base, isAgency: false, telNo: '081', email: 'a@b.co', salesPerson: 'B' })).toBe(true);
+  it('internal users also need the sales person', () => {
+    expect(isQuotationFormValid({ ...base, isAgency: false, salesPerson: '' })).toBe(false);
+    expect(isQuotationFormValid({ ...base, isAgency: false, salesPerson: 'B' })).toBe(true);
+  });
+
+  it('isFullName: two words of 2+ letters; Thai names work; initials-only and numbers do not', () => {
+    for (const ok of ['Somchai Jaidee', 'สมชาย ใจดี', 'John  Smith', 'J. Smith', 'Li Wu', 'Maria De La Cruz', 'สมชาย  ใจดี  ']) expect(isFullName(ok), ok).toBe(true);
+    for (const bad of ['', '  ', 'Somchai', 'สมชาย', 'A B', '12 34', 'John 1', null, undefined]) expect(isFullName(bad as any), String(bad)).toBe(false);
+  });
+
+  it('quotationContactError names the first missing thing', () => {
+    expect(quotationContactError({ customerName: 'One', phone: '', email: '' })).toMatch(/full name/);
+    expect(quotationContactError({ customerName: 'One Two', phone: '', email: 'a@b.co' })).toMatch(/telephone/i);
+    expect(quotationContactError({ customerName: 'One Two', phone: '0812345678', email: '' })).toMatch(/email/i);
+    expect(quotationContactError({ customerName: 'One Two', phone: '0812345678', email: 'a@b.co' })).toBeNull();
   });
 
   it('agency issues directly without discount, otherwise requests approval', () => {

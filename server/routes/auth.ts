@@ -13,6 +13,16 @@ export const authRouter = Router();
  * POST /api/auth/login — จำกัดการเดารหัส: นับเฉพาะครั้งที่ล้มเหลว ต่อ IP และต่อชื่อผู้ใช้ (ดู lib/rateLimit)
  * เกินโควตาตอบ 429 + Retry-After; ล็อกอินสำเร็จล้างตัวนับของชื่อผู้ใช้นั้น
  */
+/**
+ * ข้อมูลติดต่อของผู้ใช้เอง (ชื่อเอเจนซี่ / เบอร์ / อีเมล) — ส่งกลับให้เจ้าของบัญชีเท่านั้น (ไม่ส่งให้คนอื่นผ่าน /api/users)
+ * ใช้เติมเบอร์/อีเมลของเอเจนซี่ในใบเสนอราคาให้อัตโนมัติ
+ */
+const ownContact = (u: { agencyName?: string | null; phone?: string | null; email?: string | null }) => ({
+  agencyName: u.agencyName ?? null,
+  phone: u.phone ?? null,
+  email: u.email ?? null,
+});
+
 authRouter.post("/api/auth/login", loginIpLimiter.guard(clientIp), async (req, res) => {
   const username = String(req.body?.username ?? "").trim().toLowerCase();
   const password = String(req.body?.password ?? "").trim();
@@ -82,14 +92,14 @@ authRouter.post("/api/auth/login", loginIpLimiter.guard(clientIp), async (req, r
   });
   res.json({
     token: signToken(sid ? { ...payload, sid } : payload),
-    user: { id: user.id, name: user.name, isAdmin: user.isAdmin, isAgency: user.isAgency, avatar: user.avatar ?? null, ...(user.mustChangePassword ? { mustChangePassword: true } : {}) },
+    user: { id: user.id, name: user.name, isAdmin: user.isAdmin, isAgency: user.isAgency, avatar: user.avatar ?? null, ...ownContact(user), ...(user.mustChangePassword ? { mustChangePassword: true } : {}) },
   });
 });
 
 authRouter.get("/api/auth/me", requireAuth, async (req: AuthedRequest, res) => {
   const user = await prisma.user.findUnique({ where: { id: req.user!.uid } });
   if (!user) return res.status(401).json({ error: "Unauthorized" });
-  res.json({ user: { id: user.id, name: user.name, isAdmin: user.isAdmin, isAgency: user.isAgency, avatar: user.avatar ?? null, ...(user.mustChangePassword ? { mustChangePassword: true } : {}) } });
+  res.json({ user: { id: user.id, name: user.name, isAdmin: user.isAdmin, isAgency: user.isAgency, avatar: user.avatar ?? null, ...ownContact(user), ...(user.mustChangePassword ? { mustChangePassword: true } : {}) } });
 });
 
 /** เจ้าของบัญชีตั้ง/ลบรูปโปรไฟล์ของตัวเอง (body: { avatar: dataUri | null }) */

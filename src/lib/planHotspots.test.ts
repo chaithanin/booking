@@ -71,9 +71,16 @@ describe('Olympus and Marina plans', () => {
     expect(h[0].x).toBe(MARINA_MAP[plan.key][unit].x);
   });
 
-  it('Marina master plan and Harmonia have no circles (no positions for the picture shown)', () => {
+  it('Marina master plan has no circles (no positions for the picture shown)', () => {
     expect(unitPlanHotspots(mar('927', '9'), [mar('927', '9')], 'master')).toEqual([]);
-    const harmonia = { Project: 'HARMONIA CITY GARDEN', Building: 'D', Floor: '2', Room: 'D209', Status: 'Available' } as Room;
-    expect(unitPlanHotspots(harmonia, [harmonia], 'floor')).toEqual([]);
+  });
+
+  it('Harmonia: circles for every building\'s units of the same floor, on the plan picture that has positions', () => {
+    const hm = (Room: string, Floor: string, Building: string): Room => ({ Project: 'HARMONIA CITY GARDEN', Building, Floor, Room, Status: 'Available' } as Room);
+    const rooms = [hm('D509', '5', 'DIAMOND'), hm('A501', '5', 'APUS'), hm('B515', '5', 'BELLA'), hm('D609', '6', 'DIAMOND')];
+    const h = unitPlanHotspots(rooms[0], rooms, 'floor');
+    expect(h.map((x) => x.room.Room).sort()).toEqual(['A501', 'B515', 'D509']);
+    expect(h.every((x) => x.x > 0 && x.x < 100 && x.y > 0 && x.y < 100)).toBe(true);
+    expect(unitPlanHotspots(rooms[0], rooms, 'master')).toEqual([]);
   });
 });

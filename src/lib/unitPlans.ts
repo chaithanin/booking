@@ -1,6 +1,7 @@
 import type { Room } from '../types';
 import type { PublicFloorPlans } from '../services/projects';
 import { getFloorPlanUrl } from './utils';
+import { getHarmoniaPlanUrl } from '../harmonia';
 
 /**
  * แปลนที่แสดงในหน้ารายละเอียดห้อง: แปลนชั้นของห้องนี้ + แปลนภาพรวมโครงการ (Master Plan)
@@ -56,7 +57,10 @@ export const resolveUnitPlans = (room: Room, data: PublicFloorPlans | null | und
   const project = String(room.Project ?? '');
   const masterPlanUrl = data?.project?.sitePlanUrl || staticMasterPlanUrl(project) || undefined;
   const isHarmonia = norm(project).includes('HARMONIA');
-  const floorPlanUrl = uploadedFloorPlanUrl(room, data) || (isHarmonia ? harmoniaFloorPlanUrl(room.Floor) : getFloorPlanUrl(room)) || undefined;
+  // Harmonia: หน้ารายละเอียดห้องใช้ภาพผังชั้นที่มีพิกัดห้อง (/HARMONIA/F*.jpg) เพื่อให้กดห้องบนแปลนได้
+  // (ใบเสนอราคายังใช้ภาพ Hamo*.jpg ที่มีหัวข้อ "3RD - 8TH FLOOR" ผ่าน harmoniaFloorPlanUrl)
+  const harmoniaPlan = () => getHarmoniaPlanUrl(parseInt(String(room.Floor), 10)) ?? harmoniaFloorPlanUrl(room.Floor);
+  const floorPlanUrl = uploadedFloorPlanUrl(room, data) || (isHarmonia ? harmoniaPlan() : getFloorPlanUrl(room)) || undefined;
   // บ้านเดี่ยว (Lumina) ภาพเดียวเป็นทั้งผังโครงการและแปลนที่ตั้ง — แสดงครั้งเดียวเป็น Master Plan
   return { floorPlanUrl: floorPlanUrl && floorPlanUrl.split('?')[0] === masterPlanUrl?.split('?')[0] ? undefined : floorPlanUrl, masterPlanUrl };
 };

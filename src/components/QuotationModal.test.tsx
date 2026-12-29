@@ -64,3 +64,16 @@ describe('QuotationModal — ชื่อเต็มลูกค้า, เบ�
     expect(narrowPreviewScale(0)).toBeGreaterThan(0);
   });
 });
+
+describe('QuotationModal — ส่ง PDF ทาง LINE / WhatsApp / Email', () => {
+  const html = render(room('Project LOVEIT'));
+  it('มีปุ่มส่ง PDF ทั้งสามช่องทาง และปิดไว้จนกว่าข้อมูลจะครบ', () => {
+    for (const ch of ['line', 'whatsapp', 'email']) {
+      const m = new RegExp(`<button[^>]*data-testid="qt-share-${ch}"[^>]*>`).exec(html);
+      expect(m, ch).toBeTruthy();
+      expect(m![0]).toContain('disabled');
+    }
+    expect(html).toContain('PDF');
+    expect(html).toContain('data-testid="qt-share-hint"');
+  });
+});

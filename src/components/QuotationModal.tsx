@@ -14,6 +14,7 @@ import { toCanvas } from 'html-to-image';
 import { jsPDF } from 'jspdf';
 import { useT } from '../i18n';
 import { isValidEmail, isValidPhone } from '../lib/userContact';
+import { channelUrl, quotationPdfFileName, sharePdfFile, type ShareChannel } from '../lib/quotationShare';
 import { PRIVACY_NOTICE_EN, PRIVACY_NOTICE_TH, PRIVACY_FOOTER_EN, PRIVACY_FOOTER_TH } from '../lib/quotation';
 
 interface QuotationModalProps {
@@ -251,6 +252,85 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
   const lockedByRequest = !!approvedRequest;
 
   const [isSaved, setIsSaved] = useState(!!initialData);
+  // ส่ง PDF ได้เมื่อ: ข้อมูลครบ + ห้องยังเสนอราคาได้ + (เอเจนซี่) บันทึกแล้วและเป็นใบที่ออกได้ — เหมือนเงื่อนไขปุ่ม Print PDF
+  const canSharePdf = isFormValid && !unitBlocked && (!isAgencyUser || (isSaved && agencyAction === 'issue'));
+
+  /** วาดใบเสนอราคาที่แสดงอยู่เป็นไฟล์ PDF (A4 หน้าเดียว) — ใช้ทั้งตอนบันทึกและตอนส่งทาง LINE/WhatsApp/Email */
+  const renderQuotationPdf = async (): Promise<Blob | null> => {
+    const printElem = document.querySelector('.print-page') as HTMLElement | null;
+    if (!printElem) return null;
+    const originalTransform = printElem.style.transform;
+    printElem.style.transform = 'none';
+    let canvas: HTMLCanvasElement;
+    try {
+      canvas = await toCanvas(printElem, { pixelRatio: 2, backgroundColor: '#ffffff' });
+    } finally {
+      printElem.style.transform = originalTransform;
+    }
+    const imgData = canvas.toDataURL('image/jpeg', 0.95);
+    const pdf = new jsPDF('p', 'mm', 'a4');
+    const pdfWidth = pdf.internal.pageSize.getWidth();
+    const pdfHeight = (canvas.height * pdfWidth) / canvas.width;
+    // ใบเสนอราคาพอดีหนึ่งหน้า A4 จึงย่อให้พอดีหน้าเดียว
+    pdf.addImage(imgData, 'JPEG', 0, 0, pdfWidth, pdfHeight);
+    return pdf.output('blob');
+  };
+
+  const downloadBlob = (blob: Blob, name: string) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  };
+
+  // ส่ง PDF ทาง LINE / WhatsApp / Email — เปิดหน้าต่างแชร์ของเครื่อง (แนบไฟล์จริง) ถ้าแนบไม่ได้ให้ดาวน์โหลดแล้วเปิดช่องทางนั้น
+  const [sharing, setSharing] = useState<ShareChannel | null>(null);
+  const [shareNote, setShareNote] = useState('');
+  const pdfCache = React.useRef<{ sig: string; file: File } | null>(null);
+  const handleSharePdf = async (channel: ShareChannel) => {
+    if (sharing) return;
+    setSharing(channel);
+    setShareNote('');
+    try {
+      const printElem = document.querySelector('.print-page') as HTMLElement | null;
+      const noText = document.getElementById('quotation-no-display')?.textContent?.trim() || `No. ${quotationNo}`;
+      // ใบเดิมที่ยังไม่มีอะไรเปลี่ยน ใช้ไฟล์ที่สร้างไว้แล้ว (ทำให้กดซ้ำบน iPhone ส่งได้ทันที)
+      const sig = `${noText}|${includeFloorPlan}|${printElem?.innerText ?? ''}`;
+      let file = pdfCache.current?.sig === sig ? pdfCache.current.file : null;
+      if (!file) {
+        const blob = await renderQuotationPdf();
+        if (!blob) throw new Error('quotation preview not found');
+        file = new File([blob], quotationPdfFileName(noText), { type: 'application/pdf' });
+        pdfCache.current = { sig, file };
+      }
+      const subject = `Quotation ${noText} - ${currentProjectName}`;
+      const text = `Quotation ${noText}\nUnit: ${activeRoom?.Room || manualRoom}\nProject: ${currentProjectName}\nCustomer: ${customerName}\nSpecial Price: ${formatCurrency(specialPrice)}`;
+      const result = await sharePdfFile(file, { text, subject });
+      if (result === 'needs-tap') {
+        setShareNote(bi('PDF พร้อมแล้ว กดปุ่มอีกครั้งเพื่อส่ง', 'PDF is ready — tap the button again to send it.'));
+        return;
+      }
+      if (result === 'unsupported') {
+        downloadBlob(file, file.name);
+        const url = channelUrl(channel, text, subject);
+        if (channel === 'email') window.location.href = url;
+        else window.open(url, '_blank');
+        setShareNote(bi('ดาวน์โหลด PDF แล้ว — แนบไฟล์ในแอปที่เปิดขึ้น', 'PDF downloaded — attach it in the app that just opened.'));
+      }
+      if (result === 'shared' || result === 'unsupported') {
+        logQuotationDownload(isSaved ? (savedQuotationNo || noText) : noText, 'pdf'); // BK-08 + audit log
+      }
+    } catch (e) {
+      console.error('Error sharing PDF:', e);
+      setShareNote(bi('สร้างไฟล์ PDF ไม่สำเร็จ ลองอีกครั้ง', 'Could not create the PDF. Please try again.'));
+    } finally {
+      setSharing(null);
+    }
+  };
 
   const handleSave = async () => {
     if (!isFormValid || unitBlocked) return;
@@ -355,27 +435,9 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
       // Generate and download PDF
       setTimeout(async () => {
         try {
-          const printElem = document.querySelector('.print-page') as HTMLElement;
-          if (printElem) {
-            const originalTransform = printElem.style.transform;
-            printElem.style.transform = 'none';
-
-            const canvas = await toCanvas(printElem, { 
-              pixelRatio: 2,
-              backgroundColor: '#ffffff'
-            });
-            
-            printElem.style.transform = originalTransform;
-
-            const imgData = canvas.toDataURL('image/jpeg', 0.95);
-            const pdf = new jsPDF('p', 'mm', 'a4');
-            const pdfWidth = pdf.internal.pageSize.getWidth();
-            const pdfHeight = (canvas.height * pdfWidth) / canvas.width;
-            
-            // A4 page is 297mm height, if the content exceeds, it might need multi-page or fit-to-page.
-            // But quotation fits beautifully in one A4 page, so we just scale it to fit.
-            pdf.addImage(imgData, 'JPEG', 0, 0, pdfWidth, pdfHeight);
-            pdf.save(`Quotation_${currentQuotationNo}.pdf`);
+          const blob = await renderQuotationPdf();
+          if (blob) {
+            downloadBlob(blob, `Quotation_${currentQuotationNo}.pdf`);
             logQuotationDownload(`No. ${currentQuotationNo}`, 'pdf'); // BK-08 + audit log
           }
         } catch (pdfErr) {
@@ -762,42 +824,30 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
           </div>
 
           {/* Quick Share Buttons */}
-          <div className="mt-4 pt-3 border-t">
-            <span className="block text-[10px] font-black uppercase text-slate-400 tracking-wider mb-2 flex items-center gap-1">
+          <div className="mt-4 pt-3 border-t" data-testid="qt-share">
+            <span className="block text-[10px] font-black uppercase text-slate-400 tracking-wider mb-1 flex items-center gap-1">
               <Share2 size={12} /> Direct Share & Export
             </span>
+            <p className="text-[11px] text-slate-500 mb-2">{bi('ส่งใบเสนอราคาเป็นไฟล์ PDF ให้ลูกค้า', 'Send the quotation to the customer as a PDF file')}</p>
             <div className="grid grid-cols-4 gap-1.5">
-              <button
-                type="button"
-                onClick={() => {
-                  const txt = encodeURIComponent(`Quotation No. ${quotationNo}\nUnit: ${activeRoom?.Room || manualRoom}\nProject: ${manualProject}\nCustomer: ${customerName}\nSelling Price: ${formatCurrency(sellingPrice)}${appliedDiscount > 0 ? `\nDiscount: -${formatCurrency(appliedDiscount)}` : ''}\nSpecial Price: ${formatCurrency(specialPrice)}`);
-                  window.open(`https://line.me/R/msg/text/?${txt}`, '_blank');
-                }}
-                className="p-2 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold flex flex-col items-center justify-center gap-1 hover:bg-emerald-100 transition-colors"
-              >
-                <MessageCircle size={14} /> LINE
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const txt = encodeURIComponent(`Quotation No. ${quotationNo}\nUnit: ${activeRoom?.Room || manualRoom}\nProject: ${manualProject}\nCustomer: ${customerName}\nSelling Price: ${formatCurrency(sellingPrice)}${appliedDiscount > 0 ? `\nDiscount: -${formatCurrency(appliedDiscount)}` : ''}\nSpecial Price: ${formatCurrency(specialPrice)}`);
-                  window.open(`https://wa.me/?text=${txt}`, '_blank');
-                }}
-                className="p-2 rounded-lg bg-green-50 text-green-700 border border-green-200 text-[10px] font-bold flex flex-col items-center justify-center gap-1 hover:bg-green-100 transition-colors"
-              >
-                <Share2 size={14} /> WhatsApp
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const subject = encodeURIComponent(`Quotation No. ${quotationNo} - ${manualProject}`);
-                  const body = encodeURIComponent(`Dear ${customerName},\n\nPlease find details for Quotation No. ${quotationNo}.\nUnit: ${activeRoom?.Room || manualRoom}\nPrice: ${formatCurrency(specialPrice)}\n\nThank you.`);
-                  window.location.href = `mailto:?subject=${subject}&body=${body}`;
-                }}
-                className="p-2 rounded-lg bg-sky-50 text-sky-700 border border-sky-200 text-[10px] font-bold flex flex-col items-center justify-center gap-1 hover:bg-sky-100 transition-colors"
-              >
-                <Mail size={14} /> Email
-              </button>
+              {([
+                ['line', 'LINE', <MessageCircle size={14} key="i" />, 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'],
+                ['whatsapp', 'WhatsApp', <Share2 size={14} key="i" />, 'bg-green-50 text-green-700 border-green-200 hover:bg-green-100'],
+                ['email', 'Email', <Mail size={14} key="i" />, 'bg-sky-50 text-sky-700 border-sky-200 hover:bg-sky-100'],
+              ] as const).map(([ch, label, icon, cls]) => (
+                <button
+                  key={ch}
+                  type="button"
+                  data-testid={`qt-share-${ch}`}
+                  disabled={!canSharePdf || !!sharing}
+                  onClick={() => handleSharePdf(ch)}
+                  className={`p-2 rounded-lg border text-[10px] font-bold flex flex-col items-center justify-center gap-1 transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${cls}`}
+                >
+                  {sharing === ch ? <span className="h-3.5 w-3.5 rounded-full border-2 border-current border-t-transparent animate-spin" /> : icon}
+                  {label}
+                  <span className="text-[9px] font-semibold opacity-70 flex items-center gap-0.5"><FileText size={9} /> PDF</span>
+                </button>
+              ))}
               <button
                 type="button"
                 onClick={() => {
@@ -812,6 +862,14 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
                 {copiedLink ? 'Copied' : 'Copy'}
               </button>
             </div>
+            {!canSharePdf && (
+              <p className="mt-1.5 text-[11px] text-slate-500" data-testid="qt-share-hint">
+                {isAgencyUser && isFormValid && !(isSaved && agencyAction === 'issue')
+                  ? bi('กด Save ก่อน จึงจะส่ง PDF ได้', 'Save the quotation first, then send the PDF.')
+                  : bi('กรอกข้อมูลที่จำเป็นให้ครบก่อนส่ง PDF', 'Complete the required fields to send the PDF.')}
+              </p>
+            )}
+            {shareNote && <p className="mt-1.5 text-[11px] font-semibold text-sky-700" role="status" data-testid="qt-share-note">{shareNote}</p>}
           </div>
 
         </div>
@@ -860,7 +918,7 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
       </div>
 
       {/* Preview / Print Area (A4 size wrapper) */}
-      <div ref={previewWrapRef} data-testid="qt-preview-pane" className={`flex-1 min-w-0 min-h-0 lg:max-h-[90vh] overflow-y-auto overflow-x-hidden lg:overflow-x-auto bg-slate-200 p-2 lg:p-4 rounded-xl print-container ${mobileView === 'preview' ? 'block' : 'hidden lg:block'}`}>
+      <div ref={previewWrapRef} data-testid="qt-preview-pane" className={`flex-1 min-w-0 min-h-0 lg:max-h-[90vh] overflow-y-auto overflow-x-hidden lg:overflow-x-auto bg-slate-200 p-2 lg:p-4 rounded-xl print-container ${mobileView === 'preview' ? 'block' : 'fixed left-[-10000px] top-0 w-[794px] lg:static lg:left-auto lg:w-auto lg:block'}`}>
         {/* Actual A4 Page */}
         <div className="bg-white mx-auto shadow-sm print-page flex flex-col relative" style={isNarrow
           ? { width: '210mm', height: '297mm', padding: '8mm 12mm', transform: `scale(${previewScale})`, transformOrigin: 'top left', marginBottom: `-${Math.round(1123 * (1 - previewScale))}px`, overflow: 'hidden' }

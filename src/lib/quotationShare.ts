@@ -13,11 +13,11 @@ export const quotationPdfFileName = (quotationNo: string): string => {
 };
 
 /** ลิงก์เปิดแอป/เว็บของแต่ละช่องทางพร้อมข้อความ (ใช้เป็นทางสำรองเมื่อแนบไฟล์โดยตรงไม่ได้) */
-export const channelUrl = (channel: ShareChannel, text: string, subject: string): string => {
+export const channelUrl = (channel: ShareChannel, text: string, subject: string, to = ''): string => {
   const t = encodeURIComponent(text);
   if (channel === 'line') return `https://line.me/R/msg/text/?${t}`;
   if (channel === 'whatsapp') return `https://wa.me/?text=${t}`;
-  return `mailto:?subject=${encodeURIComponent(subject)}&body=${t}`;
+  return `mailto:${to}?subject=${encodeURIComponent(subject)}&body=${t}`;
 };
 
 type ShareNavigator = Pick<Navigator, 'share' | 'canShare'> | undefined;

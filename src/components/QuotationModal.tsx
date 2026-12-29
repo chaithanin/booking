@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { QuotationRequest, Room, SaleUser } from '../types';
-import { X, Printer, Save, Send, ShieldCheck, Share2, Copy, Check, Download, Mail, MessageCircle, FileText, Globe } from 'lucide-react';
+import { X, Printer, Save, Send, ShieldCheck, Landmark, Share2, Copy, Check, Download, Mail, MessageCircle, FileText, Globe } from 'lucide-react';
 import { BOOKING_FEE_STANDARD, formatCurrency, formatDisplayPrice, getBookingFee, getRoomPrice } from '../lib/utils';
 import { harmoniaFloorPlanUrl } from '../lib/unitPlans';
 import { MAX_DISCOUNT, QUOTATION_UNAVAILABLE_MESSAGE, agencyQuotationAction, applyDiscount, clampDiscount, isFullName, isQuotationFormValid, parseDiscountFromRemark, quotationLogoFor } from '../lib/quotation';
@@ -14,6 +14,7 @@ import { toCanvas } from 'html-to-image';
 import { jsPDF } from 'jspdf';
 import { useT } from '../i18n';
 import { isValidEmail, isValidPhone } from '../lib/userContact';
+import { PaymentModal } from './PaymentModal';
 import { channelUrl, quotationPdfFileName, sharePdfFile, type ShareChannel } from '../lib/quotationShare';
 import { PRIVACY_NOTICE_EN, PRIVACY_NOTICE_TH, PRIVACY_FOOTER_EN, PRIVACY_FOOTER_TH } from '../lib/quotation';
 
@@ -288,6 +289,7 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
   };
 
   // ส่ง PDF ทาง LINE / WhatsApp / Email — เปิดหน้าต่างแชร์ของเครื่อง (แนบไฟล์จริง) ถ้าแนบไม่ได้ให้ดาวน์โหลดแล้วเปิดช่องทางนั้น
+  const [showPayment, setShowPayment] = useState(false);
   const [sharing, setSharing] = useState<ShareChannel | null>(null);
   const [shareNote, setShareNote] = useState('');
   const pdfCache = React.useRef<{ sig: string; file: File } | null>(null);
@@ -544,6 +546,7 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
   }
 
   return (
+    <>
     <div className="fixed inset-0 z-50 flex flex-col lg:flex-row items-stretch lg:items-center justify-center bg-black/60 p-2 lg:p-4 gap-2 lg:gap-0" data-testid="quotation-modal">
       <style>
         {`
@@ -871,6 +874,19 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
             )}
             {shareNote && <p className="mt-1.5 text-[11px] font-semibold text-sky-700" role="status" data-testid="qt-share-note">{shareNote}</p>}
           </div>
+          {/* ชำระเงินจอง: บัญชีธนาคาร/QR ของโครงการ และส่งสำเนาสลิปให้ทีมงาน — จองได้จากใบเสนอราคาที่บันทึกแล้ว */}
+          <div className="mt-3">
+            <button
+              type="button"
+              data-testid="qt-pay"
+              disabled={!isSaved || unitBlocked}
+              onClick={() => setShowPayment(true)}
+              className="w-full rounded-lg border-2 border-[#c9a84c] bg-white py-2.5 text-sm font-bold text-slate-900 flex items-center justify-center gap-2 hover:bg-[#c9a84c]/10 disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <Landmark size={16} /> {bi('ชำระเงินจอง / ส่งสลิป', 'Pay deposit / send pay slip')}
+            </button>
+            {!isSaved && <p className="mt-1 text-[11px] text-slate-500" data-testid="qt-pay-hint">{bi('กด Save ก่อน จึงจะชำระเงินจองจากใบเสนอราคานี้ได้', 'Save the quotation first, then pay the deposit from it.')}</p>}
+          </div>
 
         </div>
         <div className="p-4 border-t mt-auto sticky bottom-0 bg-white">
@@ -1158,5 +1174,16 @@ export const QuotationModal: React.FC<QuotationModalProps> = ({ room, roomPlanSr
         </div>
       </div>
     </div>
+    {showPayment && (
+      <PaymentModal
+        project={String(currentProjectName || '')}
+        unit={String(activeRoom?.Room || manualRoom || '')}
+        quotationNo={savedQuotationNo || `No. ${quotationNo}`}
+        customerName={customerName}
+        amount={depositBaht}
+        onClose={() => setShowPayment(false)}
+      />
+    )}
+    </>
   );
 };

@@ -1,0 +1,62 @@
+import type { Room } from '../types';
+import { LOVEIT_MAP, LUMINA_MAP } from '../constants';
+
+/**
+ * จุดกดบนแปลน (floor plan / master plan) ในหน้ารายละเอียดห้อง — กดที่ห้องบนแปลนแล้วเปิดห้องนั้น
+ *
+ * ใช้พิกัดชุดเดียวกับหน้าแผนผังแบบกดได้ในหน้าหลัก (constants.ts) และภาพแปลนชุดเดียวกัน
+ * จึงตรงกับภาพที่แสดง: LOVEIT = แปลนชั้นของตึกนั้น, Lumina = ผังโครงการ (ภาพเดียวกับผังบ้าน)
+ * โครงการที่ยังไม่มีพิกัดห้องบนภาพ จะไม่มีจุดกด (ภาพแสดงตามเดิม) — เพิ่มได้โดยเพิ่มพิกัดที่นี่
+ */
+export type PlanCoord = { x: number; y: number };
+export type PlanHotspot = { room: Room; x: number; y: number };
+
+const norm = (id: unknown) => String(id ?? '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+const digits = (id: string) => id.replace(/[^0-9]/g, '');
+const up = (v: unknown) => String(v ?? '').toUpperCase().trim();
+
+const isLoveIt = (r: Room) => {
+  const p = up(r.Project);
+  return p.includes('LOVEIT') || p.includes('LOVE IT');
+};
+const isLumina = (r: Room) => up(r.Project).includes('LUMINA');
+
+/** พิกัดของห้องนี้ในแผนที่ (ตรงรหัสห้องก่อน ไม่ตรงค่อยเทียบตัวเลขล้วน เหมือนหน้าแผนผังหลัก) */
+export const findCoord = (map: Record<string, PlanCoord>, roomCode: unknown): PlanCoord | undefined => {
+  const direct = map[String(roomCode ?? '')];
+  if (direct) return direct;
+  const key = norm(roomCode);
+  const entry = Object.entries(map).find(([k]) => norm(k) === key || (digits(norm(k)) && digits(norm(k)) === digits(key)));
+  return entry?.[1];
+};
+
+/** ห้องที่กดได้บนแปลนชนิดนี้ของห้อง `current` ([] = ไม่มีพิกัด ไม่ต้องแสดงจุดกด) */
+export const unitPlanHotspots = (current: Room, allRooms: Room[] | undefined, kind: 'floor' | 'master'): PlanHotspot[] => {
+  if (!allRooms?.length) return [];
+  let map: Record<string, PlanCoord> | undefined;
+  let scope: (r: Room) => boolean;
+  if (kind === 'floor' && isLoveIt(current)) {
+    const b = up(current.Building);
+    map = LOVEIT_MAP[b]?.[String(parseInt(String(current.Floor), 10))];
+    scope = (r) => isLoveIt(r) && up(r.Building) === b && String(parseInt(String(r.Floor), 10)) === String(parseInt(String(current.Floor), 10));
+  } else if (isLumina(current)) {
+    // ภาพ Lumina ภาพเดียวเป็นทั้งผังโครงการและแปลนที่ตั้ง (แสดงเป็น "ผังโครงการ")
+    map = LUMINA_MAP;
+    scope = isLumina;
+  } else {
+    return [];
+  }
+  if (!map) return [];
+  const seen = new Set<string>();
+  const out: PlanHotspot[] = [];
+  for (const r of allRooms) {
+    if (!scope(r)) continue;
+    const c = findCoord(map, r.Room);
+    if (!c) continue;
+    const k = norm(r.Room);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push({ room: r, x: c.x, y: c.y });
+  }
+  return out;
+};

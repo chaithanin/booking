@@ -4069,6 +4069,8 @@ export default function App() {
 
       <RoomDetailsModal
         room={selectedRoom}
+        allRooms={rooms}
+        onOpenRoom={openRoom}
         shareUrl={selectedRoom ? roomShareUrl(getProjectType(selectedRoom), String(selectedRoom.Room ?? '')) : undefined}
         onClose={closeRoom}
         onUpdateStatus={handleUpdateStatus}

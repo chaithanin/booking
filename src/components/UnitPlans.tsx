@@ -3,6 +3,7 @@ import { Layers, Map as MapIcon, ZoomIn } from 'lucide-react';
 import type { Room } from '../types';
 import { fetchPublicFloorPlans, type PublicFloorPlans } from '../services/projects';
 import { resolveUnitPlans } from '../lib/unitPlans';
+import { unitPlanHotspots, type PlanHotspot } from '../lib/planHotspots';
 import { ImageLightbox } from './ImageLightbox';
 import { useT } from '../i18n';
 
@@ -18,25 +19,73 @@ const loadPlans = (project: string): Promise<PublicFloorPlans | null> => {
   return p;
 };
 
-const PlanCard: React.FC<{ testId: string; icon: React.ReactNode; label: string; caption: string; src: string; alt: string; onOpen: () => void; onBroken: () => void }> = ({ testId, icon, label, caption, src, alt, onOpen, onBroken }) => {
+const STATUS_RING: Record<string, string> = {
+  Available: 'border-emerald-500 bg-emerald-400/25',
+  Pending: 'border-amber-500 bg-amber-400/25',
+  'Waiting Payment': 'border-amber-500 bg-amber-400/25',
+  Booked: 'border-rose-500 bg-rose-400/25',
+};
+
+/** จุดกดห้องบนแปลน: วงโปร่งใสสีตามสถานะ ห้องที่เปิดอยู่เป็นวงทอง — กดแล้วเปิดห้องนั้น */
+const PlanHotspots: React.FC<{ spots: PlanHotspot[]; currentRoom: string; /** px บนการ์ด หรือ 'rel' = สัดส่วนของความกว้างรูป (ในหน้าซูม รูปถูกย่อ/ขยาย) */ size: number | 'rel'; onPick: (room: Room) => void }> = ({ spots, currentRoom, size, onPick }) => {
   const { bi } = useT();
+  return (
+    <>
+      {spots.map(({ room, x, y }) => {
+        const isCurrent = String(room.Room) === currentRoom;
+        return (
+          <button
+            key={`${room.Room}`}
+            type="button"
+            data-testid={`plan-unit-${room.Room}`}
+            aria-label={`${bi('ห้อง', 'Unit')} ${room.Room} · ${room.Status}`}
+            title={`${room.Room} · ${room.Status}`}
+            onPointerDown={(e) => e.stopPropagation()}
+            onDoubleClick={(e) => e.stopPropagation()}
+            onClick={(e) => { e.stopPropagation(); if (!isCurrent) onPick(room); }}
+            style={size === 'rel' ? { left: `${x}%`, top: `${y}%`, width: '2.6%', aspectRatio: '1 / 1' } : { left: `${x}%`, top: `${y}%`, width: size, height: size }}
+            className={`absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-2 transition-transform hover:scale-125 focus-visible:scale-125 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 ${isCurrent ? 'border-[#c9a84c] bg-[#c9a84c]/40 ring-2 ring-[#c9a84c]/60 animate-pulse' : (STATUS_RING[String(room.Status)] ?? 'border-slate-400 bg-slate-300/25')} ${isCurrent ? 'cursor-default' : 'cursor-pointer'}`}
+          />
+        );
+      })}
+    </>
+  );
+};
+
+const PlanCard: React.FC<{ testId: string; icon: React.ReactNode; label: string; caption: string; src: string; alt: string; onOpen: () => void; onBroken: () => void; spots?: PlanHotspot[]; currentRoom?: string; onPick?: (room: Room) => void }> = ({ testId, icon, label, caption, src, alt, onOpen, onBroken, spots = [], currentRoom = '', onPick }) => {
+  const { bi } = useT();
+  const interactive = spots.length > 0 && !!onPick;
   return (
     <figure data-testid={testId} className="m-0 flex flex-col rounded-xl border border-slate-200 bg-slate-50 overflow-hidden">
       <figcaption className="flex flex-col gap-0.5 px-3 py-2 bg-slate-900">
         <span className="flex items-center gap-1.5 whitespace-nowrap text-[10px] font-black uppercase tracking-[0.18em] text-[#c9a84c]">{icon}{label}</span>
         <span className="text-[11px] font-bold text-slate-200">{caption}</span>
       </figcaption>
-      <button
-        type="button"
-        onClick={onOpen}
-        title={bi('แตะเพื่อขยาย', 'Tap to enlarge')}
-        className="group relative block w-full bg-white p-2 cursor-zoom-in border-t border-[#c9a84c]/40 hover:bg-[#c9a84c]/5 transition-colors"
-      >
-        <img src={src} alt={alt} loading="lazy" referrerPolicy="no-referrer" className="w-full h-44 sm:h-52 object-contain" onError={onBroken} />
-        <span className="absolute bottom-2 right-2 flex items-center gap-1 rounded-full bg-slate-900/85 text-[#c9a84c] px-2 py-1 text-[9px] font-black uppercase tracking-widest opacity-90 group-hover:opacity-100">
-          <ZoomIn size={10} /> {bi('ขยาย', 'Zoom')}
-        </span>
-      </button>
+      <div className="relative bg-white p-2 border-t border-[#c9a84c]/40">
+        {interactive ? (
+          // กล่องหดเท่าภาพที่แสดงจริง จุดกดที่เป็น % จึงตรงกับตำแหน่งห้องบนภาพ
+          <div className="relative mx-auto w-fit max-w-full" data-testid={`${testId}-interactive`}>
+            <img src={src} alt={alt} loading="lazy" referrerPolicy="no-referrer" className="block h-auto w-auto max-w-full max-h-52 sm:max-h-60" onError={onBroken} />
+            <PlanHotspots spots={spots} currentRoom={currentRoom} size={14} onPick={onPick!} />
+          </div>
+        ) : (
+          <button type="button" onClick={onOpen} title={bi('แตะเพื่อขยาย', 'Tap to enlarge')} className="group block w-full cursor-zoom-in hover:bg-[#c9a84c]/5 transition-colors">
+            <img src={src} alt={alt} loading="lazy" referrerPolicy="no-referrer" className="w-full h-44 sm:h-52 object-contain" onError={onBroken} />
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={onOpen}
+          className="absolute bottom-2 right-2 flex items-center gap-1 rounded-full bg-slate-900/85 text-[#c9a84c] px-2 py-1 text-[9px] font-black uppercase tracking-widest opacity-90 hover:opacity-100 transition-opacity"
+        >
+          <ZoomIn size={10} /> {interactive ? bi('ขยาย / เลือกห้อง', 'Zoom / pick unit') : bi('ขยาย', 'Zoom')}
+        </button>
+      </div>
+      {interactive && (
+        <p className="px-3 pb-2 pt-0 bg-white text-[10px] font-semibold text-slate-500" data-testid={`${testId}-hint`}>
+          {bi('แตะวงกลมบนแปลนเพื่อเปิดห้องนั้น', 'Tap a circle on the plan to open that unit')}
+        </p>
+      )}
     </figure>
   );
 };
@@ -45,11 +94,11 @@ const PlanCard: React.FC<{ testId: string; icon: React.ReactNode; label: string;
  * หน้ารายละเอียดห้อง: แปลนชั้นของห้องนี้ + Master Plan ของโครงการ (แตะเพื่อขยาย/ซูม)
  * ไม่มีแปลนชนิดไหนก็ไม่แสดงกล่องนั้น — ไม่มีทั้งสองก็ไม่แสดงส่วนนี้เลย
  */
-export const UnitPlans: React.FC<{ room: Room }> = ({ room }) => {
+export const UnitPlans: React.FC<{ room: Room; /** ห้องทั้งหมดของโครงการ ใช้หาห้องที่กดได้บนแปลน */ rooms?: Room[]; /** กดห้องบนแปลน → เปิดห้องนั้น */ onOpenRoom?: (room: Room) => void }> = ({ room, rooms, onOpenRoom }) => {
   const { bi } = useT();
   const [data, setData] = React.useState<PublicFloorPlans | null>(null);
   const [broken, setBroken] = React.useState<string[]>([]);
-  const [zoom, setZoom] = React.useState<{ src: string; title: string } | null>(null);
+  const [zoom, setZoom] = React.useState<{ src: string; title: string; kind: 'floor' | 'master' } | null>(null);
   const project = String(room.Project ?? '');
 
   React.useEffect(() => {
@@ -68,6 +117,10 @@ export const UnitPlans: React.FC<{ room: Room }> = ({ room }) => {
 
   const projectName = project.replace(/^Project\s+/i, '');
   const floorCaption = `${bi('ตึก', 'Building')} ${room.Building || '-'} · ${bi('ชั้น', 'Floor')} ${room.Floor || '-'}`;
+  const floorSpots = React.useMemo(() => (onOpenRoom ? unitPlanHotspots(room, rooms, 'floor') : []), [room, rooms, onOpenRoom]);
+  const masterSpots = React.useMemo(() => (onOpenRoom ? unitPlanHotspots(room, rooms, 'master') : []), [room, rooms, onOpenRoom]);
+  const pick = (r: Room) => { setZoom(null); onOpenRoom?.(r); };
+  const zoomSpots = zoom?.kind === 'floor' ? floorSpots : zoom?.kind === 'master' ? masterSpots : [];
   const markBroken = (src: string) => setBroken((b) => (b.includes(src) ? b : [...b, src]));
 
   return (
@@ -77,15 +130,18 @@ export const UnitPlans: React.FC<{ room: Room }> = ({ room }) => {
         {floorPlan && (
           <PlanCard testId="unit-floor-plan" icon={<Layers size={11} />} label={bi('แปลนชั้น', 'Floor plan')} caption={floorCaption}
             src={floorPlan} alt={`${bi('แปลนชั้น', 'Floor plan')} ${floorCaption}`}
-            onOpen={() => setZoom({ src: floorPlan, title: `${projectName} · ${floorCaption}` })} onBroken={() => markBroken(floorPlan)} />
+            onOpen={() => setZoom({ src: floorPlan, title: `${projectName} · ${floorCaption}`, kind: 'floor' })} onBroken={() => markBroken(floorPlan)}
+            spots={floorSpots} currentRoom={String(room.Room)} onPick={pick} />
         )}
         {masterPlan && (
           <PlanCard testId="unit-master-plan" icon={<MapIcon size={11} />} label={bi('ผังโครงการ', 'Master plan')} caption={projectName}
             src={masterPlan} alt={`${bi('ผังโครงการ', 'Master plan')} ${projectName}`}
-            onOpen={() => setZoom({ src: masterPlan, title: `${projectName} · ${bi('ผังโครงการ', 'Master plan')}` })} onBroken={() => markBroken(masterPlan)} />
+            onOpen={() => setZoom({ src: masterPlan, title: `${projectName} · ${bi('ผังโครงการ', 'Master plan')}`, kind: 'master' })} onBroken={() => markBroken(masterPlan)}
+            spots={masterSpots} currentRoom={String(room.Room)} onPick={pick} />
         )}
       </div>
-      <ImageLightbox open={!!zoom} onClose={() => setZoom(null)} src={zoom?.src} title={zoom?.title} />
+      <ImageLightbox open={!!zoom} onClose={() => setZoom(null)} src={zoom?.src} title={zoom?.title}
+        overlay={zoomSpots.length ? <PlanHotspots spots={zoomSpots} currentRoom={String(room.Room)} size="rel" onPick={pick} /> : undefined} />
     </section>
   );
 };

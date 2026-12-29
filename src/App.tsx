@@ -2729,13 +2729,10 @@ export default function App() {
                   )}
                 >
                   <img
-                    src="/Tower.svg"
-                    alt="Tower"
+                    src="/Tower.png"
+                    alt="City Garden Tower"
                     className="max-w-full max-h-full object-contain rounded-lg"
                     referrerPolicy="no-referrer"
-                    onError={(e) => {
-                      (e.target as HTMLImageElement).src = '/CGT.jpg';
-                    }}
                   />
                 </div>
                 <span className={cn(
@@ -3749,9 +3746,7 @@ export default function App() {
                                   </>
                                 ) : activeProject === "cgt" ? (
                                   <>
-                                    <img src="/Tower.svg" alt="Logo" className="h-20 mb-4 object-contain mx-auto" onError={(e) => {
-                                      (e.target as HTMLImageElement).src = '/CGT.jpg';
-                                    }} />
+                                    <img src="/Tower.png" alt="City Garden Tower" className="h-20 mb-4 object-contain mx-auto" />
                                     <h2 className="text-3xl font-black font-display text-black uppercase tracking-tight">CITY GARDEN TOWER</h2>
                                     <h3 className="text-xl font-bold font-display text-gray-800 uppercase tracking-tight mt-2">BUILDING {selectedBuilding === "ALL" ? "ALL" : selectedBuilding}</h3>
                                   </>

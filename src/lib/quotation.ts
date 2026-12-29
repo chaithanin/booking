@@ -150,8 +150,8 @@ export const quotationLogoFor = (project?: string | null): string => {
   if (p.includes('PRATUMNAK')) return '/CGP.jpg';
   // ต้องมาก่อน PATTAYA: "THE CLOUD PATTAYA" มีคำว่า PATTAYA ด้วย
   if (p.includes('CLOUD')) return '/TC.jpg';
-  if (p.includes('PATTAYA')) return '/CGT.jpg'; // City Garden Pattaya ใช้โลโก้ชุดเดียวกับ Tower (เหมือนแท็บโครงการ)
-  if (p.includes('TOWER')) return '/CGT.jpg';
+  if (p.includes('PATTAYA')) return '/CGT.jpg'; // โลโก้ City Garden Pattaya (ผีเสื้อ)
+  if (p.includes('TOWER')) return '/Tower.png'; // โลโก้ City Garden Tower จาก Sale Kit (คนละโลโก้กับ City Garden Pattaya)
   if (p.includes('OLYMPUS')) return '/OPL.jpg';
   if (p.includes('MARINA')) return '/MGB.png';
   if (p.includes('PARADISE')) return '/Paradise.svg';

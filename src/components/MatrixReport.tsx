@@ -219,7 +219,7 @@ export const MatrixReport: React.FC<MatrixReportProps> = ({ rooms, onRoomSelect,
                          (e.target as HTMLImageElement).src = 'https://placehold.co/100x50/FFF/2b5c3f?text=HAR';
                        }} />
                      ) : rooms.length > 0 && (String(rooms[0].Project || '').toUpperCase().includes('TOWER') || String(rooms[0].Project || '').toUpperCase().includes('CGT')) ? (
-                       <img src="/CGT.jpg" alt="CITY GARDEN TOWER" className="h-24 object-contain" onError={(e) => {
+                       <img src="/Tower.png" alt="CITY GARDEN TOWER" className="h-24 object-contain" onError={(e) => {
                          (e.target as HTMLImageElement).src = 'https://placehold.co/100x50/FFF/000?text=CGT';
                        }} />
                      ) : null}

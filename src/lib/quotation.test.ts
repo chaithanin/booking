@@ -111,7 +111,7 @@ describe('quotationLogoFor', () => {
     ['MARINA GOLDEN BAY VICTORIA', '/MGB.png'],
     ['OLYMPUS CITY GARDEN', '/OPL.jpg'],
     ['HARMONIA CITY GARDEN', '/hamologo.jpg'],
-    ['CITY GARDEN TOWER', '/CGT.jpg'],
+    ['CITY GARDEN TOWER', '/Tower.png'],
     ['CITY GARDEN PATTAYA', '/CGT.jpg'],
     ['CITY GARDEN PRATUMNAK', '/CGP.jpg'],
     ['PARADISE OCEAN VIEW', '/Paradise.svg'],

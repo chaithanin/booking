@@ -144,18 +144,19 @@ export const QUOTATION_FALLBACK_LOGO = '/favicon.jpg';
 export const quotationLogoFor = (project?: string | null): string => {
   const p = String(project ?? '').toUpperCase().trim();
   if (!p) return QUOTATION_FALLBACK_LOGO;
+  // ชื่อโครงการหลายแห่งลงท้ายด้วย "PATTAYA" (Marina Golden Bay Pattaya, The Cloud Pattaya, Harmonia ... Pattaya)
+  // จึงเช็คชื่อแบรนด์ที่เฉพาะเจาะจงก่อน และเช็ค City Garden Pattaya เป็นอย่างสุดท้าย ไม่งั้นโครงการอื่นจะได้โลโก้ Pattaya
   if (p === 'PROJECT LOVEIT' || p === 'LOVEIT' || p === 'LOVE IT') return '/LOVE.jpg';
   if (p.includes('LUMINA')) return '/LUMI.png';
   if (p.includes('HARMONIA')) return '/hamologo.jpg';
-  if (p.includes('PRATUMNAK')) return '/CGP.jpg';
-  // ต้องมาก่อน PATTAYA: "THE CLOUD PATTAYA" มีคำว่า PATTAYA ด้วย
-  if (p.includes('CLOUD')) return '/TC.jpg';
-  if (p.includes('PATTAYA')) return '/CGT.jpg'; // โลโก้ City Garden Pattaya (ผีเสื้อ)
-  if (p.includes('TOWER')) return '/Tower.png'; // โลโก้ City Garden Tower จาก Sale Kit (คนละโลโก้กับ City Garden Pattaya)
   if (p.includes('OLYMPUS')) return '/OPL.jpg';
   if (p.includes('MARINA')) return '/MGB.png';
   if (p.includes('PARADISE')) return '/Paradise.svg';
   if (p.includes('TROPICANA')) return '/Tropicana.png';
+  if (p.includes('PRATUMNAK')) return '/CGP.jpg';
+  if (p.includes('CLOUD')) return '/TC.jpg';
+  if (p.includes('TOWER')) return '/Tower.png'; // โลโก้ City Garden Tower จาก Sale Kit (คนละโลโก้กับ City Garden Pattaya)
+  if (p.includes('PATTAYA')) return '/CGT.jpg'; // โลโก้ City Garden Pattaya (ผีเสื้อ)
   return QUOTATION_FALLBACK_LOGO;
 };
 

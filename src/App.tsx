@@ -2,7 +2,8 @@ import { toCanvas } from 'html-to-image';
 import { syncMyAgencyPermissions } from './services/agencyPermission';
 import { logDownload } from './services/activity';
 import { getToken, setToken, AUTH_EXPIRED_EVENT, PASSWORD_CHANGE_REQUIRED_EVENT, SESSION_EXPIRED_MESSAGE, apiFetch } from './lib/apiClient';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { planNavSync, readNavState, roomCloseSteps, snapKey, type NavSnap } from './lib/navHistory';
 import React, { useState, useEffect, useCallback, useMemo, Suspense, lazy } from "react";
 import { Room, Project, RoomStatus, SaleUser } from "./types";
 import { fetchRooms, resetRoomsCache, updateRoomStatus } from "./services/api";
@@ -1098,9 +1099,24 @@ export default function App() {
   const [isHeaderMenuOpen, setIsHeaderMenuOpen] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
   const viewMode = (searchParams.get('view') || "seller") as string;
+  const location = useLocation();
+  const navigate = useNavigate();
+  /** หน้าปัจจุบัน (แท็บโครงการ/อาคาร/ชั้น/หน้าซ้อน) — อัปเดตทุกรอบวาด ใช้ตอนเขียนประวัติ Back/Forward (lib/navHistory) */
+  const navSnapRef = React.useRef<NavSnap | null>(null);
+  /** สแนปช็อตที่บันทึกไว้กับรายการประวัติปัจจุบัน */
+  const entryNav = React.useRef<NavSnap | null>(null);
+  const locStateRef = React.useRef<unknown>(location.state);
+  locStateRef.current = location.state;
   const setViewMode = (mode: string) => {
     // เปลี่ยนหน้าแล้วทิ้ง ?room= ไปด้วย เพราะออกจากห้องนั้นแล้ว
-    setSearchParams({ view: mode });
+    // รอให้ state อื่นที่เปลี่ยนจากการกดเดียวกัน (แท็บโครงการ/อาคาร/ชั้น) ถูกใช้ก่อน แล้วค่อยเพิ่มรายการประวัติ
+    // สแนปช็อตที่แนบจึงเป็นหน้าใหม่จริง · มุมมองเดิมและไม่มีห้องเปิด = ไม่ต้องเพิ่มรายการซ้ำ (เดิมกดแท็บทีไรก็เพิ่ม ?view=seller ซ้ำ กด Back แล้วไม่เห็นอะไรเปลี่ยน)
+    setTimeout(() => {
+      const params = new URLSearchParams(window.location.search);
+      if (mode === (params.get('view') || 'seller') && !params.get('room')) return;
+      entryNav.current = navSnapRef.current;
+      setSearchParams({ view: mode }, { state: { nav: navSnapRef.current ?? undefined, roomDepth: 0 } });
+    }, 0);
   };
   /** ลิงก์ตรงไปห้อง: ?project=loveit&room=A1203 */
   const roomParam = searchParams.get('room') ?? '';
@@ -1417,8 +1433,78 @@ export default function App() {
     // No longer persisting booking step to localStorage on purpose
   }, [bookingStep]);
 
+  /** หน้าซ้อนที่เปิดอยู่ (ใบเสนอราคา/รายการใบเสนอราคา/แดชบอร์ดโครงการ/ราคาตามชั้น) — เป็นส่วนหนึ่งของ "หน้า" ที่กด Back ย้อนกลับได้ */
+  const navOverlay = showGlobalQuotation ? 'gq' : showQuotationList ? 'ql' : showProjectDashboardModal ? 'pd' : showPriceByFloor ? 'pf' : '';
+  const navSnap = useMemo<NavSnap>(
+    () => ({ p: activeProject, b: selectedBuilding, f: selectedFloor, r: selectedFloorRange, m: selectedMarinaFloor, o: navOverlay }),
+    [activeProject, selectedBuilding, selectedFloor, selectedFloorRange, selectedMarinaFloor, navOverlay],
+  );
+  navSnapRef.current = navSnap;
+  /** ก่อนเวลานี้ = เพิ่งเปิดแอป/เพิ่งย้อนกลับ ค่าที่เปลี่ยนตามมาให้เขียนทับรายการเดิม ไม่ต่อประวัติ */
+  const settleUntil = React.useRef(Date.now() + 2500);
+  const lastUserInput = React.useRef(0);
+
+  // จำว่าผู้ใช้เพิ่งกด/แตะ/พิมพ์ — แยกการเปลี่ยนหน้าโดยผู้ใช้ (ต่อประวัติ) ออกจากที่แอปเปลี่ยนเอง (เขียนทับ)
+  useEffect(() => {
+    const mark = () => { lastUserInput.current = Date.now(); };
+    const evs = ['pointerdown', 'keydown', 'touchstart'] as const;
+    evs.forEach((e) => document.addEventListener(e, mark, true));
+    return () => evs.forEach((e) => document.removeEventListener(e, mark, true));
+  }, []);
+
+  // ย้อนกลับ/เดินหน้า (หรือเรามีรายการประวัติใหม่) → ถ้าไปหน้าที่ต่างจากที่เห็น ให้คืนแท็บ/อาคาร/ชั้นตามสแนปช็อตของรายการนั้น
+  useEffect(() => {
+    const st = readNavState(location.state);
+    if (!st.nav) { entryNav.current = null; return; }
+    const known = entryNav.current;
+    entryNav.current = st.nav;
+    if (!known || snapKey(known) === snapKey(st.nav)) return;
+    const n = st.nav;
+    settleUntil.current = Date.now() + 800;
+    setActiveProject(n.p);
+    setSelectedBuilding(n.b);
+    setSelectedFloor(n.f);
+    setShowGlobalQuotation(n.o === 'gq');
+    setShowQuotationList(n.o === 'ql');
+    setShowProjectDashboardModal(n.o === 'pd');
+    setShowPriceByFloor(n.o === 'pf');
+    // ช่วงชั้นถูกรีเซ็ตเป็น ALL เมื่อโครงการ/ชั้นเปลี่ยน — ตั้งหลังจากนั้นเพื่อให้ค่าที่คืนไม่ถูกทับ
+    setTimeout(() => { setSelectedFloorRange(n.r); setSelectedMarinaFloor(n.m); }, 0);
+  }, [location.key]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // หน้าเปลี่ยน → บันทึกลงประวัติ (รอ 90 มิลลิวินาทีให้ค่าที่ตามมาจากการกดเดียวกัน เช่น เลือกอาคารแรกให้ นิ่งก่อน จะได้เป็นรายการเดียว)
+  useEffect(() => {
+    const t = setTimeout(() => {
+      const plan = planNavSync({
+        entry: entryNav.current,
+        current: navSnap,
+        recentUserInput: Date.now() - lastUserInput.current < 1500,
+        settling: Date.now() < settleUntil.current,
+      });
+      if (plan === 'none') return;
+      const url = window.location.pathname + window.location.search + window.location.hash;
+      const depth = readNavState(locStateRef.current).roomDepth;
+      const hasRoom = !!new URLSearchParams(window.location.search).get('room');
+      const prev = entryNav.current;
+      const here = readNavState(locStateRef.current);
+      const overlayOpens = plan === 'push' && !!prev && !hasRoom && prev.o === '' && navSnap.o !== '' && snapKey({ ...prev, o: navSnap.o }) === snapKey(navSnap);
+      if (plan === 'push' && prev && !hasRoom && prev.o !== '' && navSnap.o === '' && here.back === snapKey(navSnap)) {
+        // ปิดหน้าซ้อนด้วย X → ถอยกลับรายการก่อนเปิดมัน (ไม่ต่อประวัติ กด Back แล้วหน้าซ้อนจะไม่เด้งกลับมา)
+        entryNav.current = navSnap;
+        navigate(-1);
+        return;
+      }
+      // เปลี่ยนหน้าขณะหน้าต่างห้องเปิดอยู่ นับเป็นขั้นของการเปิดห้อง เพื่อให้ปิดหน้าต่างแล้วถอยกลับถึงหน้าเดิมในครั้งเดียว
+      const nextDepth = plan === 'push' ? (hasRoom && depth > 0 ? depth + 1 : 0) : depth;
+      entryNav.current = navSnap;
+      navigate(url, { replace: plan === 'replace', state: { nav: navSnap, roomDepth: nextDepth, back: overlayOpens ? snapKey(prev) : plan === 'replace' ? here.back : undefined } });
+    }, 90);
+    return () => clearTimeout(t);
+  }, [navSnap]); // eslint-disable-line react-hooks/exhaustive-deps
+
   /**
-   * เปิดห้อง — เขียน ?project=&room= ลง URL ด้วย เพื่อให้คัดลอกลิงก์ส่งต่อได้
+   * เปิดห้อง — เขียน ?project=&room= ลง URL ด้วย เพื่อให้คัดลอกลิงก์ส่งต่อได้ และเพิ่มรายการประวัติ
+   * กด Back (หรือปุ่มย้อนกลับของมือถือ) จะปิดหน้าต่างห้องแล้วกลับหน้าที่เปิดมา / ห้องก่อนหน้า ไม่ออกนอกแอป
    * เขียน state กับ URL พร้อมกันในจังหวะเดียว (React รวม setState ของ handler เดียวให้อยู่แล้ว)
    * ไม่งั้น effect ที่คอยอ่าน URL จะเห็นว่า "ไม่มี room ใน URL แต่มีห้องเปิดอยู่" แล้วปิดห้องทิ้งทันที
    */
@@ -1427,15 +1513,32 @@ export default function App() {
     if (!room) return;
     const next: Record<string, string> = { project: getProjectType(room), room: String(room.Room ?? '') };
     if (viewMode !== 'seller') next.view = viewMode;
-    setSearchParams(next, { replace: true });
+    const depth = readNavState(locStateRef.current).roomDepth;
+    const hasRoom = !!new URLSearchParams(window.location.search).get('room');
+    // ลิงก์ตรงมาที่ห้อง (รายการประวัติแรกมี ?room= อยู่แล้ว ไม่ได้เกิดจากการเปิดห้อง) → เปลี่ยนห้องในรายการเดิม ไม่งั้นปิดแล้วห้องแรกจะเด้งกลับมา
+    const replaceEntry = hasRoom && depth === 0;
+    setSearchParams(next, { replace: replaceEntry, state: { nav: navSnapRef.current ?? undefined, roomDepth: replaceEntry ? 0 : hasRoom ? depth + 1 : 1 } });
   }, [viewMode, setSearchParams]);
 
   const closeRoom = useCallback(() => {
-    setSelectedRoom(null);
+    const steps = roomCloseSteps(locStateRef.current);
+    const hasRoom = !!new URLSearchParams(window.location.search).get('room');
     const next: Record<string, string> = {};
     if (viewMode !== 'seller') next.view = viewMode;
-    setSearchParams(next, { replace: true });
-  }, [viewMode, setSearchParams]);
+    if (steps > 0 && hasRoom) {
+      // ถอยกลับถึงรายการก่อนเปิดห้อง — ห้องปิดเองเมื่อ URL ไม่มี ?room= (ไม่สั่งปิดตรงๆ เพราะ URL ยังมี room อยู่ แล้วเอฟเฟกต์ลิงก์ห้องจะเปิดกลับมา)
+      navigate(-steps);
+      // กันพลาด: ถ้าประวัติไม่ได้พาออกจาก ?room= (เช่น ผู้ใช้กดย้อนกลับซ้อนกัน) ปิดเองแล้วเขียน URL ใหม่
+      setTimeout(() => {
+        if (!new URLSearchParams(window.location.search).get('room')) return;
+        setSelectedRoom(null);
+        setSearchParams(next, { replace: true, state: { nav: navSnapRef.current ?? undefined, roomDepth: 0 } });
+      }, 500);
+      return;
+    }
+    setSelectedRoom(null);
+    setSearchParams(next, { replace: true, state: { nav: navSnapRef.current ?? undefined, roomDepth: 0 } });
+  }, [viewMode, setSearchParams, navigate]);
 
   /**
    * URL → หน้าจอ: มี ?room= มาก็เปิดห้องนั้นให้ (ลิงก์ที่ส่งต่อกัน, QR, ลิงก์จาก AI agent)

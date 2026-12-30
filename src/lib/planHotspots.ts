@@ -4,6 +4,7 @@ import { MARINA_MAP, getMarinaPlanKey, isMarinaRoom, marinaUnit, isInactiveMarin
 import { getOlympusFloorMap, isOlympusRoom, parseOlympusRoom } from '../olympus';
 import { getHarmoniaFloorMap, isHarmoniaRoom, harmoniaFloor } from '../harmonia';
 import { TOWER_MAP } from './towerPlanMap';
+import { PRATUMNAK_MAP } from './pratumnakPlanMap';
 import { projectPlanSetOf } from './projectPlans';
 import { parseRoomCode } from './utils';
 
@@ -13,7 +14,7 @@ import { parseRoomCode } from './utils';
  * ใช้พิกัดชุดเดียวกับหน้าแผนผังแบบกดได้ในหน้าหลัก (constants.ts) และภาพแปลนชุดเดียวกัน
  * จึงตรงกับภาพที่แสดง: LOVEIT = แปลนชั้นของตึกนั้น, Lumina = ผังโครงการ (ภาพเดียวกับผังบ้าน)
  * Olympus = แปลนอาคาร (ภาพเดียวต่ออาคาร) · Marina = แปลนของช่วงชั้นนั้น (เลือกแปลนด้วยวิธีเดียวกับภาพที่แสดง)
- * City Garden Tower = แปลนของช่วงชั้นนั้น (พิกัดจากป้ายเลขห้องบนภาพ — towerPlanMap.ts)
+ * City Garden Tower / Pratumnak = แปลนของช่วงชั้นนั้น (พิกัดจากป้ายเลขห้องบนภาพ — towerPlanMap.ts, pratumnakPlanMap.ts)
  * Harmonia = ผังชั้นรวม 4 อาคาร (/HARMONIA/F*.jpg — หน้ารายละเอียดห้องใช้ภาพนี้ เพราะเป็นภาพที่มีพิกัดห้อง)
  * โครงการที่ยังไม่มีพิกัดห้องบนภาพ จะไม่มีจุดกด (ภาพแสดงตามเดิม) — เพิ่มได้โดยเพิ่มพิกัดที่นี่
  */
@@ -28,7 +29,14 @@ const isLoveIt = (r: Room) => {
   const p = up(r.Project);
   return p.includes('LOVEIT') || p.includes('LOVE IT');
 };
-const isTower = (r: Room) => { const p = up(r.Project); return p.includes('CITY GARDEN TOWER') || (p.includes('TOWER') && !p.includes('HARMONIA')); };
+/** แปลนที่ใช้ภาพต่อช่วงชั้น (PROJECT_PLAN_SETS) และมีพิกัดห้องในระบบแล้ว — key ภายในแต่ละภาพ = ตัวระบุยูนิตของโครงการนั้น */
+const unit2 = (r: Room) => String(parseRoomCode(r).unit).padStart(2, '0');
+const PLAN_SET_MAPS: Record<string, { maps: Record<string, Record<string, PlanCoord>>; unitKey: (r: Room) => string }> = {
+  TOWER: { maps: TOWER_MAP, unitKey: unit2 },
+  // Pratumnak มี 2 อาคาร (A/B) ในแปลนเดียวกัน: B810 → "B10"
+  PRATUMNAK: { maps: PRATUMNAK_MAP, unitKey: (r) => `${parseRoomCode(r).prefix.slice(0, 1) || up(r.Building).slice(0, 1)}${unit2(r)}` },
+};
+const planSetFolder = (r: Room) => projectPlanSetOf(String(r.Project ?? ''))?.folder ?? '';
 const isLumina = (r: Room) => up(r.Project).includes('LUMINA');
 
 /** พิกัดของห้องนี้ในแผนที่ (ตรงรหัสห้องก่อน ไม่ตรงค่อยเทียบตัวเลขล้วน เหมือนหน้าแผนผังหลัก) */
@@ -66,20 +74,21 @@ export const unitPlanHotspots = (current: Room, allRooms: Room[] | undefined, ki
       out.push({ room: r, x: c.x, y: c.y });
     }
     return out;
-  } else if (kind === 'floor' && isTower(current)) {
+  } else if (kind === 'floor' && PLAN_SET_MAPS[planSetFolder(current)]) {
     // เลือกแปลนจากชั้นของห้องนี้ ด้วยตารางช่วงชั้นเดียวกับภาพที่แสดง — พิกัดจึงตรงกับภาพที่เห็น
+    const folder = planSetFolder(current);
+    const { maps, unitKey } = PLAN_SET_MAPS[folder];
     const floor = parseRoomCode(current).floor;
     const plan = projectPlanSetOf(String(current.Project))?.plans.find((p) => floor >= p.from && floor <= p.to);
-    const tm = plan ? TOWER_MAP[plan.key] : undefined;
-    if (!tm) return [];
+    const pm = plan ? maps[plan.key] : undefined;
+    if (!pm) return [];
     const out: PlanHotspot[] = [];
     const seen = new Set<string>();
     for (const r of allRooms) {
-      if (!isTower(r)) continue;
-      const pr = parseRoomCode(r);
-      const c = tm[String(pr.unit).padStart(2, '0')];
+      if (planSetFolder(r) !== folder || parseRoomCode(r).floor !== floor) continue;
+      const c = pm[unitKey(r)];
       const k = norm(r.Room);
-      if (pr.floor !== floor || !c || seen.has(k)) continue;
+      if (!c || seen.has(k)) continue;
       seen.add(k);
       out.push({ room: r, x: c.x, y: c.y });
     }

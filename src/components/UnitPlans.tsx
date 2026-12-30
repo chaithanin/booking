@@ -26,29 +26,59 @@ const STATUS_RING: Record<string, string> = {
   Booked: 'border-rose-500 bg-rose-400/25',
 };
 
-/** จุดกดห้องบนแปลน: วงโปร่งใสสีตามสถานะ ห้องที่เปิดอยู่เป็นวงทอง — กดแล้วเปิดห้องนั้น */
-const PlanHotspots: React.FC<{ spots: PlanHotspot[]; currentRoom: string; /** px บนการ์ด หรือ 'rel' = สัดส่วนของความกว้างรูป (ในหน้าซูม รูปถูกย่อ/ขยาย) */ size: number | 'rel'; onPick: (room: Room) => void }> = ({ spots, currentRoom, size, onPick }) => {
+/**
+ * จุดกดห้องบนแปลน: วงโปร่งใสสีตามสถานะ — กดแล้วเปิดห้องนั้น
+ * ห้องที่เปิดอยู่ = หมุด "คุณอยู่ที่นี่" (จุดทองขอบขาว + วงกระพริบ + ป้ายเลขห้อง) วาดทับบนสุดเพื่อให้เห็นตำแหน่งของเราบนแปลนทันที
+ */
+export const PlanHotspots: React.FC<{ spots: PlanHotspot[]; currentRoom: string; /** px บนการ์ด หรือ 'rel' = สัดส่วนของความกว้างรูป (ในหน้าซูม รูปถูกย่อ/ขยาย) */ size: number | 'rel'; onPick: (room: Room) => void }> = ({ spots, currentRoom, size, onPick }) => {
   const { bi } = useT();
+  const others = spots.filter((sp) => String(sp.room.Room) !== currentRoom);
+  const here = spots.find((sp) => String(sp.room.Room) === currentRoom);
+  const rel = size === 'rel';
   return (
-    <>
-      {spots.map(({ room, x, y }) => {
-        const isCurrent = String(room.Room) === currentRoom;
+    // กล่อง container: ในหน้าซูมตัวอักษรของป้ายใช้หน่วย cqw (สัดส่วนความกว้างรูป) จึงย่อ/ขยายพร้อมรูป
+    <div className="pointer-events-none absolute inset-0" style={{ containerType: 'inline-size' }}>
+      {others.map(({ room, x, y }) => (
+        <button
+          key={`${room.Room}`}
+          type="button"
+          data-testid={`plan-unit-${room.Room}`}
+          aria-label={`${bi('ห้อง', 'Unit')} ${room.Room} · ${room.Status}`}
+          title={`${room.Room} · ${room.Status}`}
+          onPointerDown={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => e.stopPropagation()}
+          onClick={(e) => { e.stopPropagation(); onPick(room); }}
+          style={rel ? { left: `${x}%`, top: `${y}%`, width: '2.6%', aspectRatio: '1 / 1' } : { left: `${x}%`, top: `${y}%`, width: size as number, height: size as number }}
+          className={`pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 cursor-pointer rounded-full border-2 transition-transform hover:scale-125 focus-visible:scale-125 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 ${STATUS_RING[String(room.Status)] ?? 'border-slate-400 bg-slate-300/25'}`}
+        />
+      ))}
+      {here && (() => {
+        const { room, x, y } = here;
+        // ป้ายอยู่เหนือหมุด; ใกล้ขอบบนให้ย้ายลงล่าง ใกล้ขอบซ้าย/ขวาให้ชิดเข้าด้านใน เพื่อไม่ให้ป้ายถูกตัด
+        const below = y < 16;
+        const align = x < 22 ? 'left-0' : x > 78 ? 'right-0' : 'left-1/2 -translate-x-1/2';
+        const dot = rel ? { width: '3.8cqw', height: '3.8cqw' } : { width: (size as number) + 6, height: (size as number) + 6 };
         return (
-          <button
-            key={`${room.Room}`}
-            type="button"
-            data-testid={`plan-unit-${room.Room}`}
-            aria-label={`${bi('ห้อง', 'Unit')} ${room.Room} · ${room.Status}`}
-            title={`${room.Room} · ${room.Status}`}
-            onPointerDown={(e) => e.stopPropagation()}
-            onDoubleClick={(e) => e.stopPropagation()}
-            onClick={(e) => { e.stopPropagation(); if (!isCurrent) onPick(room); }}
-            style={size === 'rel' ? { left: `${x}%`, top: `${y}%`, width: '2.6%', aspectRatio: '1 / 1' } : { left: `${x}%`, top: `${y}%`, width: size, height: size }}
-            className={`absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-2 transition-transform hover:scale-125 focus-visible:scale-125 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 ${isCurrent ? 'border-[#c9a84c] bg-[#c9a84c]/40 ring-2 ring-[#c9a84c]/60 animate-pulse' : (STATUS_RING[String(room.Status)] ?? 'border-slate-400 bg-slate-300/25')} ${isCurrent ? 'cursor-default' : 'cursor-pointer'}`}
-          />
+          <div
+            data-testid="plan-current-unit"
+            role="img"
+            aria-label={`${bi('คุณอยู่ที่นี่', 'You are here')}: ${bi('ห้อง', 'Unit')} ${room.Room}`}
+            style={{ left: `${x}%`, top: `${y}%` }}
+            className="pointer-events-none absolute z-10 h-0 w-0"
+          >
+            <span className="absolute -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#c9a84c]/60 animate-ping motion-reduce:animate-none" style={dot} />
+            <span className="absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-[3px] border-white bg-[#c9a84c] shadow-[0_0_0_2px_#0f172a,0_2px_6px_rgba(0,0,0,0.5)]" style={dot} />
+            <span
+              className={`absolute ${align} ${below ? 'top-full mt-[1.2em]' : 'bottom-full mb-[1.2em]'} flex flex-col items-center whitespace-nowrap rounded-md bg-slate-900 px-[0.6em] py-[0.25em] font-black leading-tight text-[#c9a84c] shadow-lg ring-1 ring-[#c9a84c]`}
+              style={{ fontSize: rel ? '2.3cqw' : 9 }}
+            >
+              <span>{room.Room}</span>
+              <span className="text-[0.82em] font-bold text-white">{bi('คุณอยู่ที่นี่', 'You are here')}</span>
+            </span>
+          </div>
         );
-      })}
-    </>
+      })()}
+    </div>
   );
 };
 
@@ -86,7 +116,7 @@ const PlanCard: React.FC<{ testId: string; icon: React.ReactNode; label: string;
       </div>
       {interactive && (
         <p className="px-3 pb-2 pt-0 bg-white text-[10px] font-semibold text-slate-500" data-testid={`${testId}-hint`}>
-          {bi('แตะวงกลมบนแปลนเพื่อเปิดห้องนั้น', 'Tap a circle on the plan to open that unit')}
+          {bi('แตะวงกลมเพื่อเปิดห้องนั้น · หมุดทอง = ตำแหน่งของคุณ', 'Tap a circle to open that unit · gold pin = you are here')}
         </p>
       )}
     </figure>

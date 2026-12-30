@@ -13,7 +13,7 @@ describe('unitPlanHotspots', () => {
     ...d4.map((k) => r('LOVEIT', 'D', '4', k)),
     r('LOVEIT', 'D', '5', 'D501'),
     r('LOVEIT', 'A', '4', 'A401'),
-    r('PRATUMNAK', 'A', '4', 'A401'),
+    r('THE CLOUD PATTAYA', 'A', '4', 'A401'),
   ];
   it('floor plan: only units of the same building and floor, at their map coordinates', () => {
     const h = unitPlanHotspots(rooms[0], rooms, 'floor');
@@ -25,7 +25,7 @@ describe('unitPlanHotspots', () => {
   });
   it('does not leak another project or floor onto the plan', () => {
     const h = unitPlanHotspots(rooms[0], rooms, 'floor');
-    expect(h.some((x) => x.room.Project === 'PRATUMNAK' || x.room.Floor === '5' || x.room.Building === 'A')).toBe(false);
+    expect(h.some((x) => x.room.Project === 'THE CLOUD PATTAYA' || x.room.Floor === '5' || x.room.Building === 'A')).toBe(false);
   });
   it('Love It master plan has no unit positions, so no hotspots', () => {
     expect(unitPlanHotspots(rooms[0], rooms, 'master')).toEqual([]);
@@ -96,6 +96,19 @@ describe('Olympus and Marina plans', () => {
     expect(unitPlanHotspots(f26[0], f26, 'floor').map((x) => x.room.Room)).toEqual(['2604']);
     const f3 = [tw('301', '3')];
     expect(unitPlanHotspots(f3[0], f3, 'floor')).toEqual([]);
+    expect(unitPlanHotspots(rooms[0], rooms, 'master')).toEqual([]);
+  });
+
+  it('Pratumnak: both buildings of the floor-range plan; unit key = building letter + unit (B810 → B10)', () => {
+    const pm = (Room: string, Floor: string): Room => ({ Project: 'CITY GARDEN PRATUMNAK', Building: Room[0], Floor, Room, Status: 'Available' } as Room);
+    const rooms = [pm('B810', '8'), pm('A801', '8'), pm('A804', '8'), pm('B510', '5'), pm('A811', '8')];
+    const h = unitPlanHotspots(rooms[0], rooms, 'floor');
+    // ชั้น 8 (แปลน 6-8): A04 ไม่มีป้าย (รวมกับ A05) · ชั้น 5 ไม่ใช่ชั้นเดียวกัน
+    expect(h.map((x) => x.room.Room).sort()).toEqual(['A801', 'A811', 'B810']);
+    expect(h.every((x) => x.x > 0 && x.x < 100 && x.y > 0 && x.y < 100)).toBe(true);
+    // ชั้น 1: ป้าย A103-A108 / B101-B108 · ไม่มี A101/A102
+    const f1 = [pm('A101', '1'), pm('A103', '1'), pm('B108', '1')];
+    expect(unitPlanHotspots(f1[1], f1, 'floor').map((x) => x.room.Room).sort()).toEqual(['A103', 'B108']);
     expect(unitPlanHotspots(rooms[0], rooms, 'master')).toEqual([]);
   });
 });

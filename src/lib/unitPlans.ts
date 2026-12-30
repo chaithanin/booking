@@ -18,7 +18,7 @@ export const harmoniaFloorPlanUrl = (floor: unknown): string => {
 
 /** Master Plan ที่ฝังไว้ในระบบ (โครงการที่ยังไม่ได้อัปโหลด Site Plan) — โครงการอื่นต้องอัปโหลดใน Project Management */
 const STATIC_MASTER_PLANS: { match: string[]; url: string }[] = [
-  { match: ['LOVEIT', 'LOVE IT'], url: '/loveall.jpg' },
+  { match: ['LOVEIT', 'LOVE IT'], url: '/LOVEIT/MASTERPLAN.jpg' },
   { match: ['HARMONIA'], url: '/HamoMain.jpg' },
   { match: ['LUMINA'], url: '/LUMINA/Lumina.jpg' },
   { match: ['OLYMPUS'], url: '/OLYMPUS/MasterPlan.webp' },

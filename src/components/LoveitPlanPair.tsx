@@ -28,7 +28,7 @@ export const LoveitPlanPair: React.FC<LoveitPlanPairProps> = ({ building, classN
   const b = String(building).trim().toUpperCase();
 
   const plans = [
-    { src: `/loveall.jpg?v=${APP_CACHE_BUSTER}`, title: 'Love It Wongamat · Master Plan' },
+    { src: `/LOVEIT/MASTERPLAN.jpg?v=${APP_CACHE_BUSTER}`, title: 'Love It Wongamat · Master Plan' },
     { src: loveitMatrixPlan(b), title: `Love It Wongamat · Building ${b}` },
   ].filter((p): p is { src: string; title: string } => !!p.src);
 

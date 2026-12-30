@@ -11,7 +11,7 @@ describe('resolveUnitPlans — แปลนชั้น + Master Plan ที่�
   it('LOVEIT: ได้ทั้งแปลนชั้นของตึก/ชั้นนั้น และ Master Plan ของโครงการ', () => {
     const p = resolveUnitPlans(room({}), null);
     expect(p.floorPlanUrl).toBeTruthy();
-    expect(strip(p.masterPlanUrl)).toBe('/loveall.jpg');
+    expect(strip(p.masterPlanUrl)).toBe('/LOVEIT/MASTERPLAN.jpg');
   });
   it('Harmonia: ผังชั้น 1 / 2 / 3+ และ Master Plan', () => {
     const h = (Floor: string) => resolveUnitPlans(room({ Project: 'HARMONIA CITY GARDEN', Building: 'A', Floor }), null);

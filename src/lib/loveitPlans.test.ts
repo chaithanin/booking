@@ -45,16 +45,16 @@ describe("loveitFloorPlan — ผังชั้น", () => {
   it("ตึก A และ B แยกชั้น 1 / 2 / 3–8", () => {
     expect(file(loveitFloorPlan("A", 1))).toBe("/PA1.jpg");
     expect(file(loveitFloorPlan("A", 2))).toBe("/PA2.jpg");
-    for (const f of [3, 4, 5, 6, 7, 8]) expect(file(loveitFloorPlan("A", f))).toBe("/PA38.jpg");
+    for (const f of [3, 4, 5, 6, 7, 8]) expect(file(loveitFloorPlan("A", f))).toBe("/LOVEIT/A-FLOOR.jpg");
     expect(file(loveitFloorPlan("B", 1))).toBe("/BP1.jpg");
     expect(file(loveitFloorPlan("B", 2))).toBe("/BP2.jpg");
-    expect(file(loveitFloorPlan("B", 5))).toBe("/BP38.jpg");
+    expect(file(loveitFloorPlan("B", 5))).toBe("/LOVEIT/B-FLOOR.jpg");
   });
 
   it("ตึก C และ D ใช้ไฟล์เดียวทุกชั้น", () => {
     for (const f of [1, 3, 8]) {
-      expect(file(loveitFloorPlan("C", f))).toBe("/CP1.jpg");
-      expect(file(loveitFloorPlan("D", f))).toBe("/DP1.jpg");
+      expect(file(loveitFloorPlan("C", f))).toBe("/LOVEIT/C-FLOOR.jpg");
+      expect(file(loveitFloorPlan("D", f))).toBe("/LOVEIT/D-FLOOR.jpg");
     }
   });
 
@@ -69,26 +69,19 @@ describe("loveitFloorPlan — ผังชั้น", () => {
   });
 
   it("ต่อตัวตัดแคชให้ทุกครั้ง เพื่อให้เบราว์เซอร์โหลดรูปใหม่หลัง deploy", () => {
-    expect(loveitFloorPlan("A", 3)).toMatch(/^\/PA38\.jpg\?v=\d+$/);
+    expect(loveitFloorPlan("A", 3)).toMatch(/^\/LOVEIT\/A-FLOOR\.jpg\?v=\d+$/);
   });
 });
 
 describe("loveitRoomLayoutPlan — แบบห้องแต่ละไทป์ (Layout Reference)", () => {
-  it("ตึก B/C/D ใช้ไฟล์เดียวทั้งตึก ไม่แยกชั้น", () => {
-    for (const f of [1, 4, 8]) {
-      expect(file(loveitRoomLayoutPlan("B", f))).toBe("/BP3.jpg");
-      expect(file(loveitRoomLayoutPlan("C", f))).toBe("/CP3.jpg");
-      expect(file(loveitRoomLayoutPlan("D", f))).toBe("/DP3.jpg");
+  it("ทุกตึกใช้ภาพเดียวจาก Sales Kit ฉบับใหม่ ทุกชั้น", () => {
+    for (const f of [1, 2, 4, 8]) {
+      for (const b of ["A", "B", "C", "D"]) expect(file(loveitRoomLayoutPlan(b, f))).toBe(`/LOVEIT/${b}-ROOMS.jpg`);
     }
   });
 
-  it("ตึก A แยกไฟล์ตามชั้น", () => {
-    expect(file(loveitRoomLayoutPlan("A", 1))).toBe("/BUL-A/AF1-1.jpg");
-    expect(file(loveitRoomLayoutPlan("A", 5))).toBe("/BUL-A/AF5-1.jpg");
-  });
-
-  it("ชั้นที่อ่านไม่ออกถือเป็นชั้น 1", () => {
-    expect(file(loveitRoomLayoutPlan("A", "ALL"))).toBe("/BUL-A/AF1-1.jpg");
+  it("ชั้นที่อ่านไม่ออกก็ยังได้ภาพของตึกนั้น", () => {
+    expect(file(loveitRoomLayoutPlan("A", "ALL"))).toBe("/LOVEIT/A-ROOMS.jpg");
   });
 });
 
@@ -99,18 +92,12 @@ describe("ไฟล์ที่อ้างถึงต้องมีอยู�
     ["B1", loveitFloorPlan("B", 1)], ["B2", loveitFloorPlan("B", 2)], ["B3-8", loveitFloorPlan("B", 3)],
     ["C", loveitFloorPlan("C", 1)], ["D", loveitFloorPlan("D", 1)],
     ["layout B", loveitRoomLayoutPlan("B", 3)], ["layout C", loveitRoomLayoutPlan("C", 3)],
-    ["layout D", loveitRoomLayoutPlan("D", 3)], ["layout A floor 1", loveitRoomLayoutPlan("A", 1)],
+    ["layout D", loveitRoomLayoutPlan("D", 3)], ["layout A floor 1", loveitRoomLayoutPlan("A", 1)], ["layout A floor 8", loveitRoomLayoutPlan("A", 8)],
     ["matrix A", loveitMatrixPlan("A")], ["matrix B", loveitMatrixPlan("B")],
     ["matrix C", loveitMatrixPlan("C")], ["matrix D", loveitMatrixPlan("D")],
   ];
   it.each(cases)("%s → ไฟล์มีอยู่จริง", (_label, url) => {
     expect(existsSync(`public${file(url)}`), `ไม่พบไฟล์ public${file(url)}`).toBe(true);
-  });
-
-  it("ตึก A แบบห้องชั้น 2–8 ยังไม่มีไฟล์ — ต้องอัป AF2-1.jpg … AF8-1.jpg เพิ่ม", () => {
-    // เทสนี้บันทึกสิ่งที่ยังขาดไว้ จะพังทันทีที่อัปไฟล์ครบ แล้วค่อยลบเทสนี้ทิ้ง
-    const missing = [2, 3, 4, 5, 6, 7, 8].filter((f) => !existsSync(`public${file(loveitRoomLayoutPlan("A", f))}`));
-    expect(missing).toEqual([2, 3, 4, 5, 6, 7, 8]);
   });
 });
 
@@ -143,7 +130,7 @@ describe("แปลนที่อัปโหลดเองในหน้า�
   });
 
   it("แปลนที่อัปโหลดเองชนะไฟล์ใน public/", () => {
-    expect(file(loveitFloorPlan("A", 3))).toBe("/PA38.jpg");
+    expect(file(loveitFloorPlan("A", 3))).toBe("/LOVEIT/A-FLOOR.jpg");
     setUploadedLoveitPlans(indexUploadedPlans(data));
     expect(loveitFloorPlan("A", 3)).toBe("https://storage.googleapis.com/bk/floor-plans/x/abc.png");
     expect(loveitFloorPlan("Building C", 2)).toBe("https://storage.googleapis.com/bk/floor-plans/y/def.png");
@@ -151,7 +138,7 @@ describe("แปลนที่อัปโหลดเองในหน้า�
 
   it("ชั้นที่ยังไม่มีคนอัป ยังใช้ไฟล์ใน public/ ตามเดิม", () => {
     setUploadedLoveitPlans(indexUploadedPlans(data));
-    expect(file(loveitFloorPlan("A", 4))).toBe("/PA38.jpg");
+    expect(file(loveitFloorPlan("A", 4))).toBe("/LOVEIT/A-FLOOR.jpg");
     expect(file(loveitFloorPlan("B", 1))).toBe("/BP1.jpg");
   });
 
@@ -179,7 +166,7 @@ describe("แปลนที่อัปโหลดเองในหน้า�
 
   describe("Layout Reference ที่อัปโหลดเอง", () => {
     it("ของชั้นนั้นชนะไฟล์ใน public/", () => {
-      expect(file(loveitRoomLayoutPlan("C", 2))).toBe("/CP3.jpg");
+      expect(file(loveitRoomLayoutPlan("C", 2))).toBe("/LOVEIT/C-ROOMS.jpg");
       setUploadedLoveitPlans(indexUploadedPlans(data));
       expect(loveitRoomLayoutPlan("Building C", 2)).toBe("https://storage.googleapis.com/bk/floor-layouts/c2.png");
     });
@@ -195,9 +182,9 @@ describe("แปลนที่อัปโหลดเองในหน้า�
       setUploadedLoveitPlans(indexUploadedPlans(data));
       // ตึก C ชั้น 5 ยังไม่ได้อัปแยก แต่ตึกนี้มีของทั้งตึกอยู่ จึงตกไปใช้ของทั้งตึกก่อน public/
       expect(loveitRoomLayoutPlan("C", 5)).toBe("https://storage.googleapis.com/bk/buildings/c-layout.png");
-      expect(file(loveitRoomLayoutPlan("D", 3))).toBe("/DP3.jpg");
-      expect(file(loveitRoomLayoutPlan("B", 3))).toBe("/BP3.jpg");
-      expect(file(loveitRoomLayoutPlan("A", 1))).toBe("/BUL-A/AF1-1.jpg");
+      expect(file(loveitRoomLayoutPlan("D", 3))).toBe("/LOVEIT/D-ROOMS.jpg");
+      expect(file(loveitRoomLayoutPlan("B", 3))).toBe("/LOVEIT/B-ROOMS.jpg");
+      expect(file(loveitRoomLayoutPlan("A", 1))).toBe("/LOVEIT/A-ROOMS.jpg");
     });
 
     it("เข้าดัชนีด้วยตึก+ชั้น ส่วนของทั้งตึกเก็บแยกไว้", () => {
@@ -220,10 +207,10 @@ describe("แปลนที่อัปโหลดเองในหน้า�
 describe("loveitMatrixPlan — รูปประจำตึกในหน้า Matrix / Report", () => {
   it("ใช้ผังชั้นเหมือนกันทั้งสี่ตึก ไม่ใช่แบบห้องของ C/D อย่างแต่ก่อน", () => {
     // เดิม C/D คืน CP3/DP3 (แบบห้องแต่ละไทป์) ทำให้อัปผังชั้นใหม่แล้วรูปไม่เปลี่ยน
-    expect(file(loveitMatrixPlan("A"))).toBe("/PA38.jpg");
-    expect(file(loveitMatrixPlan("B"))).toBe("/BP38.jpg");
-    expect(file(loveitMatrixPlan("C"))).toBe("/CP1.jpg");
-    expect(file(loveitMatrixPlan("D"))).toBe("/DP1.jpg");
+    expect(file(loveitMatrixPlan("A"))).toBe("/LOVEIT/A-FLOOR.jpg");
+    expect(file(loveitMatrixPlan("B"))).toBe("/LOVEIT/B-FLOOR.jpg");
+    expect(file(loveitMatrixPlan("C"))).toBe("/LOVEIT/C-FLOOR.jpg");
+    expect(file(loveitMatrixPlan("D"))).toBe("/LOVEIT/D-FLOOR.jpg");
   });
 
   it("ไม่ใช่ตึกของ LOVEIT คืน undefined", () => {
@@ -242,11 +229,11 @@ describe("loveitMatrixPlan — รูปประจำตึกในหน้�
 
   it("แปลนของตึกอื่นไม่หลุดมา", () => {
     setUploadedLoveitPlans(uploaded({ floors: [["A::3", "https://x/a3.png"]] }));
-    expect(file(loveitMatrixPlan("D"))).toBe("/DP1.jpg");
+    expect(file(loveitMatrixPlan("D"))).toBe("/LOVEIT/D-FLOOR.jpg");
   });
 
   it("Layout Reference ที่อัปไว้ไม่ถูกเอามาใช้ในช่องนี้ — คนละชนิดของแบบ", () => {
     setUploadedLoveitPlans(uploaded({ layouts: [["C::3", "https://x/c3-layout.png"]], buildingLayouts: [["C", "https://x/c-layout.png"]] }));
-    expect(file(loveitMatrixPlan("C"))).toBe("/CP1.jpg");
+    expect(file(loveitMatrixPlan("C"))).toBe("/LOVEIT/C-FLOOR.jpg");
   });
 });

@@ -18,9 +18,11 @@ import { APP_CACHE_BUSTER } from './cacheBuster';
  * ชื่อไฟล์ชวนเข้าใจผิด: `CP1` ไม่ได้แปลว่า "ชั้น 1" และ `CP3` ไม่ได้แปลว่า "ชั้น 3"
  * ทั้งสองไฟล์เป็นของตึก C ทุกชั้น แค่คนละชนิดของแบบ
  *
- * ไฟล์ที่เนื้อหาซ้ำกันเป๊ะ (md5 ตรงกัน) — ตั้งใจชี้ไปตัวเดียวเพื่อไม่ให้ต้องอัปทับสองรอบ
- *   `CP1.jpg` = `CP1-1.jpg` · `CP3.jpg` = `CP2.jpg` · `BP38.jpg` = `PB38.jpg` · `BP2.jpg` = `PB2.jpg`
- * ส่วน `PB1.jpg` `PB2.jpg` `CP2.jpg` ไม่มีโค้ดไหนอ้างถึงแล้ว
+ * **Sales Kit ฉบับใหม่ (ธ.ค. 2026)** — ไฟล์ใหม่อยู่ใน `public/LOVEIT/`:
+ *   ผังชั้น `A-FLOOR.jpg` … `D-FLOOR.jpg` (ตึก A/B ใช้กับชั้น 3–8 · ตึก C/D ใช้ทุกชั้น)
+ *   แบบห้อง `A-ROOMS.jpg` … `D-ROOMS.jpg` (ทุกชั้น) · ผังโครงการ `MASTERPLAN.jpg`
+ *   ชั้น 1–2 ของตึก A/B ยังใช้ `PA1/PA2/BP1/BP2.jpg` เดิม เพราะ Sales Kit ใหม่มีผังชั้นแค่แบบเดียวต่อตึก
+ *   พิกัดจุดกดห้อง (`TEMPLATE_*_38` ใน constants.ts) ปรับตามภาพใหม่แล้ว
  */
 export type LoveitBuilding = 'A' | 'B' | 'C' | 'D';
 
@@ -142,17 +144,17 @@ export function loveitFloorPlan(building: unknown, floor: unknown): string | und
   if (b === 'A') {
     if (f === 1) return withVersion('/PA1.jpg');
     if (f === 2) return withVersion('/PA2.jpg');
-    if (f >= 3 && f <= 8) return withVersion('/PA38.jpg');
+    if (f >= 3 && f <= 8) return withVersion('/LOVEIT/A-FLOOR.jpg');
     return undefined;
   }
   if (b === 'B') {
     if (f === 1) return withVersion('/BP1.jpg');
     if (f === 2) return withVersion('/BP2.jpg');
-    if (f >= 3 && f <= 8) return withVersion('/BP38.jpg');
+    if (f >= 3 && f <= 8) return withVersion('/LOVEIT/B-FLOOR.jpg');
     return undefined;
   }
-  if (b === 'C') return withVersion('/CP1.jpg');
-  return withVersion('/DP1.jpg');
+  if (b === 'C') return withVersion('/LOVEIT/C-FLOOR.jpg');
+  return withVersion('/LOVEIT/D-FLOOR.jpg');
 }
 
 /**
@@ -161,8 +163,7 @@ export function loveitFloorPlan(building: unknown, floor: unknown): string | und
  * ลำดับที่ใช้: อัปไว้ที่ชั้นนั้น → อัปไว้ที่ตึก (ของเดิม) → ไฟล์ใน public/
  * ทุกตึกแต่ละชั้นใช้คนละแผ่น จึงอัปแยกรายชั้นได้ ส่วนของรายตึกยังอ่านอยู่เพื่อไม่ให้รูปที่อัปไว้แล้วหาย
  *
- * หมายเหตุ: โฟลเดอร์ `public/BUL-A/` มีแค่ `AF1-1.jpg` ชั้น 2–8 ของตึก A จึงยังโหลดรูปไม่ขึ้น
- * ถ้าไม่อัปแยกรายชั้นเอง ต้องอัปไฟล์ `AF2-1.jpg` … `AF8-1.jpg` เพิ่มใน public/
+ * ไฟล์ใน public/ เป็นของ Sales Kit ฉบับใหม่: ภาพเดียวต่อตึก (`public/LOVEIT/<ตึก>-ROOMS.jpg`) ใช้ทุกชั้น
  */
 export function loveitRoomLayoutPlan(building: unknown, floor: unknown): string | undefined {
   const b = loveitBuilding(building);
@@ -173,10 +174,8 @@ export function loveitRoomLayoutPlan(building: unknown, floor: unknown): string 
   const uploaded = uploadedLayouts.get(planKey(b, f)) ?? uploadedBuildingLayouts.get(b);
   if (uploaded) return uploaded;
 
-  if (b === 'A') return withVersion(`/BUL-A/AF${f === 1 || isNaN(f) ? '1-1' : `${f}-1`}.jpg`);
-  if (b === 'B') return withVersion('/BP3.jpg');
-  if (b === 'C') return withVersion('/CP3.jpg');
-  return withVersion('/DP3.jpg');
+  // Sales Kit ฉบับใหม่ (ธ.ค. 2026) — แบบห้องทุกไทป์ของแต่ละตึกอยู่ในภาพเดียว ใช้ร่วมกันทุกชั้น
+  return withVersion(`/LOVEIT/${b}-ROOMS.jpg`);
 }
 
 /**

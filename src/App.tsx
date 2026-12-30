@@ -3471,7 +3471,7 @@ export default function App() {
                               onError={(e) => {
                                 const b = loveitBuilding(selectedBuilding) ?? selectedBuilding.toUpperCase();
                                 if (b === "A")
-                                  e.currentTarget.src = "/BUL-A/AF1-1.jpg";
+                                  e.currentTarget.src = "/LOVEIT/A-ROOMS.jpg";
                                 else
                                   e.currentTarget.src = "/favicon.jpg";
                               }}

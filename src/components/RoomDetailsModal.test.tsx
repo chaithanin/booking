@@ -107,7 +107,7 @@ describe('RoomDetailsModal — แปลนชั้นของห้อง + M
     expect(html).toContain('data-testid="unit-plans"');
     expect(html).toContain('data-testid="unit-floor-plan"');
     expect(html).toContain('data-testid="unit-master-plan"');
-    expect(html).toContain('/loveall.jpg');
+    expect(html).toContain('/LOVEIT/MASTERPLAN.jpg');
   });
   it('โครงการที่ยังไม่มี Master Plan: แสดงแปลนชั้นอย่างเดียว ไม่มีกล่องว่าง', () => {
     const html = render(room({ Project: 'CITY GARDEN TOWER', Floor: '12', Room: '1201' }));

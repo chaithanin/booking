@@ -7,6 +7,7 @@ import { TOWER_MAP } from './towerPlanMap';
 import { PRATUMNAK_MAP } from './pratumnakPlanMap';
 import { CLOUD_MAP } from './cloudPlanMap';
 import { TROPICANA_MAP } from './tropicanaPlanMap';
+import { PARADISE_MAP } from './paradisePlanMap';
 import { projectPlanSetOf } from './projectPlans';
 import { parseRoomCode } from './utils';
 
@@ -16,7 +17,7 @@ import { parseRoomCode } from './utils';
  * ใช้พิกัดชุดเดียวกับหน้าแผนผังแบบกดได้ในหน้าหลัก (constants.ts) และภาพแปลนชุดเดียวกัน
  * จึงตรงกับภาพที่แสดง: LOVEIT = แปลนชั้นของตึกนั้น, Lumina = ผังโครงการ (ภาพเดียวกับผังบ้าน)
  * Olympus = แปลนอาคาร (ภาพเดียวต่ออาคาร) · Marina = แปลนของช่วงชั้นนั้น (เลือกแปลนด้วยวิธีเดียวกับภาพที่แสดง)
- * City Garden Tower / Pratumnak / The Cloud / Tropicana = แปลนของช่วงชั้นนั้น (พิกัดจากป้ายเลขห้องบนภาพ — towerPlanMap.ts, pratumnakPlanMap.ts)
+ * City Garden Tower / Pratumnak / The Cloud / Tropicana / Paradise = แปลนของช่วงชั้นนั้น (พิกัดจากป้ายเลขห้องบนภาพ — towerPlanMap.ts, pratumnakPlanMap.ts)
  * Harmonia = ผังชั้นรวม 4 อาคาร (/HARMONIA/F*.jpg — หน้ารายละเอียดห้องใช้ภาพนี้ เพราะเป็นภาพที่มีพิกัดห้อง)
  * โครงการที่ยังไม่มีพิกัดห้องบนภาพ จะไม่มีจุดกด (ภาพแสดงตามเดิม) — เพิ่มได้โดยเพิ่มพิกัดที่นี่
  */
@@ -37,6 +38,7 @@ const PLAN_SET_MAPS: Record<string, { maps: Record<string, Record<string, PlanCo
   TOWER: { maps: TOWER_MAP, unitKey: unit2 },
   CLOUD: { maps: CLOUD_MAP, unitKey: unit2 },
   TROPICANA: { maps: TROPICANA_MAP, unitKey: unit2 },
+  PARADISE: { maps: PARADISE_MAP, unitKey: unit2 },
   // Pratumnak มี 2 อาคาร (A/B) ในแปลนเดียวกัน: B810 → "B10"
   PRATUMNAK: { maps: PRATUMNAK_MAP, unitKey: (r) => `${parseRoomCode(r).prefix.slice(0, 1) || up(r.Building).slice(0, 1)}${unit2(r)}` },
 };

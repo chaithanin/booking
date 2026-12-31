@@ -18,6 +18,11 @@ model User {
   isAgency     Boolean  @default(false)
   /// Agency.code ของ Agency Care (ต้นทางของข้อมูล Agency) — ผูกบัญชีเอเจนซี่นี้กับทะเบียนเอเจนซี่ ว่าง = ยังไม่ผูก
   agencyCode   String?
+  /// ระงับบัญชีเอเจนซี่ชั่วคราว — ว่าง = ใช้งานได้ · ระงับแล้วล็อกอินไม่ได้และ token เดิมใช้ไม่ได้ ข้อมูลอื่นไม่ถูกแตะ
+  suspendedAt   DateTime?
+  /// id ของผู้ที่ระงับ
+  suspendedBy   String?
+  suspendReason String?
   /// รหัสเซสชันปัจจุบันของบัญชีที่เปิด "ล็อกอินได้ทีละเครื่อง" (system.single_device) — token ที่ sid ไม่ตรงถูกปฏิเสธ ว่าง = ยังไม่เคยล็อกอินหลังเปิดธง
   activeSessionId String?
   /// ต้องเปลี่ยนรหัสผ่านก่อนใช้งานอื่น (บัญชีที่ผู้ดูแลสร้างด้วยรหัสผ่านเริ่มต้น) — เซิร์ฟเวอร์บล็อกทุก endpoint จนกว่าจะเปลี่ยน

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ShieldAlert, X, Save, Copy, Users, Check, Search, User as UserIcon, Download, Upload, Trash2, Info, RotateCcw, Building2, LayoutGrid, Sparkles, ChevronDown, Eye, EyeOff, Plus, UserCog, MonitorSmartphone } from 'lucide-react';
+import { apiFetch } from '../lib/apiClient';
+import { ShieldAlert, X, Save, Copy, Users, Check, Search, User as UserIcon, Download, Upload, Trash2, Info, RotateCcw, Building2, LayoutGrid, Sparkles, ChevronDown, Eye, EyeOff, Plus, UserCog, MonitorSmartphone, Ban, CircleCheck } from 'lucide-react';
 import {
   ALL_FUNCTIONS, FUNCTION_GROUPS, PERMISSION_TEMPLATES, UserPermissionConfig, PermissionTemplate, ProjectCatalogEntry,
   buildProjectCatalog, getUserPermissionsFromFirebase, saveUserPermissionsToFirebase, bulkSaveUserPermissions,
@@ -20,6 +21,8 @@ interface UserPermissionManagerProps {
   userId?: string;
   /** ผู้ใช้ปัจจุบันมีสิทธิ์ admin.users หรือไม่ — คุมแท็บ Account และปุ่มเพิ่ม/ลบผู้ใช้ */
   canManageUsers?: boolean;
+  /** ผู้ใช้ปัจจุบันเป็น Admin — คุมปุ่มระงับ/เปิดบัญชีเอเจนซี่ (เซิร์ฟเวอร์ตรวจซ้ำ) */
+  canSuspend?: boolean;
 }
 
 /** ค่าตั้งต้นของฟอร์มบัญชีจากผู้ใช้ที่เลือก (ไม่มีรหัสผ่าน — เซิร์ฟเวอร์ไม่ส่งมา) */
@@ -43,7 +46,7 @@ const Toggle: React.FC<{ checked: boolean; onChange: () => void; label?: string 
   </label>
 );
 
-export const UserPermissionManager: React.FC<UserPermissionManagerProps> = ({ onClose, userId, canManageUsers = false }) => {
+export const UserPermissionManager: React.FC<UserPermissionManagerProps> = ({ onClose, userId, canManageUsers = false, canSuspend = false }) => {
   const { lang, bi } = useT();
   const TABS = useMemo(() => ALL_TABS.filter((t) => !t.needsUserAdmin || canManageUsers), [canManageUsers]);
   const [activeTab, setActiveTab] = useState<Tab>(canManageUsers ? 'Account' : 'Projects');
@@ -282,6 +285,33 @@ export const UserPermissionManager: React.FC<UserPermissionManagerProps> = ({ on
     }
   };
 
+  /**
+   * ระงับ / เปิดบัญชีเอเจนซี่คืน (C-01) — แยกจากการบันทึกบัญชี เพราะมีผลทันที
+   * ระงับแล้วบัญชีถูกเตะออกและล็อกอินไม่ได้ ข้อมูลใบเสนอราคา คำขอส่วนลด และสิทธิ์ยังอยู่ครบ
+   */
+  const toggleSuspension = async () => {
+    const u = users.find((x) => x.id === selectedUserId);
+    if (!u) return;
+    const suspending = !u.suspendedAt;
+    let reason = '';
+    if (suspending) {
+      const input = prompt(bi(`ระงับบัญชี "${u.name}" (${u.id}) ชั่วคราว?\n\nบัญชีจะถูกออกจากระบบทันทีและล็อกอินไม่ได้จนกว่าจะเปิดคืน ข้อมูลเดิมยังอยู่ครบ\n\nเหตุผล (บังคับ):`, `Suspend "${u.name}" (${u.id})?\n\nThe account is signed out at once and cannot log in until reactivated. Its data is kept.\n\nReason (required):`));
+      if (input === null) return;
+      reason = input.trim();
+      if (!reason) { showToast('error', bi('ต้องใส่เหตุผลการระงับ', 'A reason is required')); return; }
+    } else if (!confirm(bi(`เปิดบัญชี "${u.name}" (${u.id}) คืน?\n\nบัญชีจะล็อกอินได้ทันที`, `Reactivate "${u.name}" (${u.id})?\n\nThe account can log in again at once.`))) return;
+    setAcctSaving(true);
+    try {
+      await apiFetch(`/api/users/${encodeURIComponent(u.id)}/${suspending ? 'suspend' : 'reactivate'}`, { method: 'POST', body: JSON.stringify(suspending ? { reason } : {}) });
+      setUsers(await getSalesUsers());
+      showToast('ok', suspending ? bi(`ระงับบัญชี "${u.name}" แล้ว`, `Suspended "${u.name}"`) : bi(`เปิดบัญชี "${u.name}" คืนแล้ว`, `Reactivated "${u.name}"`));
+    } catch (e) {
+      showToast('error', e instanceof Error ? e.message : bi('ทำรายการไม่สำเร็จ', 'Could not update the account'));
+    } finally {
+      setAcctSaving(false);
+    }
+  };
+
   const startCreate = () => {
     setCreating(true);
     setActiveTab('Account');
@@ -343,9 +373,10 @@ export const UserPermissionManager: React.FC<UserPermissionManagerProps> = ({ on
                   <div className="flex-1 min-w-0">
                     <div className="font-bold text-sm text-slate-900 truncate">{user.name}</div>
                     {user.agencyName && <div className="text-[11px] text-slate-500 truncate">{user.agencyName}</div>}
-                    <div className="text-[10px] font-black uppercase text-slate-400 tracking-wider flex items-center gap-2 mt-0.5">
+                    <div className="text-[10px] font-black uppercase text-slate-400 tracking-wider flex flex-wrap items-center gap-x-2 gap-y-1 mt-0.5">
                       <span className="truncate max-w-[80px]">{user.id}</span>
                       <span className={`px-1.5 py-0.5 rounded ${roleBadge(user)}`}>{user.isAdmin ? 'Admin' : user.isAgency ? 'Agency' : 'Sale'}</span>
+                      {user.suspendedAt && <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700">Suspended</span>}
                       {missingAgencyContact(user).length > 0 && <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 normal-case tracking-normal" title={bi('บัญชี Agency นี้ยังไม่มีข้อมูลติดต่อครบ — เปิดแล้วกรอกให้ครบ', 'This Agency account has incomplete contact details — open it and fill them in')}>{bi('ข้อมูลไม่ครบ', 'Incomplete')}</span>}
                     </div>
                   </div>
@@ -527,6 +558,25 @@ export const UserPermissionManager: React.FC<UserPermissionManagerProps> = ({ on
                         </label>
                       )}
                     </div>
+
+                    {!creating && selectedUser?.isAgency && !selectedUser.isAdmin && (selectedUser.suspendedAt || canSuspend) && (
+                      <div className={`rounded-2xl border p-4 flex flex-wrap items-center gap-3 ${selectedUser.suspendedAt ? 'border-rose-200 bg-rose-50' : 'border-slate-200 bg-white'}`}>
+                        <div className="flex-1 min-w-[220px]">
+                          <div className="font-bold text-sm text-slate-900">{bi('สถานะบัญชี', 'Account status')}: {selectedUser.suspendedAt ? <span className="text-rose-700">{bi('ถูกระงับ', 'Suspended')}</span> : <span className="text-emerald-700">{bi('ใช้งานได้', 'Active')}</span>}</div>
+                          <div className="text-[11px] text-slate-500">
+                            {selectedUser.suspendedAt
+                              ? <>{bi('ระงับเมื่อ', 'Suspended')} {new Date(selectedUser.suspendedAt).toLocaleString(lang === 'th' ? 'th-TH' : 'en-GB', { timeZone: 'Asia/Bangkok' })}{selectedUser.suspendReason ? <> · {bi('เหตุผล', 'Reason')}: {selectedUser.suspendReason}</> : null}</>
+                              : bi('ระงับชั่วคราวได้โดยไม่ลบข้อมูล — ล็อกอินไม่ได้จนกว่าจะเปิดคืน · เฉพาะ Admin', 'Suspend without deleting anything — no login until reactivated · admins only')}
+                          </div>
+                        </div>
+                        {canSuspend && (
+                          <button onClick={toggleSuspension} disabled={acctSaving}
+                            className={`px-4 py-2 rounded-xl font-bold text-sm disabled:opacity-50 flex items-center gap-2 ${selectedUser.suspendedAt ? 'bg-emerald-600 text-white hover:bg-emerald-700' : 'text-rose-700 border border-rose-200 hover:bg-rose-50'}`}>
+                            {selectedUser.suspendedAt ? <><CircleCheck size={15} /> {bi('เปิดบัญชีคืน', 'Reactivate')}</> : <><Ban size={15} /> {bi('ระงับบัญชี', 'Suspend')}</>}
+                          </button>
+                        )}
+                      </div>
+                    )}
 
                     <div className="flex flex-wrap items-center gap-3 pt-1">
                       <button onClick={saveAccount} disabled={acctSaving}

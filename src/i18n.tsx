@@ -122,6 +122,10 @@ const TH: Record<string, string> = {
   'Network error. Please try again.': 'เชื่อมต่อไม่ได้ กรุณาลองใหม่อีกครั้ง',
   'Forgot your password? Contact your administrator.': 'ลืมรหัสผ่าน? ติดต่อผู้ดูแลระบบ',
   'Your session has expired. Please log in again.': 'เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่',
+  'This account is suspended. Please contact Agency Support.': 'บัญชีนี้ถูกระงับ กรุณาติดต่อ Agency Support',
+  'Suspended': 'ถูกระงับ',
+  'Suspend account': 'ระงับบัญชี',
+  'Reactivate account': 'เปิดบัญชีคืน',
 
   // change password
   'Current password': 'รหัสผ่านปัจจุบัน',

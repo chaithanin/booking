@@ -20,7 +20,7 @@ export function normalizeAgencyCode(raw: unknown): { ok: true; value: string | n
   return { ok: true, value: v };
 }
 
-export interface AgencyUserRow { id: string; name: string; agencyCode: string | null; updatedAt: Date }
+export interface AgencyUserRow { id: string; name: string; agencyCode: string | null; updatedAt: Date; suspendedAt?: Date | null }
 export interface PermissionRow { agencyId: string; projectId: string; status: string; updatedAt: Date }
 export interface ProjectRow { code: string; name: string; status: string }
 /** รายการโครงการแบบมีคีย์สั้น (PROJECTS_LIST ใน routes/agency.ts) — สิทธิ์เอเจนซี่อ้างด้วยคีย์นี้ ไม่ใช่ Project.code */
@@ -39,7 +39,10 @@ export interface AgencyUserOut {
   userId: string;
   name: string;
   agencyCode: string;
+  /** false = ถูกระงับชั่วคราว (C-07) */
   active: boolean;
+  status: "active" | "suspended";
+  suspendedAt: string | null;
   updatedAt: string;
   projects: AgencyUserProject[];
 }
@@ -55,7 +58,7 @@ export function resolvePermissionProject(key: string, keyList: ProjectKeyEntry[]
 }
 
 /**
- * บัญชีหนึ่งรายการ — `active` คือบัญชียังอยู่ (Booking ไม่มีธงปิดบัญชี การลบบัญชีทำให้หายจากรายการ)
+ * บัญชีหนึ่งรายการ — `active` = ใช้งานได้ (false = ถูกระงับชั่วคราว) · บัญชีที่ถูกลบหายจากรายการ
  * โครงการ = สิทธิ์ที่ status = active เท่านั้น เรียงตามคีย์ เพื่อให้ผลคงที่ระหว่างการเรียก
  */
 export function agencyUserOut(user: AgencyUserRow, permissions: PermissionRow[], keyList: ProjectKeyEntry[], projects: ProjectRow[]): AgencyUserOut | null {
@@ -67,7 +70,9 @@ export function agencyUserOut(user: AgencyUserRow, permissions: PermissionRow[],
     userId: user.id,
     name: user.name,
     agencyCode: code,
-    active: true,
+    active: !user.suspendedAt,
+    status: user.suspendedAt ? "suspended" : "active",
+    suspendedAt: user.suspendedAt ? user.suspendedAt.toISOString() : null,
     updatedAt: latest.toISOString(),
     projects: mine.map((p) => resolvePermissionProject(p.projectId, keyList, projects)),
   };

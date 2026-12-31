@@ -52,6 +52,10 @@ Booking ◀── POST /api/integrations/agency-care/discount-decisions ── A
 | `agency.quotation_issued` | บันทึกใบเสนอราคาสำเร็จ (ราคามาตรฐาน หรือจากส่วนลดที่อนุมัติ) | `quo:<quotationNo>` | `quotationNo`, `project`, `room`, `quota`, `price`, `discount`, `customerName`, `discountRequestId` |
 | `agency.quotation_downloaded` | ดาวน์โหลด PDF หรือกด Print ใบเสนอราคา | `quodl:<quotationNo>:<unix-ms>` | `quotationNo`, `project`, `room`, `quota`, `price`, `discount`, `customerName`, `format` |
 | `agency.discount_requested` | กด Request Discount (ส่วนลดที่ขอ > 0) | `qreq:<requestId>` | `requestId`, `quotationNo`, `project`, `room`, `quota`, `price`, `requestedDiscount`, `customerName` |
+| `agency.account_suspended` | Admin ระงับบัญชีเอเจนซี่ (C-07) | `acsus:<userId>:<unix-ms>` | `by` (`{ id, name }` ของ Admin), `reason` |
+| `agency.account_reactivated` | Admin เปิดบัญชีเอเจนซี่คืน (C-07) | `acreact:<userId>:<unix-ms>` | `by`, `reason` (= `null`) |
+
+`agency.account_*` ไม่ใช่ "กิจกรรม" ของเอเจนซี่ (ไม่นับในรายงาน) — `byUser` คือบัญชีเอเจนซี่ที่ถูกระงับ/เปิดคืน ไม่ใช่ Admin ที่กด
 
 ความหมายของฟิลด์:
 

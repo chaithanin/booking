@@ -4,6 +4,7 @@ import { findCoord, unitPlanHotspots } from './planHotspots';
 import { LOVEIT_MAP, LUMINA_MAP } from '../constants';
 import { MARINA_MAP, MARINA_PLANS } from '../marina';
 import { OLYMPUS_MAP } from '../olympus';
+import { CLOUD_MAP } from './cloudPlanMap';
 
 const r = (Project: string, Building: string, Floor: string, Room: string): Room => ({ Project, Building, Floor, Room, Status: 'Available' } as Room);
 
@@ -13,7 +14,7 @@ describe('unitPlanHotspots', () => {
     ...d4.map((k) => r('LOVEIT', 'D', '4', k)),
     r('LOVEIT', 'D', '5', 'D501'),
     r('LOVEIT', 'A', '4', 'A401'),
-    r('THE CLOUD PATTAYA', 'A', '4', 'A401'),
+    r('TROPICANA', 'A', '4', 'A401'),
   ];
   it('floor plan: only units of the same building and floor, at their map coordinates', () => {
     const h = unitPlanHotspots(rooms[0], rooms, 'floor');
@@ -25,7 +26,7 @@ describe('unitPlanHotspots', () => {
   });
   it('does not leak another project or floor onto the plan', () => {
     const h = unitPlanHotspots(rooms[0], rooms, 'floor');
-    expect(h.some((x) => x.room.Project === 'THE CLOUD PATTAYA' || x.room.Floor === '5' || x.room.Building === 'A')).toBe(false);
+    expect(h.some((x) => x.room.Project === 'TROPICANA' || x.room.Floor === '5' || x.room.Building === 'A')).toBe(false);
   });
   it('Love It master plan has no unit positions, so no hotspots', () => {
     expect(unitPlanHotspots(rooms[0], rooms, 'master')).toEqual([]);
@@ -110,5 +111,28 @@ describe('Olympus and Marina plans', () => {
     const f1 = [pm('A101', '1'), pm('A103', '1'), pm('B108', '1')];
     expect(unitPlanHotspots(f1[1], f1, 'floor').map((x) => x.room.Room).sort()).toEqual(['A103', 'B108']);
     expect(unitPlanHotspots(rooms[0], rooms, 'master')).toEqual([]);
+  });
+});
+
+describe('The Cloud plans', () => {
+  const cm = (Room: string, Floor: string): Room => ({ Project: 'THE CLOUD PATTAYA', Building: 'A', Floor, Room, Status: 'Available' } as Room);
+  it('floors 3-9 share one plan: unit key = last two digits; only units printed on the plan get a circle', () => {
+    const rooms = [cm('512', '5'), cm('501', '5'), cm('508', '5'), cm('513', '5'), cm('612', '6')];
+    const h = unitPlanHotspots(rooms[0], rooms, 'floor');
+    expect(h.map((x) => x.room.Room).sort()).toEqual(['501', '508', '512']);
+    expect(h.every((x) => x.x > 0 && x.x < 100 && x.y > 0 && x.y < 100)).toBe(true);
+  });
+  it('upper floors only have the units printed on their own plan (floor 16: 1-5)', () => {
+    const rooms = [cm('1601', '16'), cm('1605', '16'), cm('1607', '16'), cm('1612', '16')];
+    expect(unitPlanHotspots(rooms[0], rooms, 'floor').map((x) => x.room.Room).sort()).toEqual(['1601', '1605']);
+  });
+  it('penthouse floor 20: units 1 and 2', () => {
+    const rooms = [cm('2001', '20'), cm('2002', '20'), cm('2003', '20')];
+    expect(unitPlanHotspots(rooms[0], rooms, 'floor').map((x) => x.room.Room).sort()).toEqual(['2001', '2002']);
+  });
+  it('every plan file has coordinates inside the picture', () => {
+    for (const unitMap of Object.values(CLOUD_MAP)) for (const c of Object.values(unitMap)) {
+      expect(c.x).toBeGreaterThan(30); expect(c.x).toBeLessThan(95); expect(c.y).toBeGreaterThan(15); expect(c.y).toBeLessThan(90);
+    }
   });
 });

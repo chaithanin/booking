@@ -5,6 +5,7 @@ import { LOVEIT_MAP, LUMINA_MAP } from '../constants';
 import { MARINA_MAP, MARINA_PLANS } from '../marina';
 import { OLYMPUS_MAP } from '../olympus';
 import { CLOUD_MAP } from './cloudPlanMap';
+import { TROPICANA_MAP } from './tropicanaPlanMap';
 
 const r = (Project: string, Building: string, Floor: string, Room: string): Room => ({ Project, Building, Floor, Room, Status: 'Available' } as Room);
 
@@ -14,7 +15,7 @@ describe('unitPlanHotspots', () => {
     ...d4.map((k) => r('LOVEIT', 'D', '4', k)),
     r('LOVEIT', 'D', '5', 'D501'),
     r('LOVEIT', 'A', '4', 'A401'),
-    r('TROPICANA', 'A', '4', 'A401'),
+    r('PARADISE', 'A', '4', 'A401'),
   ];
   it('floor plan: only units of the same building and floor, at their map coordinates', () => {
     const h = unitPlanHotspots(rooms[0], rooms, 'floor');
@@ -26,7 +27,7 @@ describe('unitPlanHotspots', () => {
   });
   it('does not leak another project or floor onto the plan', () => {
     const h = unitPlanHotspots(rooms[0], rooms, 'floor');
-    expect(h.some((x) => x.room.Project === 'TROPICANA' || x.room.Floor === '5' || x.room.Building === 'A')).toBe(false);
+    expect(h.some((x) => x.room.Project === 'PARADISE' || x.room.Floor === '5' || x.room.Building === 'A')).toBe(false);
   });
   it('Love It master plan has no unit positions, so no hotspots', () => {
     expect(unitPlanHotspots(rooms[0], rooms, 'master')).toEqual([]);
@@ -133,6 +134,24 @@ describe('The Cloud plans', () => {
   it('every plan file has coordinates inside the picture', () => {
     for (const unitMap of Object.values(CLOUD_MAP)) for (const c of Object.values(unitMap)) {
       expect(c.x).toBeGreaterThan(30); expect(c.x).toBeLessThan(95); expect(c.y).toBeGreaterThan(15); expect(c.y).toBeLessThan(90);
+    }
+  });
+});
+
+describe('Tropicana plans', () => {
+  const tm = (Room: string, Floor: string): Room => ({ Project: 'TROPICANA', Building: 'A', Floor, Room, Status: 'Available' } as Room);
+  it('one plan per floor: unit key = last two digits; only that floor\'s units', () => {
+    const rooms = [tm('209', '2'), tm('219', '2'), tm('309', '3'), tm('225', '2')];
+    expect(unitPlanHotspots(rooms[0], rooms, 'floor').map((x) => x.room.Room).sort()).toEqual(['209', '219']);
+  });
+  it('floor 1 has no unit 01, 16, 23 or 24', () => {
+    const rooms = [tm('101', '1'), tm('109', '1'), tm('116', '1'), tm('123', '1'), tm('122', '1')];
+    expect(unitPlanHotspots(rooms[1], rooms, 'floor').map((x) => x.room.Room).sort()).toEqual(['109', '122']);
+  });
+  it('every floor has coordinates inside the picture', () => {
+    expect(Object.keys(TROPICANA_MAP)).toHaveLength(8);
+    for (const unitMap of Object.values(TROPICANA_MAP)) for (const c of Object.values(unitMap)) {
+      expect(c.x).toBeGreaterThan(5); expect(c.x).toBeLessThan(95); expect(c.y).toBeGreaterThan(5); expect(c.y).toBeLessThan(70);
     }
   });
 });
